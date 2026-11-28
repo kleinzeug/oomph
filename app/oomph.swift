@@ -771,7 +771,7 @@ struct Reservation: Identifiable {
     /// Its amount of k over time, the first from its request.
     func amountSegs(_ k: Resource) -> [(t: Double, v: Double)] {
         if k == .memory { return segments.map { ($0.t, $0.gb) } }
-        return resSegs[k] ?? [(requested, (k == .cpu ? cpu : k == .net ? net : disk) ?? 0)]
+        return resSegs[k] ?? [(requested, (k == .cpu ? cpu : k == .net ? net : k == .gpu ? vram : disk) ?? 0)]
     }
     func amount(_ k: Resource, at t: Double) -> Double {
         if k == .memory { return gb(at: t) }
@@ -785,6 +785,13 @@ struct Reservation: Identifiable {
     static func bands(_ rs: [Reservation], shown: [Resource], focus: Resource, pool: String?) -> [Resource] {
         let have = bandResources.filter { k in shown.contains(k) && rs.contains { $0.holds(k, pool: pool, band: true) } }
         return (have.contains(focus) ? [focus] : []) + have.filter { $0 != focus }
+    }
+    /// The popup's strip: a band per resource booked in the 14 days kept, in tile order whatever the focus and the
+    /// tiles shown, so it stays put while the charts above it change; the first is the tall one. The Disk band has
+    /// every pool's bookings. (`oomph top` keeps `bands`.)
+    static let stripResources: [Resource] = [.memory, .cpu, .gpu, .disk, .net]
+    static func stripBands(_ rs: [Reservation]) -> [Resource] {
+        stripResources.filter { k in rs.contains { $0.holds(k, band: true) } }
     }
     /// A band's scale: the strip's round figures; GB of disk go on up to 64 TB; the network's what the line has to
     /// share (`line`: its figure less the margin, NET 12.15: a block's height is got / (cap − margin)), else 1, 2, 5 × 10ⁿ.
@@ -957,7 +964,8 @@ struct ResBlock: Identifiable {
     var id: String { res.id }
 
     /// `kind`: the band's resource (its amounts over time); the caller passes the reservations that hold it.
-    static func stack(_ rs: [Reservation], now: Double, kind: Resource = .memory) -> [ResBlock] {
+    /// `percent`: the GPU band of a machine whose bookings name no card's memory, in % of the GPU.
+    static func stack(_ rs: [Reservation], now: Double, kind: Resource = .memory, percent: Bool = false) -> [ResBlock] {
         // by request, then id: `rs` comes out of a Dictionary, whose order changes with every launch
         var blocks = rs.sorted { a, b in
             let ka: (Double, String) = (a.requested, a.id), kb: (Double, String) = (b.requested, b.id)
@@ -991,7 +999,8 @@ struct ResBlock: Identifiable {
             active.removeAll { blocks[$0].end <= a }
             var acc = 0.0
             for j in active.sorted(by: { blocks[$0].lane < blocks[$1].lane }) {
-                let hi = acc + (kind == .memory ? blocks[j].res.gb(at: a) : blocks[j].res.amount(kind, at: a))
+                let hi = acc + (kind == .memory ? blocks[j].res.gb(at: a) : percent ? blocks[j].res.gpuPct ?? 0
+                                : blocks[j].res.amount(kind, at: a))
                 if let last = blocks[j].steps.last, last.b == a, last.lo == acc, last.hi == hi,
                    (blocks[j].res.granted ?? .infinity) != a {
                     blocks[j].steps[blocks[j].steps.count - 1].b = b
@@ -2176,6 +2185,9 @@ final class MachineStore: ObservableObject {
         }
         let net = rs.filter { $0.holds(.net, band: true) }   // the line's band: the download's rate (NET 12.15)
         if !net.isEmpty { out["net"] = ResBlock.stack(net, now: now, kind: .net) }
+        // the GPU's: the cards' memory booked (VRAM GB), or where no booking names any (a Mac's), the GPU's %
+        let gpu = rs.filter { $0.holds(.gpu) }
+        if !gpu.isEmpty { out["gpu"] = ResBlock.stack(gpu, now: now, kind: .gpu, percent: !gpu.contains { $0.vram != nil }) }
         return out
     }
 
@@ -2376,7 +2388,16 @@ final class MachineStore: ObservableObject {
 
 final class Store: ObservableObject {
     /// The chart's range in seconds; .infinity = all history on a log time axis.
-    @Published var range: Double = 24 * 3600
+    /// Remembered across launches and upgrades (1.15.5): "1h", "6h", "24h" or "all"; a render keeps 24 h.
+    @Published var range: Double = Store.savedRange {
+        didSet { if !renderMode { UserDefaults.standard.set(Store.rangeKey(range), forKey: "chartRange") } }
+    }
+    static let ranges: [(String, Double)] = [("1h", 3600), ("6h", 6 * 3600), ("24h", 24 * 3600), ("all", .infinity)]
+    static func rangeKey(_ r: Double) -> String { ranges.first { $0.1 == r }?.0 ?? "24h" }
+    static var savedRange: Double {
+        guard !renderMode, let k = UserDefaults.standard.string(forKey: "chartRange") else { return 24 * 3600 }
+        return ranges.first { $0.0 == k }?.1 ?? 24 * 3600
+    }
     @Published var launchAtLogin = FileManager.default.fileExists(atPath: agentPlist)
     @Published var busy = false
 
@@ -2407,6 +2428,9 @@ final class Store: ObservableObject {
     /// The compact level (§3.7.5): chosen when the popup opens and again when the selection changes, never
     /// otherwise while it is open. `--ai lvl:N` draws one.
     @Published var compactLevel = 0
+    /// The popup is taller than the screen lets the panel be (AppDelegate.position): its content then fits
+    /// itself to the panel (the incidents scroll) instead of keeping its full height.
+    @Published var popupClamped = false
     /// A click on the focus shown alone: the biggest consumers open (PopoverView toggles its callout).
     @Published var calloutAsked = 0
     /// The last refused ⌘-click (the tile shakes): which tile, and a count that changes each time.
@@ -3973,6 +3997,8 @@ struct MemoryChart: View, Animatable {
     /// The agents' reservations, drawn as a strip of blocks under the chart on the same time axis.
     var reservations: [ResBlock] = []
     var stripHeight: CGFloat = 0 // 0 = no strip
+    /// With the resources on: the strip's head over its bands, a caption and a hairline that part it from the charts.
+    var stripHead: CGFloat = 0
     /// With the resources on: the strip's bands, each with its blocks, the first tall (02 §3.7.6); none: the one
     /// memory strip of `reservations`. A small band's height; the reservation a row of the list points at.
     var bands: [(kind: Resource, blocks: [ResBlock])] = []
@@ -4014,7 +4040,7 @@ struct MemoryChart: View, Animatable {
     var body: some View {
         GeometryReader { geo in
             let f = axis.mapper()
-            let plotW = max(geo.size.width - 30, 50)
+            let plotW = resourcesUIOn ? MemoryChart.plotWidth(geo.size.width) : max(geo.size.width - 30, 50)
             let (entries, away) = columns(f)
             let gaps = TimeAxis.gapBands(self.gaps, f)
             let missing = TimeAxis.gapBands(self.gaps, f, missing: true)
@@ -4055,7 +4081,7 @@ struct MemoryChart: View, Animatable {
                     Color.clear.frame(height: rowsHeight).tourAnchor("rows")
                 }
                 if stripHeight > 0 {
-                    Color.clear.frame(height: stripHeight).tourAnchor("strip")
+                    Color.clear.frame(height: stripHeight + stripHead).tourAnchor("strip")
                 }
             }
             // drawn over both: the strip needs the chart's plot frame, and the tooltips reach over
@@ -4066,6 +4092,7 @@ struct MemoryChart: View, Animatable {
                         if !rows.isEmpty {
                             rowsLayer(plot: plot, top: rowsTop(geo.size.height), mapper: f, grid: grid, labels: labels)
                         }
+                        if stripHeight > 0 && stripHead > 0 { stripHeadLayer(top: geo.size.height - stripHeight - stripHead, width: geo.size.width) }
                         if stripHeight > 0 { stripLayer(plot: plot, top: geo.size.height - stripHeight, mapper: f, grid: grid, missing: missing) }
                         hoverLayer(plot: plot, mapper: f, stripTop: geo.size.height - stripHeight,
                                    rowsTop: rows.isEmpty ? nil : rowsTop(geo.size.height))
@@ -4085,7 +4112,7 @@ struct MemoryChart: View, Animatable {
     /// The small charts' room: each with the gap above it.
     var rowsHeight: CGFloat { CGFloat(rows.count) * (rowHeight + 3) }
     /// Where the small charts begin, in a chart of height h: under the big chart, above the strip.
-    func rowsTop(_ h: CGFloat) -> CGFloat { h - (stripHeight > 0 ? stripHeight + MemoryChart.stripGap : 0) - rowsHeight }
+    func rowsTop(_ h: CGFloat) -> CGFloat { h - (stripHeight > 0 ? stripHeight + stripHead + MemoryChart.stripGap : 0) - rowsHeight }
 
     /// The focus's series, as the big chart and its legend name and colour them.
     var seriesStyle: (names: [String], colors: [Color]) {
@@ -4231,21 +4258,43 @@ struct MemoryChart: View, Animatable {
         let rentries: [Entry] = focus == .memory ? entries : resourceEntries(f)
         let top: Double = yTop(rentries)
         let chart = resourceChart(f, rentries, top: top, away: away, gaps: gaps, missing: missing, grid: grid, labels: labels)
+        // every label in a gutter of one width, whatever the focus or the machine: the plot (and the rows and the strip
+        // drawn on its frame) spans the same x on every resource ("8" and "1.5k" no longer move its right edge)
         if focus == .net {          // the scale both ways, as magnitudes: ↓ above the axis, ↑ below it (12.15)
             chart.chartYAxis {
                 AxisMarks(position: .trailing, values: [-top, -top / 2, 0, top / 2, top]) { (v: AxisValue) in
                     AxisGridLine()
-                    AxisValueLabel { Text(MemoryChart.netAxisLabel(v.as(Double.self) ?? 0)) }
+                    AxisValueLabel { MemoryChart.gutterLabel(MemoryChart.netAxisLabel(v.as(Double.self) ?? 0)) }
                 }
             }
         } else {
-            chart
+            chart.chartYAxis {
+                AxisMarks(position: .trailing) { (v: AxisValue) in   // no ticks, as the network's: one spacing off the plot
+                    AxisGridLine()
+                    AxisValueLabel { MemoryChart.gutterLabel(MemoryChart.axisNumber(v.as(Double.self) ?? 0)) }
+                }
+            }
         }
+    }
+
+    /// The y labels' gutter right of the plot (with the resources on): wide enough for the widest label any resource
+    /// draws ("↓500", "↑2.5k", "1.5k"); a longer one shrinks to fit instead of narrowing the plot.
+    static let yGutter: CGFloat = 30
+    /// The width the chart leaves of `w` for its plot: the gutter and the labels' spacing off it.
+    static func plotWidth(_ w: CGFloat) -> CGFloat { max(w - yGutter - 4, 50) }
+    static func gutterLabel(_ s: String) -> some View {
+        Text(s).lineLimit(1).minimumScaleFactor(0.6).frame(width: yGutter, alignment: .leading)
+    }
+    /// A y label: as Charts writes it up to 999, then in thousands ("1.5k", "20k"), so it fits the gutter.
+    static func axisNumber(_ v: Double) -> String {
+        guard abs(v) >= 1000 else { return v.formatted() }
+        let k = abs(v) / 1000
+        return (v < 0 ? "-" : "") + (abs(k - k.rounded()) < 0.05 ? String(format: "%.0fk", k) : String(format: "%.1fk", k))
     }
 
     /// A label of the network's y axis: "↓200" above the axis, "↑200" below it, "0" on it.
     static func netAxisLabel(_ v: Double) -> String {
-        abs(v) < 1e-9 ? "0" : (v > 0 ? "↓" : "↑") + Tile.mbps(abs(v))
+        abs(v) < 1e-9 ? "0" : (v > 0 ? "↓" : "↑") + (abs(v) >= 1000 ? axisNumber(abs(v)) : Tile.mbps(abs(v)))
     }
 
     func resourceChart(_ f: @escaping (Double) -> Double, _ rentries: [Entry], top: Double, away: [TimeAxis.Band],
@@ -4430,7 +4479,8 @@ struct MemoryChart: View, Animatable {
         for b in reservations where f(b.end) >= 0 {
             for st in b.steps where f(st.b) >= 0 { vis = max(vis, st.hi) }
         }
-        let top = Reservation.bandTop(vis, kind, line: kind == .net ? netLine : nil)
+        let top = MemoryChart.gpuPercent(kind, reservations) ? max(vis, 100)
+            : Reservation.bandTop(vis, kind, line: kind == .net ? netLine : nil)
         let usable = H - 4
         var out: [(i: Int, r: CGRect, queued: Bool)] = []
         for (i, b) in reservations.enumerated() {
@@ -4455,7 +4505,10 @@ struct MemoryChart: View, Animatable {
         [2.0, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256].first { $0 >= vis } ?? vis
     }
 
-    // With the resources on (B3, 02 §3.4.5, §3.7.6): a band per reserved resource shown, each on its own scale.
+    /// The GPU band in % of the GPU: none of its bookings names a card's memory (MachineStore.bandBlocks).
+    static func gpuPercent(_ kind: Resource, _ blocks: [ResBlock]) -> Bool { kind == .gpu && !blocks.contains { $0.res.vram != nil } }
+
+    // With the resources on (B3, 02 §3.4.5, §3.7.6): a band per resource booked, each on its own scale.
     static let bandGap: CGFloat = 4
     /// The strip's bands as drawn: (resource, its blocks, top, height); the first is tall and takes what the others
     /// leave of stripHeight. Without bands: the one memory strip of every reservation.
@@ -4470,6 +4523,19 @@ struct MemoryChart: View, Animatable {
             y += smallBand
         }
         return out
+    }
+
+    /// The strip's head: "Bookings" and a hairline across the chart's width. What is under it is every booking, the
+    /// same whichever chart is shown above.
+    static let stripHeadHeight: CGFloat = 16
+    func stripHeadLayer(top: CGFloat, width: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            Text("Bookings").font(.caption).foregroundStyle(.secondary).fixedSize()
+            Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1)
+        }
+        .frame(width: width, height: MemoryChart.stripHeadHeight - 4, alignment: .leading)
+        .offset(y: top + 2)
+        .allowsHitTesting(false)
     }
 
     func stripLayer(plot: CGRect, top: CGFloat, mapper f: @escaping (Double) -> Double, grid: [TimeAxis.GridLine],
@@ -4491,7 +4557,7 @@ struct MemoryChart: View, Animatable {
                 }
                 .help(stripHover.flatMap { stripHit($0, f, W: W) } != nil ? "" : bands.isEmpty
                       ? "Memory reserved by agents (Claude sessions, oomph run), one block per reservation: height = GB reserved, hatched while queued, stacked where they overlap. Hover a block for details."
-                      : "What agents reserve (Claude sessions, oomph run), a band per resource shown, each on its own scale: one block per reservation in its agent's colour, height = the amount, hatched while queued, stacked where they overlap. Hover a block for details.")
+                      : "What agents reserve (Claude sessions, oomph run), a band per resource booked, whichever chart is shown above, each on its own scale: one block per reservation in its agent's colour, height = the amount, hatched while queued, stacked where they overlap. Hover a block for details.")
         }
         .offset(x: plot.minX, y: top)
     }
@@ -4570,7 +4636,8 @@ struct MemoryChart: View, Animatable {
                              at: CGPoint(x: W + 4, y: x.r.midY), anchor: .leading)
                 }
                 if !used.contains(where: { abs($0 - (H - usable)) < 9 }) {
-                    let scale = String(format: kind == .cpu ? "%.0fc" : kind == .net ? "%.0fM" : "%.0fG", scaleTop)  // "24c": the gutter is 30 pt
+                    let scale = String(format: kind == .cpu ? "%.0fc" : kind == .net ? "%.0fM"
+                                       : MemoryChart.gpuPercent(kind, blocks) ? "%.0f%%" : "%.0fG", scaleTop)  // "24c": the gutter is 30 pt
                     ctx.draw(Text(scale).font(.system(size: 8.5)).foregroundColor(.secondary),
                              at: CGPoint(x: W + 4, y: H - usable), anchor: .leading)
                 }
@@ -5373,11 +5440,10 @@ struct PopoverView: View {
                 .background(Color.primary.opacity(0.045))
                 .tourAnchor("header")
             if store.machinesUI && store.machines.count > 1 {
-                machineTabs
+                machineTabs.zIndex(2)   // the + on its bottom line reaches over the content's top
             } else if store.machinesUI {
                 // one machine: the + on the hairline (roadmap 01 §3.1); it adds no height
-                Divider()
-                    .overlay(alignment: .trailing) { PlusButton(store: store).padding(.trailing, 14) }
+                plusDivider
                     .tourAnchor("machines")
                     .zIndex(2)
             } else {
@@ -5404,9 +5470,12 @@ struct PopoverView: View {
             if tourStep != nil && store.machinesUI { Color.clear.frame(height: 34) }
         }
         .frame(width: popupWidth)
-        // taller than its content only while the panel animates down to it: the content stays at the top
-        // (and the panel, not AppKit's layout, decides when the window shrinks); a render keeps its own size
-        .frame(maxHeight: renderMode ? nil : .infinity, alignment: .top)
+        // the content keeps its full height and stays at the top while the panel animates to it, taller or
+        // shorter: a growing popup shows its bottom as the panel reaches down, nothing is squeezed, nothing
+        // overflows centred, and the content never asks AppKit for a window size of its own (min height 0),
+        // so only the panel moves the window, its top edge in place; a render keeps its own size
+        .fixedSize(horizontal: false, vertical: !renderMode && !store.popupClamped)
+        .frame(minHeight: renderMode ? nil : 0, maxHeight: renderMode ? nil : .infinity, alignment: .top)
         .onChange(of: tourStep == nil) { _, _ in store.onResize?() }
         .sheet(isPresented: Binding(get: { store.connectShown && connectAsSheet && !renderMode },
                                     set: { if !$0 { store.connectShown = false } })) {
@@ -5549,12 +5618,7 @@ struct PopoverView: View {
         return HStack(alignment: .center, spacing: 10) {
             // hover: the chip turns into a ?, a click starts the guided tour
             Button { startTour() } label: {
-                Image(systemName: chipHover ? "questionmark" : "memorychip")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(chipHover ? Color.accentColor : tint)
-                    .frame(width: 32, height: 32)
-                    .background((chipHover ? Color.accentColor : tint).opacity(0.16),
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                headerTile(chipHover ? "questionmark" : "memorychip", size: 16, tint: chipHover ? Color.accentColor : tint)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain).focusable(false)
@@ -5576,22 +5640,35 @@ struct PopoverView: View {
             }
             Spacer(minLength: 8)
             if let cap {
-                Text(cap.text).font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Verdict.color(cap.level).opacity(0.2), in: Capsule())
-                    .foregroundStyle(cap.level == 0 ? Color.primary : Verdict.color(cap.level))
-                    .help(m.current.map { capsuleHelp($0) } ?? "")
+                capsule(Verdict.color(cap.level).opacity(0.2)) {
+                    Text(cap.text).foregroundStyle(cap.level == 0 ? Color.primary : Verdict.color(cap.level))
+                }
+                .help(m.current.map { capsuleHelp($0) } ?? "")
             } else if resourcesUIOn && !live {  // logging is off, or the logger says nothing (02 §3.4.9)
-                Text("Off").font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Color.gray.opacity(0.2), in: Capsule())
+                capsule(Color.gray.opacity(0.2)) { Text("Off") }
             } else if live {
-                Text(p.label).font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(p.color.opacity(0.2), in: Capsule())
-                    .foregroundStyle(p == .normal ? .primary : p.color)
+                capsule(p.color.opacity(0.2)) { Text(p.label).foregroundStyle(p == .normal ? Color.primary : p.color) }
             }
         }
+    }
+
+    /// The header's capsule, the one builder of every tab's (This Mac's and another machine's): its words at 11 pt
+    /// semibold, 10 pt in from its ends and 4 above and below, on its fill, never cut.
+    func capsule<Content: View>(_ fill: Color, @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(fill, in: Capsule())
+            .fixedSize()
+    }
+
+    /// The header's 32 pt tile, every tab's: a symbol on its tint (This Mac's chip, another machine's kind).
+    func headerTile(_ symbol: String, size: CGFloat, tint: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 32, height: 32)
+            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     /// The capsule's tooltip: what the verdict found, memory and disk, in words.
@@ -5618,11 +5695,7 @@ struct PopoverView: View {
         let icon = ["laptop": "laptopcomputer", "server": "server.rack", "container": "shippingbox"][m.info?.kind ?? ""] ?? "desktopcomputer"
         let attention = m.link?.state == "needs_attention" || m.link?.was == "needs_attention"
         return HStack(alignment: .center, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            headerTile(icon, size: 15, tint: tint)
                 .opacity(m.inGrace ? 0.6 : 1)
                 .tourAnchor("chip")
             VStack(alignment: .leading, spacing: 2) {
@@ -5641,41 +5714,37 @@ struct PopoverView: View {
                 if let r = m.remedy {  // reached, but little to show (03 §3.9, A to C): grey; A's opens its remedy
                     if m.quietState == .stopped {
                         Button { withAnimation(.easeOut(duration: 0.15)) { showRemedy.toggle(); showTopApps = false } } label: {
-                            Text(r.capsule).padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(Color.gray.opacity(0.22), in: Capsule()).foregroundStyle(.primary)
+                            capsule(Color.gray.opacity(0.22)) { Text(r.capsule) }
                         }
-                        .buttonStyle(.plain).padding(.horizontal, -10).padding(.vertical, -4)
+                        .buttonStyle(.plain)
                         .help(r.title + " Click for what starts it again.")
                         .anchorPreference(key: RemedyAnchorKey.self, value: .bounds) { $0 }
                     } else {
-                        Text(r.capsule).background(Color.gray.opacity(0.22), in: Capsule()).foregroundStyle(.primary)
+                        capsule(Color.gray.opacity(0.22)) { Text(r.capsule) }
                     }
                 } else if live {
-                    Text(p.label).background(p.color.opacity(0.2), in: Capsule()).foregroundStyle(p == .normal ? .primary : p.color)
+                    capsule(p.color.opacity(0.2)) { Text(p.label).foregroundStyle(p == .normal ? Color.primary : p.color) }
                         .help(m.isLinux ? LinuxTab.capsuleHelp(m.current!, m.facts) : capsuleHelp(m.current!))  // L3: Linux terms
                 } else if m.blocked {
                     Button { Store.openLocalNetworkSettings() } label: {
-                        Text("Local Network settings…").padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(Color.orange.opacity(0.22), in: Capsule()).foregroundStyle(.primary)
+                        capsule(Color.orange.opacity(0.22)) { Text("Local Network settings…") }
                     }
-                    .buttonStyle(.plain).padding(.horizontal, -10).padding(.vertical, -4)
+                    .buttonStyle(.plain)
                     .help("macOS does not let \(brand) reach the local network: allow it in System Settings › Privacy & Security › Local Network")
                 } else if attention {
-                    Text("Needs attention").background(Color.orange.opacity(0.22), in: Capsule()).foregroundStyle(.primary)
+                    capsule(Color.orange.opacity(0.22)) { Text("Needs attention") }
                 } else if m.connecting {
-                    HStack(spacing: 5) {
-                        ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 10, height: 10)
-                        Text("Connecting…")
+                    capsule(Color.gray.opacity(0.22)) {
+                        HStack(spacing: 5) {
+                            ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 10, height: 10)
+                            Text("Connecting…")
+                        }
                     }
-                    .background(Color.gray.opacity(0.22), in: Capsule()).foregroundStyle(.primary)
                 } else {
-                    Text("Not connected").background(Color.gray.opacity(0.22), in: Capsule()).foregroundStyle(.primary)
+                    capsule(Color.gray.opacity(0.22)) { Text("Not connected") }
                 }
             }
             .opacity(m.inGrace ? 0.6 : 1)
-            .font(.system(size: 11, weight: .semibold))
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .fixedSize()
         }
     }
 
@@ -5709,13 +5778,19 @@ struct PopoverView: View {
                     .buttonStyle(.link).font(.system(size: 11)).frame(height: 24)
                     .help("Watch \(u.title) again")
             }
-            PlusButton(store: store).frame(height: 24).padding(.leading, 4)
+            Color.clear.frame(width: 28, height: 24)   // the room of the +, which sits on the line below
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, minHeight: 27, maxHeight: 27, alignment: .bottomLeading)
         .background(Color.primary.opacity(0.045))
-        .overlay(alignment: .bottom) { Divider() }
+        .overlay(alignment: .bottom) { plusDivider }
         .tourAnchor("machines")
+    }
+
+    /// The line between the header and the content with the + centred on it (roadmap 01 §3.1): one view under the
+    /// header alone and under the tabs, so the + moves down with the line when the tabs push it down.
+    var plusDivider: some View {
+        Divider().overlay(alignment: .trailing) { PlusButton(store: store).padding(.trailing, 14) }
     }
 
     var mirrorStatusLine: String {
@@ -5880,6 +5955,10 @@ struct PopoverView: View {
         return HStack(spacing: 6) {
             ForEach(avail, id: \.self) { r in tile(r, sel: sel, facts: facts, width: width) }
         }
+        // the row keeps its own height: a reading may shrink (to 75 %) only for a narrow tile, never to give the
+        // column a few points it is short of; without an incident list to give them (a tab with none recorded)
+        // the readings that can shrink did, and those tiles came out smaller than the rest and than another tab's
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Resources")
     }
@@ -6440,16 +6519,13 @@ struct PopoverView: View {
                 }))
                 .tourAnchor("picker")
                 if store.needsUpdate && m.isLocal {  // the logger is a different version than the one this app ships
-                    if store.busy {
-                        ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 16, height: 16)
-                    } else {
-                        Button { store.runPrivileged("install.sh") { error = $0 } } label: {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.accentColor).frame(width: 16, height: 16).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).focusable(false)
-                        .help("Update the logger: it runs v\(store.installedVersion ?? "?"), this app ships v\(store.bundledVersion ?? "?")")
+                    // a button that says what it does, apart from the ranges (a margin, 1.15.5); busy, it says so
+                    Button { store.runPrivileged("install.sh") { error = $0 } } label: {
+                        Text(store.busy ? "Upgrading…" : "Upgrade logger")
                     }
+                    .buttonStyle(.borderedProminent).controlSize(.small).focusable(false).disabled(store.busy)
+                    .padding(.leading, 8)
+                    .help("Upgrade the logger: it runs v\(store.installedVersion ?? "?"), this app ships v\(store.bundledVersion ?? "?")")
                 }
                 Spacer(minLength: 6)
                 if resourcesUIOn {
@@ -6483,6 +6559,7 @@ struct PopoverView: View {
                     MemoryChart(points: m.history, gaps: m.gaps, incidents: m.incidents, events: m.events,
                                 ram: m.current?.ram_gb, axis: axis,
                                 reservations: m.reservations, stripHeight: stripHeight,
+                                stripHead: stripHeight > 0 ? MemoryChart.stripHeadHeight : 0,
                                 bands: stripBands, smallBand: smallBandHeight, highlight: rowHighlight,
                                 focus: sel.focus, rows: smallRows, rowHeight: smallRowHeight, cores: m.current?.cpu?.v?.n,
                                 floors: pool?.watch == true ? pool.flatMap { p in p.low_gb.map { (low: $0, crit: p.crit_gb ?? 0) } } : nil,
@@ -6499,7 +6576,8 @@ struct PopoverView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: chartHeight + smallRowsHeight + (stripHeight > 0 ? MemoryChart.stripGap + stripHeight : 0))
+            .frame(height: chartHeight + smallRowsHeight + (stripHeight > 0 ? MemoryChart.stripGap + stripHeight
+                                                                + (resourcesUIOn ? MemoryChart.stripHeadHeight : 0) : 0))
             .tourAnchor("plot")
             .zIndex(1)  // the hover tooltips may reach over what follows
         }
@@ -6514,23 +6592,22 @@ struct PopoverView: View {
     }
 
     /// The reservation strip under the chart: there once any agent reserved memory (14 days kept). With the
-    /// resources on, the memory band is drawn while memory is shown (§3.7.6: no other resource has a band yet).
+    /// resources on, once any agent booked anything, a band per resource booked, whatever the focus.
     var stripHeight: CGFloat {
-        if resourcesUIOn {  // a band per reserved resource shown (B3): the first 46 pt, each other one 12 (9 from level 2) and its gap
+        if resourcesUIOn {  // a band per resource booked (B3): the first 46 pt, each other one 12 (9 from level 2) and its gap
             let n = stripBands.count
             return n == 0 ? 0 : 46 + CGFloat(n - 1) * (smallBandHeight + MemoryChart.bandGap)
         }
         return m.historyLoaded && (!m.history.isEmpty || !m.isLocal) && !m.reservations.isEmpty ? 46 : 0
     }
     var smallBandHeight: CGFloat { store.compactLevel >= 2 ? 9 : 12 }
-    /// With the resources on: the strip's bands (02 §3.4.5, §3.7.6), each with its blocks: the shown resources reserved
-    /// in the 14 days, the focus's first; the Disk band is the tile's pool's. At the solo level only the first.
+    /// With the resources on: the strip's bands (02 §3.4.5, §3.7.6), each with its blocks: every resource booked in
+    /// the 14 days, in tile order whatever the focus and the tiles shown (the owner's: the strip does not change as the
+    /// charts do); the Disk band has every pool's. At the solo level only the first.
     var stripBands: [(kind: Resource, blocks: [ResBlock])] {
         guard resourcesUIOn, m.historyLoaded, !m.history.isEmpty || !m.isLocal, !m.reservations.isEmpty else { return [] }
-        let sel = store.selection(for: m)
-        let pool = Tile.pool(m.current?.disks?.v).pool?.id
-        let ks = Reservation.bands(m.reservations.map(\.res), shown: sel.shown, focus: sel.focus, pool: pool)
-        return (store.compactLevel >= 4 ? Array(ks.prefix(1)) : ks).map { k in (k, m.blocks(for: k, pool: pool)) }
+        let ks = Reservation.stripBands(m.reservations.map(\.res))
+        return (store.compactLevel >= 4 ? Array(ks.prefix(1)) : ks).map { k in (k, m.blocks(for: k, pool: nil)) }
     }
 
     /// The big chart with its time labels: 140 pt and its axis, 118 at the tight level (§3.7.5).
@@ -9013,6 +9090,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// the compact level being searched (each step changes the size: only its end places the panel).
     var sizePending = false
     var frameTarget: NSRect?
+    /// The panel's own frame animation (position): from where, since when, stepped once a display frame.
+    var frameFrom = NSRect.zero
+    var frameStart: CFTimeInterval = 0
+    var frameLink: CADisplayLink?
     var choosingLevel = false
     var timer: Timer?
     var clickMonitor: Any?
@@ -9221,6 +9302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Place the panel directly under the status item, top edge just below the menu bar,
     /// clamped to the visible area of the screen the icon is on. Animated: a panel on screen moves to the new
     /// frame in 0.2 s (none with reduced motion); the frame it is already moving to is left alone.
+    /// The panel steps its frame itself, once a display frame, with the top edge where it is and only the
+    /// bottom edge moving (`animator().setFrame` was seen to set the final frame in one step); the content does not
+    /// size the window (PopoverView lays itself out at its full height, pinned to the top).
     func position(animated: Bool = false) {
         guard let button = item.button, let win = button.window else { return }
         let r = win.convertToScreen(button.convert(button.bounds, to: nil))
@@ -9231,16 +9315,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let top = min(r.minY, vis.maxY) - 4
         var x = r.midX - size.width / 2
         x = max(vis.minX + 6, min(x, vis.maxX - size.width - 6))
-        let y = max(vis.minY + 6, top - size.height)
-        let frame = NSRect(x: x, y: y, width: size.width, height: min(size.height, top - vis.minY - 6))
+        let room = top - vis.minY - 6
+        if store.popupClamped != (size.height > room) { store.popupClamped = size.height > room }
+        let height = min(size.height, room).rounded(.up)  // whole points: the top edge stays on its pixel
+        let frame = NSRect(x: x, y: top - height, width: size.width, height: height)
         let smooth = animated && isShown && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if smooth && frame == frameTarget { return }
         frameTarget = frame
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = smooth ? 0.2 : 0
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrame(frame, display: true)
-        }
+        frameLink?.invalidate(); frameLink = nil
+        guard smooth, panel.frame != frame, let view = panel.contentView else { panel.setFrame(frame, display: true); return }
+        frameFrom = panel.frame
+        frameStart = CACurrentMediaTime()
+        let link = view.displayLink(target: self, selector: #selector(frameStep))
+        link.add(to: .main, forMode: .common)
+        frameLink = link
+    }
+
+    /// One display frame of the panel's animation: SwiftUI's easeInOut over 0.2 s, like the content's own. The
+    /// top edge is the one it started from (it moves only when the menu bar did); the height grows or shrinks
+    /// at the bottom, in whole points.
+    @objc func frameStep(_ link: CADisplayLink) {
+        guard let to = frameTarget else { link.invalidate(); frameLink = nil; return }
+        let p = min(1, (link.targetTimestamp - frameStart) / 0.2)
+        guard p < 1 else { panel.setFrame(to, display: true); link.invalidate(); frameLink = nil; return }
+        // the cubic Bézier (0.42, 0) (0.58, 1) of .easeInOut and .easeInEaseOut: its x solved for p, then its y
+        func bez(_ t: Double, _ a: Double, _ b: Double) -> Double { 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t }
+        var lo = 0.0, hi = 1.0
+        for _ in 0..<24 { let m = (lo + hi) / 2; if bez(m, 0.42, 0.58) < p { lo = m } else { hi = m } }
+        let e = CGFloat(bez((lo + hi) / 2, 0, 1))
+        let f = frameFrom
+        let top = f.maxY + (to.maxY - f.maxY) * e
+        let height = (f.height + (to.height - f.height) * e).rounded()
+        panel.setFrame(NSRect(x: f.minX + (to.minX - f.minX) * e, y: top - height,
+                              width: f.width + (to.width - f.width) * e, height: height), display: true)
     }
 
     /// The compact level (roadmap 02 §3.7.5): the first whose popup fits the screen's visible height, chosen
@@ -9270,6 +9377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         store.connectShown = false
         store.shareWaiting = false  // the menu-bar icon puts a waiting code away; it is shown again
         panel.orderOut(nil)
+        frameLink?.invalidate(); frameLink = nil
         lastClose = Date()
         if let m = clickMonitor { NSEvent.removeMonitor(m); clickMonitor = nil }
         store.machinesClosed()
