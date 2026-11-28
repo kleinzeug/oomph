@@ -546,6 +546,12 @@ struct Reservation: Identifiable {
     var netUsed: Double?
     var netEta: Double?
     var netUnmanaged = false
+    // The GPU (1.15.4; oomph_view.res_vector): a card's memory in GB (not a Mac's unified memory, charged as memory),
+    // the card it was granted on, what it uses there, and a share of the GPU's time in %.
+    var vram: Double?
+    var vramDev: String?
+    var vramUsed: Double?
+    var gpuPct: Double?
 
     var live: Bool { ended == nil }
     var gb: Double { segments.last?.gb ?? 0 }
@@ -686,6 +692,23 @@ struct Reservation: Identifiable {
                     flags[r] = (f, Reservation.since(part[f == "over" ? "over_t" : "low_t"]))
                 }
             }
+            let v = (res["vram"] as? [String: Any]) ?? [:], g = (res["gpu"] as? [String: Any]) ?? [:]
+            let unified: Bool = (v["unified"] as? Bool) == true && CFGetTypeID(v["unified"] as CFTypeRef) == CFBooleanGetTypeID()
+            func pos(_ x: Any?) -> Double? { Reservation.amt(x).flatMap { $0 > 0 ? $0 : nil } }
+            if !unified { vram = (isGranted ? pos(v["got"]) : nil) ?? pos(v["ask"]) }
+            gpuPct = (isGranted ? pos(g["got"]) : nil) ?? pos(g["ask"])
+            if vram != nil {
+                vramDev = s(v["dev"]).map { String($0.prefix(8)) } ?? (v["dev"] as? NSNumber).flatMap {
+                    CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : "gpu\($0.intValue)" }
+                vramUsed = pos(v["used"])
+            }
+            if isGranted, flags[.gpu] == nil {
+                for part in [v, g] {
+                    if let f = part["flag"] as? String, f == "over" || f == "idle" {
+                        flags[.gpu] = (f, Reservation.since(part[f == "over" ? "over_t" : "low_t"])); break
+                    }
+                }
+            }
             let d = (res["disk"] as? [String: Any]) ?? [:]
             if disk != nil { diskPool = s(d["pool"]); diskName = s(d["name"]) }
             cpuUsed = Reservation.amt((res["cpu"] as? [String: Any])?["used"])
@@ -711,6 +734,11 @@ struct Reservation: Identifiable {
             if disk != nil { diskPool = s(res["disk_pool"]) }
             net = Reservation.amt(res["net"]); netUp = Reservation.amt(res["net_up"])
             netGB = Reservation.amt(res["net_gb"]); netUpGB = Reservation.amt(res["net_up_gb"])
+            gpuPct = Reservation.amt(res["gpu"]).flatMap { $0 > 0 ? $0 : nil }
+            if let dev = s(res["gpu_dev"]) {   // a card's memory (a Mac's record names no card: its memory is memory)
+                vram = Reservation.amt(res["vram"]).flatMap { $0 > 0 ? $0 : nil }
+                if vram != nil && !dev.hasPrefix("GPU-") && !dev.hasPrefix("MIG-") { vramDev = String(dev.prefix(8)) }  // a UUID is too long
+            }
         }
         for (k, r) in [("cpu", Resource.cpu), ("disk", Resource.disk), ("net", Resource.net)] where (r == .cpu ? cpu : r == .disk ? disk : net) != nil {
             let seq = ((o["segments"] as? [[String: Any]]) ?? []).compactMap { sg -> (t: Double, v: Double)? in
@@ -723,6 +751,8 @@ struct Reservation: Identifiable {
         var asked: [String] = holdsMemory ? ["ram"] : []
         if cpu != nil { asked.append("cpu") }
         if disk != nil { asked.append("disk") }
+        if vram != nil { asked.append("vram") }
+        if gpuPct != nil { asked.append("gpu") }
         if holds(.net, band: true) { asked.append("net.down") } else if holds(.net) { asked.append("net.up") }
         waits(asked)
     }
@@ -733,7 +763,7 @@ struct Reservation: Identifiable {
         switch k {
         case .memory: return holdsMemory
         case .cpu: return cpu != nil
-        case .gpu: return false
+        case .gpu: return vram != nil || gpuPct != nil
         case .disk: return disk != nil && (pool == nil || diskPool == pool)
         case .net: return net != nil || netGB != nil || (!band && (netUp != nil || netUpGB != nil))   // a rate or a volume
         }
@@ -787,8 +817,15 @@ struct Reservation: Identifiable {
             let other = pool != nil && diskPool != nil && diskPool != pool
             parts.append(Reservation.amtG(d) + " " + (other ? Tile.midFit(diskName ?? diskPool ?? "?", 12) : "disk"))
         }
-        parts += netAmounts
+        parts += gpuAmounts + netAmounts
         return parts.isEmpty ? "–" : parts.joined(separator: " · ")
+    }
+    /// The GPU's amounts (1.15.4; oomph_view.gpu_amounts): "18G VRAM gpu1", "GPU 60 %".
+    var gpuAmounts: [String] {
+        var out: [String] = []
+        if let v = vram { out.append(Reservation.amtG(v) + " VRAM" + (vramDev.map { " " + Tile.midFit($0, 8) } ?? "")) }
+        if let p = gpuPct { out.append(String(format: "GPU %.0f %%", p.rounded())) }
+        return out
     }
     /// A rate or a volume of the network as people write it: 150, 18.5, 0.5.
     static func netNum(_ x: Double) -> String { abs(x - x.rounded()) < 0.05 ? "\(Int(x.rounded()))" : String(format: "%.1f", x) }
@@ -818,7 +855,7 @@ struct Reservation: Identifiable {
             guard let w = diskWrote, let d = disk else { return nil }
             let text: String = "wrote " + Reservation.amtG(w)
             return text + " of " + Reservation.amtG(d)
-        case .gpu: return nil
+        case .gpu: return vramUsed.map { String(format: "using %.1fG VRAM", $0) }
         }
     }
     /// The status column (02 §3.4.6, §3.7.7): "waiting 40 s · for CPU"; a grant's flag ("over", "idle 12 min", "over on
@@ -860,6 +897,14 @@ struct Reservation: Identifiable {
         if which.contains(.disk), g.contains(where: { $0.disk != nil }) {
             let n: Double = g.reduce(0.0) { (a: Double, r: Reservation) in a + (r.disk ?? 0) }
             out.append(String(amtG(n).dropLast()) + " GB disk")
+        }
+        if which.contains(.gpu), g.contains(where: { $0.vram != nil }) {
+            let n: Double = g.reduce(0.0) { (a: Double, r: Reservation) in a + (r.vram ?? 0) }
+            out.append(String(amtG(n).dropLast()) + " GB VRAM")
+        }
+        if which.contains(.gpu), g.contains(where: { $0.gpuPct != nil }) {
+            let n: Double = g.reduce(0.0) { (a: Double, r: Reservation) in a + (r.gpuPct ?? 0) }
+            out.append(String(format: "%.0f %% GPU", n.rounded()))
         }
         if which.contains(.net), g.contains(where: { $0.net != nil }) {
             let n: Double = g.reduce(0.0) { (a: Double, r: Reservation) in a + (r.net ?? 0) }

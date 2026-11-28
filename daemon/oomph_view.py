@@ -751,6 +751,25 @@ def res_vector(o):
             out[k] = amt
             if granted and part.get("flag") in ("over", "idle"):
                 flags[k] = [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
+        # the GPU (1.15.4): a card's memory, unless it is a Mac's unified memory (charged as memory: its ram part), and
+        # the percentage of the GPU's time
+        v = res.get("vram") if isinstance(res.get("vram"), dict) else {}
+        g = res.get("gpu") if isinstance(res.get("gpu"), dict) else {}
+        for k, part in (("vram", v if v.get("unified") is not True else {}), ("gpu", g)):
+            amt = (_amt(part.get("got")) if granted else None)
+            amt = amt if amt is not None else _amt(part.get("ask"))
+            if amt is None:
+                continue
+            out[k] = amt
+            if granted and part.get("flag") in ("over", "idle") and "gpu" not in flags:
+                flags["gpu"] = [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
+        if "vram" in out:
+            dev = v.get("dev")
+            dev = _s(dev) if isinstance(dev, str) else ("gpu%d" % dev if isinstance(dev, int) and not isinstance(dev, bool) else None)
+            if dev is not None:
+                out["vram_dev"] = dev
+            if _amt(v.get("used")) is not None:
+                out["vram_used"] = _amt(v["used"])
         if flags:
             out["flags"] = flags
         d = res.get("disk") if isinstance(res.get("disk"), dict) else {}
@@ -792,6 +811,15 @@ def res_vector(o):
         x = _s(res.get("disk_pool")) if "disk" in out else None
         if x is not None:
             out["pool"] = x
+        x = _amt(res.get("gpu"))
+        if x is not None:
+            out["gpu"] = x
+        dev = _s(res.get("gpu_dev"))
+        x = _amt(res.get("vram")) if dev is not None else None  # a card's (a Mac's record names none)
+        if x is not None:
+            out["vram"] = x
+            if not dev.startswith(("GPU-", "MIG-")):  # a record names its card by UUID: too long for a row
+                out["vram_dev"] = dev
     rsegs = {}
     for k in ("cpu", "disk", "net"):
         if k not in out:
@@ -806,6 +834,8 @@ def res_vector(o):
     if not granted and o.get("ended") is None:
         got = {waited_resource(i) for i in _waiting_ids(o, (["ram"] if mem else []) +
                                                         [k for k in ("cpu", "disk") if k in out] +
+                                                        (["vram"] if "vram" in out else []) +
+                                                        (["gpu"] if "gpu" in out else []) +
                                                         (["net.down"] if holds(out, "net", band=True) else
                                                          ["net.up"] if holds(out, "net") else []))}
         w = [k for k in RESOURCES if k in got]
@@ -839,6 +869,8 @@ def holds(r, k, pool=None, band=False):
         return r.get("disk") is not None and (pool is None or r.get("pool") == pool)
     if k == "net":              # a rate or a volume, either way (an unmanaged part has a volume only)
         return any(r.get(f) is not None for f in (("net", "net_gb") if band else ("net", "net_up", "net_gb", "net_up_gb")))
+    if k == "gpu":              # a card's memory or a share of the GPU's time (1.15.4)
+        return r.get("gpu") is not None or r.get("vram") is not None
     return r.get(k) is not None
 
 
@@ -2817,7 +2849,17 @@ def amounts_text(r, pool=None):
     if r.get("disk") is not None:
         other = pool is not None and r.get("pool") not in (None, pool)
         parts.append(amt_g(r["disk"]) + " " + (mid_fit(r.get("pool_name") or r.get("pool"), 12) if other else "disk"))
-    return " · ".join(parts + net_amounts(r)) or "–"
+    return " · ".join(parts + gpu_amounts(r) + net_amounts(r)) or "–"
+
+
+def gpu_amounts(r):
+    """The GPU's amounts of a row (1.15.4): "18G VRAM gpu1" (a card's memory, the card it was granted on), "GPU 60 %"."""
+    out = []
+    if r.get("vram") is not None:
+        out.append(amt_g(r["vram"]) + " VRAM" + (" " + mid_fit(r["vram_dev"], 8) if r.get("vram_dev") else ""))
+    if r.get("gpu") is not None:
+        out.append("GPU %d %%" % round(r["gpu"]))
+    return out
 
 
 def net_num(x):
@@ -2859,6 +2901,8 @@ def use_figure(r, k, now=None):
         return "using " + cores_words(r["cpu_used"])
     if k == "disk" and r.get("disk_w") is not None and r.get("disk") is not None:
         return "wrote %s of %s" % (amt_g(r["disk_w"]), amt_g(r["disk"]))
+    if k == "gpu" and r.get("vram_used") is not None:
+        return "using %.1fG VRAM" % r["vram_used"]
     return None
 
 
@@ -2904,6 +2948,10 @@ def _totals(rs, which):
         out.append(cores_words(sum(r["cpu"] for r in g if r.get("cpu") is not None)))
     if "disk" in which and any(r.get("disk") is not None for r in g):
         out.append("%s GB disk" % amt_g(sum(r["disk"] for r in g if r.get("disk") is not None))[:-1])
+    if "gpu" in which and any(r.get("vram") is not None for r in g):
+        out.append("%s GB VRAM" % amt_g(sum(r["vram"] for r in g if r.get("vram") is not None))[:-1])
+    if "gpu" in which and any(r.get("gpu") is not None for r in g):
+        out.append("%d %% GPU" % round(sum(r["gpu"] for r in g if r.get("gpu") is not None)))
     if "net" in which and any(r.get("net") is not None for r in g):
         out.append("%s Mbit/s" % net_num(sum(r["net"] for r in g if r.get("net") is not None)))
     if "net" in which and any(r.get("net_up") is not None for r in g):

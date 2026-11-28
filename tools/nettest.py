@@ -187,6 +187,34 @@ snap = json.loads(net.unpack(rpc(srv, "ledger")["data"])[0])
 mled = json.load(open(os.path.join(mir, "ledger", "ledger.json")))
 check(mled["leases"] == snap["leases"] and len(mled["leases"]) == 4 and all("holder" in x for x in mled["leases"]),
       "the ledger snapshot: live leases from named fields (%d)" % len(mled["leases"]))
+# 1.15.4: a lease's resources travel (until 1.15.3 only its gb did: another machine's GPU grant read "0.0G"), the
+# network's key never: a router's MAC leaves as its public id or not at all
+KEY = "rmac:00:00:5e:00:53:01"
+gl = oomph._valid_lease({"id": "r1", "key": "r1@1795882775", "state": "granted", "gb": 0.01, "purpose": "pull", "v": 2,
+                         "holder": {"pid": 4242, "start": 1, "kind": "run"}, "requested": NOW - 60, "granted": NOW - 59,
+                         "seen": NOW - 1, "ttl": None, "expires": None, "res_granted": NOW - 59,
+                         "segments": [{"t": NOW - 60, "gb": 0.01, "res": {"vram": 18.0, "net": 50.0}}],
+                         "res": {"vram": {"ask": 18.0, "got": 18.0, "unified": False, "dev": "gpu1", "name": "NVIDIA GeForce RTX 4090",
+                                          "uuid": "GPU-6ab19ebf-197d-70c8-e440-e6df14563f60", "used": 3.5},
+                                 "net": {"ask": 50.0, "got": 50.0, "gb": 5.0, "network": KEY}},
+                         "agent": {"key": "891216c1", "slot": 0}, "user": "holzschneider"})
+wl = net.lease_out(gl)
+wq = net.lease_out(dict(gl, id="r3", key="r3@1", state="queued", granted=None, res_granted=None,
+                        waiting_on=["vram:GPU-6ab19ebf-197d-70c8-e440-e6df14563f60"], hold=[]))
+rec = net.record_out({"event": "end", "t": NOW, "key": "r1@1", "id": "r1", "gb": 0.01, "v": 2, "outcome": "released",
+                      "res": {"vram": 18.0, "gpu_dev": "gpu1", "net": 50.0, "net_network": KEY}, "peak": {"vram": 3.5}})
+check(wl["res"]["vram"]["got"] == 18.0 and wl["res"]["vram"]["dev"] == "gpu1" and wl["agent"]["slot"] == 0 and
+      wl["v"] == 2 and wl["segments"][0]["res"] == {"vram": 18.0, "net": 50.0} and
+      wq["waiting_on"] == ["vram:GPU-6ab19ebf-197d-70c8-e440-e6df14563f60"] and rec["res"]["gpu_dev"] == "gpu1" and
+      rec["peak"] == {"vram": 3.5},
+      "a lease's resources travel: the GPU's card and amount, what a queued one waits for, its agent; a record's amounts")
+check(KEY not in net.dumps(wl).decode() and KEY not in net.dumps(rec).decode() and
+      wl["res"]["net"].get("network", "net-").startswith("net-") and wl["res"]["net"]["got"] == 50.0,
+      "the network's key does not travel with them (its public id, or nothing)")
+rv = __import__("oomph_view").res_vector(dict(wl, granted=NOW - 59))
+check(rv.get("vram") == 18.0 and rv.get("vram_dev") == "gpu1" and rv.get("vram_used") == 3.5 and rv.get("mem") is False
+      and __import__("oomph_view").gpu_amounts(rv) == ["18G VRAM gpu1"],
+      "a viewer reads them: 18G VRAM gpu1, using 3.5G, no memory (%s)" % rv)
 incs = sorted(os.listdir(os.path.join(mlog, "incidents")))
 check(incs == sorted(i[0] for i in topfixture.INCIDENTS) and all(
     json.load(open(os.path.join(mlog, "incidents", i, "incident.json"))) ==

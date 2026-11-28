@@ -310,8 +310,58 @@ INCIDENT_FIELDS = ("id", "start", "start_iso", "last_trigger", "open", "end", "e
                    "quiet", "repeats", "more")
 
 
+# A lease's and a record's resources besides memory (1.15.4): until 1.15.3 only gb travelled, and another machine's
+# GPU, core, disk and network grants read as "0.0G" or "waiting" in its tab. Each is the ledger's own validator
+# (oomph.V2_LEASE, V2_RECORD): what a reader here would keep of the file, nothing else.
+LEASE_V2 = ("v", "res", "res_granted", "waiting_on", "hold", "agent")
+RECORD_V2 = ("v", "res", "peak", "agent")
+
+
+def _hashed(x):
+    """A network's key as it may leave the machine (oomph_traffic.public_id: a router's MAC never travels), else
+    None; any other value unchanged."""
+    return oomph._T().public_id(x)
+
+
+def _private_out(res):
+    """A `res` with every network key replaced by its public id (dropped where there is none): a lease's parts
+    (net, net_up: `network`) and a record's amounts (`net_network`)."""
+    if not isinstance(res, dict):
+        return res
+    out = {}
+    for k, v in res.items():
+        if isinstance(v, dict) and "network" in v:
+            v = {f: x for f, x in v.items() if f != "network"}
+            h = _hashed(res[k]["network"])
+            if h:
+                v["network"] = h
+        elif k == "net_network":
+            v = _hashed(v)
+            if not v:
+                continue
+        out[k] = v
+    return out
+
+
+def _v2(src, out, keys, checks):
+    got = oomph._checked(src, {}, {k: checks[k] for k in keys})
+    if "res" in got:
+        got["res"] = _private_out(got["res"])
+    if "peak" in got:
+        got["peak"] = _private_out(got["peak"])
+    out.update(got)
+    return out
+
+
 def _segments(x):
-    return [{"t": s["t"], "gb": s["gb"]} for s in (oomph._segments(x) or [])[:64]]
+    out = []
+    for s in (oomph._segments(x) or [])[:64]:
+        out.append({"t": s["t"], "gb": s["gb"]})
+        if s.get("res"):
+            r = _private_out(s["res"])
+            if r:
+                out[-1]["res"] = r
+    return out
 
 
 def _named(src, keys, cut=200):
@@ -325,18 +375,18 @@ def _named(src, keys, cut=200):
 
 def lease_out(r):
     """A live lease (checked by oomph._valid_lease) as it may leave the machine."""
-    out = _named(r, LEASE_FIELDS)
+    out = _v2(r, _named(r, LEASE_FIELDS), LEASE_V2, oomph.V2_LEASE)
     h = r.get("holder") or {}
     out["holder"] = oomph._fields(h, ("pid", "start", "kind"), 64)
     return out
 
 
 def finished_out(h):
-    return _named(h, FINISHED_FIELDS)
+    return _v2(h, _named(h, FINISHED_FIELDS), RECORD_V2, oomph.V2_RECORD)
 
 
 def record_out(rec):
-    return _named(rec, RECORD_FIELDS)
+    return _v2(rec, _named(rec, RECORD_FIELDS), RECORD_V2, oomph.V2_RECORD)
 
 
 def incident_out(inc):
