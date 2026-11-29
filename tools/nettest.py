@@ -714,6 +714,21 @@ check(not diffs2 and srv2.marks()["samples"][3] == 1795100000.0 + 30 * 799 and n
       "share server: the live mark read from appended bytes only equals a full tail read after each append, "
       "a half-written line too; newest() is kept while the files are unchanged (%s)" % diffs2[:2])
 
+# MACHINES-1: a mirror's live rows at the end of today's file are appended in place (the inode stays, readers tail
+# it); a row out of order is merged and the file renamed; the content is the same either way
+mm = sync.Mirror(os.path.join(TMP, "mirror-append"))
+row = lambda t: json.dumps({"t": t, "ram_gb": 16}).encode()  # noqa: E731
+mm.merge_day("2026-11-20", {1795100000.0 + i: row(1795100000.0 + i) for i in range(3)})
+ino0 = os.stat(os.path.join(mm.path, "log", "samples-2026-11-20.jsonl")).st_ino
+mm.merge_day("2026-11-20", {1795100010.0: row(1795100010.0)})
+ino1 = os.stat(os.path.join(mm.path, "log", "samples-2026-11-20.jsonl")).st_ino
+mm.merge_day("2026-11-20", {1795100005.0: row(1795100005.0)})
+ino2 = os.stat(os.path.join(mm.path, "log", "samples-2026-11-20.jsonl")).st_ino
+got_ts = [json.loads(x)["t"] for x in open(os.path.join(mm.path, "log", "samples-2026-11-20.jsonl"), "rb").read().splitlines()]
+check(ino0 == ino1 != ino2 and got_ts == sorted(got_ts) and len(got_ts) == 5 and
+      sorted(mm.day_rows("2026-11-20")) == got_ts,
+      "mirror: a later row is appended in place (same file), an earlier one merged and renamed, in time order")
+
 shutil.rmtree(TMP, ignore_errors=True) if not os.environ.get("NETTEST_KEEP") else print("kept", TMP)
 print("\n%s" % ("FAILED (%d)" % len(failures) if failures else "all protocol checks passed"))
 sys.exit(1 if failures else 0)

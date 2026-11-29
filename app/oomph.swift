@@ -1932,7 +1932,7 @@ final class MachineStore: ObservableObject {
 
     // history loading runs on its own queue; the cache and its decoder belong to that queue
     private let loadQueue = DispatchQueue(label: "local.oomph.history", qos: .userInitiated)
-    /// Per file: its identity (a mirror replaces whole files by renaming), how far it was read, its points.
+    /// Per file: its identity (a mirror renames a rewritten day over it, and appends new rows in place), how far it was read, its points.
     private var cache: [String: (ino: UInt64, offset: UInt64, pts: [Point])] = [:]
     private let loadDecoder = JSONDecoder()
     private var loading = false, loadAgain = false
@@ -2303,7 +2303,7 @@ final class MachineStore: ObservableObject {
         return out.sorted { $0.t < $1.t }
     }
 
-    /// A file's identity: the cache keys on it, because a mirror replaces whole files by renaming.
+    /// A file's identity: the cache keys on it, because a mirror renames a rewritten day over its name (new rows are appended).
     private func inode(_ path: String) -> UInt64 {
         var st = stat()
         return lstat(path, &st) == 0 ? UInt64(st.st_ino) : 0

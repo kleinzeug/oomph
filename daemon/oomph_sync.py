@@ -16,7 +16,8 @@ a completed reply vouched for. Everything from the other end is untrusted: parse
 of oomph.loads_untrusted, strings stripped of control and direction characters, samples and
 records with numbers out of range dropped and counted, ids and dates checked before they name a
 file. Every file is written to a fresh temporary file renamed into place, never through a name that
-exists, inside directories opened without following links; nothing is appended in place.
+exists, inside directories opened without following links; nothing is appended in place, except new rows at the
+end of a plain day file this process wrote, in the mirror's own 0700 folder (MACHINES-1).
 Standard library only; Python 3.9.
 """
 import base64
@@ -251,6 +252,7 @@ class Mirror:
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
             raise SyncError("mirror", "%s is not a directory of mine" % self.path)
         self.written = 0
+        self.tails = {}   # (sub, day) -> (inode, size, last t) of a plain day file this process last wrote
 
     def _dir(self, sub):
         """A descriptor of the mirror's subdirectory `sub` ("", "log", "log/incidents/ID", …),
@@ -388,9 +390,45 @@ class Mirror:
                 out[t] = line
         return out
 
+    def _append_day(self, day, rows, sub):
+        """MACHINES-1: rows all later than the plain day file's last, appended in place, when the file is still the
+        one this process last wrote (inode and size), a regular file of ours with one link, opened through the
+        mirror's own 0700 folders without following a link. False when any of that does not hold (then merge)."""
+        name = "samples-%s.jsonl" % day
+        tail = self.tails.get((sub, day))
+        if not rows or tail is None or self.day_name(day, sub) != name or min(rows) <= tail[2]:
+            return False
+        data = b"".join(rows[t] + b"\n" for t in sorted(rows))
+        if self.size() + len(data) > MIRROR_CAP:
+            return False
+        fd = self._dir(sub)
+        try:
+            try:
+                out = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=fd)
+            except OSError:
+                return False
+            try:
+                st = os.fstat(out)
+                if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_nlink != 1 or \
+                        (st.st_ino, st.st_size) != tail[:2]:
+                    return False
+                net.write_all(out, data)
+            finally:
+                os.close(out)
+        finally:
+            os.close(fd)
+        self.tails[(sub, day)] = (st.st_ino, st.st_size + len(data), max(rows))
+        self.written += len(data)
+        self._size += len(data)
+        return True
+
     def merge_day(self, day, rows, gz=None, sub="log"):
-        """Merge rows {t: line} into a day file: deduplicated by t, in time order, written whole
-        and renamed (a reader keyed on the file's identity reads it again from the start)."""
+        """Merge rows {t: line} into a day file: deduplicated by t, in time order. New rows at the end of a plain
+        day file this process wrote are appended in place (MACHINES-1: each live tick rewrote the whole day, and
+        every reader keyed on the file's identity read it again from the start); anything else is written whole
+        and renamed."""
+        if gz is None and self._append_day(day, rows, sub):
+            return
         old = self.day_name(day, sub)
         have = self.day_rows(day, sub)
         if rows and all(have.get(t) == b for t, b in rows.items()) and gz is None:
@@ -401,6 +439,16 @@ class Mirror:
         self.write(sub, name, b"".join(have[t] + b"\n" for t in sorted(have)), gz=gz)
         if old and old != name:
             self.remove(sub, old)
+        self.tails.pop((sub, day), None)
+        if not gz and have:   # the file just written: the next tick may append to it
+            fd = self._dir(sub)
+            try:
+                st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                self.tails[(sub, day)] = (st.st_ino, st.st_size, max(have))
+            except OSError:
+                pass
+            finally:
+                os.close(fd)
 
     def days(self, sub="log"):
         return sorted({m.group(1) for m in map(net.DAY_FILE.fullmatch, self.names(sub)) if m})
