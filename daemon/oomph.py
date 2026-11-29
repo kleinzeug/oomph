@@ -5070,9 +5070,9 @@ def _per_user_ledger():
 
 
 def _token_hex(n):
-    """secrets.token_hex, imported at the first temporary name: `oomph top` never needs it (secrets and its hmac,
-    hashlib and random are a megabyte of the dashboard's memory budget; 1.14.2)."""
-    return os.urandom(n).hex()   # (CLI-B-1: as random as secrets.token_hex, without importing it: 3 ms a hook)
+    """A random temporary name's part, as secrets.token_hex makes it (os.urandom) without importing secrets: its
+    hmac, hashlib and random cost the hook 3 ms (CLI-B-1) and `oomph top` a megabyte of its budget (1.14.2)."""
+    return os.urandom(n).hex()
 
 
 def _replace(dfd, name, data):

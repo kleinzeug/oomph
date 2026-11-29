@@ -511,9 +511,13 @@ os.remove(os.path.join(os.environ["OOMPH_LEDGER_DIR"], "ledger.json"))
 z = oomph.reserve(0.5, "after a reset", me)
 check(z["id"] not in seen_ids and lease(z["id"])["key"].startswith(z["id"] + "@"),
       "ids stay unique after the ledger is deleted (%s, key %s)" % (z["id"], lease(z["id"]).get("key")))
-with open(log_path, "a") as f:
+# the log is appended in time order: a record past HISTORY_DAYS is its first line, and makes the next write prune it
+# whole (CLI-B-3, 1.16.0)
+with open(log_path) as f:
+    _log_now = f.read()
+with open(log_path, "w") as f:
     f.write(json.dumps({"event": "end", "t": time.time() - 20 * 86400, "ended": time.time() - 20 * 86400,
-                        "key": "r0@1", "id": "r0", "purpose": "ancient", "gb": 1, "requested": 1}) + "\n")
+                        "key": "r0@1", "id": "r0", "purpose": "ancient", "gb": 1, "requested": 1}) + "\n" + _log_now)
 with oomph.Ledger() as L:
     L["history_pruned"] = 0
 oomph.release(z["id"])
@@ -694,11 +698,11 @@ for name in ("ledger.json", "reservations.jsonl"):
 pid = os.getpid()
 for name in ("ledger.json", "reservations.jsonl"):  # 1.8.3's predictable temporary names
     os.symlink(victim, os.path.join(LD, "%s.%d.tmp" % (name, pid)))
-real_hex = secrets.token_hex
-secrets.token_hex = lambda n=None: "c0ffee"  # make the random name predictable, and plant a link there
+real_hex = oomph._token_hex
+oomph._token_hex = lambda n=None: "c0ffee"  # make the random name predictable, and plant a link there
 os.symlink(victim, os.path.join(LD, "ledger.json.c0ffee.tmp"))
 got = timed(oomph.reserve, 0.1, "planted temp", me)[0]
-secrets.token_hex = real_hex
+oomph._token_hex = real_hex
 check(isinstance(got, (oomph.LedgerError, OSError)) and digest(victim) == before,
       "planted link at the temporary name: the write fails (O_EXCL), nothing through it (%s)" % type(got).__name__)
 x = oomph.reserve(0.1, "temp names", me)
@@ -830,13 +834,23 @@ check(fired and got and b'"seq": 7' in got, "shared read: a file renamed over th
 oomph._replace(dfd, "ledger.json", keep_ledger)
 odd_line = json.dumps({"t": now_t, "note": "SECRET-dated-but-not-oomph"}).encode()
 oomph._replace(dfd, "reservations.jsonl", keep_log + odd_line + b"\n")
-os.close(dfd)
 n0 = len(oomph.read_history())
 x = oomph.reserve(0.1, "shape", me)
 oomph.release(x["id"])
 log_now = open(log_p, "rb").read()
-check(b"SECRET" not in log_now and len(oomph.read_history()) > n0 > 0 and b'"shape"' in log_now,
-      "history rewrite: a dated line not shaped like oomph's records is not carried over; oomph's are (%d)" % n0)
+check(b'"shape"' in log_now and not any("SECRET" in json.dumps(r) for r in oomph.read_history()),
+      "history append (CLI-B-3, 1.16.0): a planted line not shaped like oomph's records stays until the next prune, "
+      "and no reader takes it")
+ancient = json.dumps({"event": "end", "t": now_t - 20 * 86400, "ended": now_t - 20 * 86400, "key": "r0@1", "id": "r0",
+                      "purpose": "ancient", "gb": 1, "requested": 1}).encode()
+oomph._replace(dfd, "reservations.jsonl", ancient + b"\n" + log_now)
+os.close(dfd)
+x = oomph.reserve(0.1, "shape 2", me)
+oomph.release(x["id"])
+log_now = open(log_p, "rb").read()
+check(b"SECRET" not in log_now and b"ancient" not in log_now and len(oomph.read_history()) > n0 > 0
+      and b'"shape 2"' in log_now, "history prune: the log rewritten whole once its oldest record is due, and a dated "
+      "line not shaped like oomph's records is not carried over; oomph's are (%d)" % n0)
 
 # the directory itself replaced by a link
 real_ld = oomph.LEDGER_DIR
@@ -3504,7 +3518,8 @@ try:
           "of cores alone cannot drop them (%s)" % [sh.get("changed"), gr["status"], dr["status"]])
     sh2 = oomph.amend(g6["id"], cpu=2)
     check(b1l(q8["id"]).get("state") == "granted" and sh2.get("available", {}).get("cpu_cores") == 0
-          and oomph.read_ledger()["state"]["cpu_reserved"] == 12,
+          and sum(x["res"]["cpu"]["got"] for x in oomph.read_ledger()["leases"]   # (no state block in ledger.json
+                  if x["state"] == "granted" and "cpu" in x.get("res", {})) == 12,  # since 1.16.0: the grants' sum)
           "amend: a shrink hands the cores to the request that waits for them in the same call, and the answer shows "
           "the pool after it (%s)" % sh2.get("available"))
     oomph.release(q8["id"])

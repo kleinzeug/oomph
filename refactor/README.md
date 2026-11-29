@@ -190,7 +190,7 @@ These are to be settled during implementation and logged below:
 - **Machines without a logger.** With no root logger there is no `current.json`. Who supplies `reserved_gb`/`margin_gb` then: the CLI computing them on demand?
 - **The process file.** Its name, its retention against the 14-day window, and whether the report reads it lazily.
 - **The basic view.** Settled 2026-11-30, see the Decision log (PARITY-1).
-- **1.15 MCP servers.** Between the 1.16.0 logger's start and their own self-upgrade, they read a ledger without `state`. Accepted under the hard cut. Verify that they degrade rather than crash.
+- **1.15 MCP servers.** Settled 2026-11-30, see the Decision log.
 - **Unmeasured targets.** The share-server and MCP targets come from the review's prototype figures (MACHINES-2's stat gate, ARCH-1's 19 MB), not from an installed system. The first measurement may move them; log any change.
 - **CLI-B-1's open point.** Does the hook load `oomph_traffic` when the history holds a network grant? Check with `-X importtime`.
 
@@ -228,6 +228,7 @@ Each finding's commit names its id; `git log --grep <ID>` finds it.
 | 2026-11-30 | PARITY-1 | `Point.netFlows`/`netKey` stay in the app for now | The chart row's vectors (`net_row`) carry them; they go with NETGPU-8's network-chart work in wave 5 |
 | 2026-11-30 | PARITY-1 | The capsule and tile vectors stay in `chart.json`, unchanged; the harness hands the app each sample with the view block `oomph_view.view_block` computes | The file holds the app to the logger's words plus its own queue and hint, with no 20,000-line diff |
 | 2026-11-30 | PARITY-6 | Step 2 shrinks: the app has not drawn the eight Linux tiles since APP-A-2 deleted the stats rows, so Swift's matrix (`LinuxTab.tiles`, `seventh`, `group`, `Cell`, `fits`, `groupName`, about 150 lines) is deleted instead of fed from the view block. What the app still shows of it, the Linux Memory tile (the RAM with its decimal, the Linux group name, "stalled"), moves into `oomph_view.tiles`, so the view block carries it and `oomph top`'s resources view says the same (it said "36 GB" where the app said "36.0 GB": one golden frame redrawn). linuxvectors keeps the app's 1.15 answers for the eight tiles and the group names in the file, frozen, and holds `oomph top` to them; the app answers a new `memory` group | Feeding a matrix nobody draws would keep the duplication it was meant to remove |
+| 2026-11-30 | 1.15 on a 1.16 ledger | Checked with 1.15.12's code (ee82a47) on a ledger the 1.16 code wrote: `read_ledger`, `reserve`, `check --json` and `reservations --json` all work. Its write puts a `state` block back and drops `fmt`; 1.16 ignores the one and reads the other's absence as the old format, so nothing breaks until those servers re-exec into 1.16 | The hard cut accepts this window; it degrades rather than crashes, as the spec asked |
 | 2026-11-29 | roottest | A relative `config.json` open is not a ledger open | The dry run failed 14 checks on any Mac with `/Library/Application Support/oomph/config.json` (this one); the file is read through its own folder's descriptor |
 
 ### Measured after
