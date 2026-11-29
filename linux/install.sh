@@ -97,8 +97,9 @@ os.replace(tmp, l)' "$1" "$2"
 # 1. the new version, complete, in a directory of its own
 NEW=$(mktemp -d "$LIBDIR/.oomph-new.XXXXXX")
 trap 'rm -rf "$NEW"' EXIT
-for f in oomph.py oomphd.py oomph_linux.py oomph_ai.py oomph_upgrade.py oomph_top.py oomph_view.py oomph_net.py oomph_sync.py oomph_remote.py oomph_gpu.py oomph_traffic.py; do
-  cp "$SRC/$f" "$NEW/$f"
+for f in "$SRC"/oomph*.py; do   # every module but a Mac's own (ARCH-9)
+  case "${f##*/}" in oomph_darwin.py|oomph_ioreport.py) continue ;; esac
+  cp "$f" "$NEW/${f##*/}"
 done
 mkdir -p "$NEW/skills/oomph"
 cp "$HERE/skills/oomph/SKILL.md" "$NEW/skills/oomph/SKILL.md"

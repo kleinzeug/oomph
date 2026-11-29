@@ -32,10 +32,8 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PY = ("daemon/oomph.py", "daemon/oomphd.py", "daemon/oomph_darwin.py", "daemon/oomph_linux.py", "daemon/oomph_ioreport.py",
-      "daemon/oomph_ai.py",
-      "daemon/oomph_upgrade.py", "daemon/oomph_top.py", "daemon/oomph_view.py", "daemon/oomph_net.py", "daemon/oomph_sync.py",
-      "daemon/oomph_remote.py", "daemon/oomph_gpu.py", "daemon/oomph_traffic.py")
+PY = tuple("daemon/" + n for n in sorted(os.listdir(os.path.join(ROOT, "daemon")))   # every module (ARCH-9)
+           if n.startswith("oomph") and n.endswith(".py"))
 SWIFT = tuple("app/" + n for n in sorted(os.listdir(os.path.join(ROOT, "app"))) if n.endswith(".swift"))  # build-app.sh's glob
 HELP_DOCS = ("daemon/oomph.py", "daemon/oomph_upgrade.py")  # module docstrings printed as help
 SUBCOMMANDS = {"status", "report", "incidents", "incident", "html", "upgrade", "ai-report", "ai-check",

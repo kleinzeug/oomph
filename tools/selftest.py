@@ -1257,19 +1257,10 @@ def _mods(rel, start, end, pat=r"(oomph\w*\.py)"):
 ALL_MODS = {n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and n.endswith(".py")}
 if os.path.isfile(os.path.join(ROOT, "daemon", "oomph")):
     ALL_MODS.add("oomph")
-MOD_LISTS = (  # (where, the names it holds, what it leaves out on purpose)
-    ("install.sh", _mods("install.sh", 'inst -m 755 "$SRC/oomphd.py"', '"$NEW/"'), set()),
-    ("build-app.sh", _mods("build-app.sh", "cp daemon/oomphd.py", '"$R/"'), set()),
-    ("linux/install.sh", _mods("linux/install.sh", "for f in oomph.py", "; do"), {"oomph_darwin.py", "oomph_ioreport.py"}),
-    ("build.yml py_compile", _mods(".github/workflows/build.yml", "py_compile daemon/", "tools/selftest.py",
-                                   r"daemon/(oomph\w*\.py)"), set()),
-    ("build.yml bundle check", _mods(".github/workflows/build.yml", "for f in install.sh uninstall.sh", "; do"), set()),
-    ("brandlint PY", _mods("tools/brandlint.py", "PY = (", ")\n"), set()),
-    ("selftest flat_source", _mods("tools/selftest.py", "\n    def flat_source(", "shutil.copy("), set()),
-    ("roottest code copy", _mods("tools/roottest.py", 'for f in ("oomph.py", "oomphd.py"', "):"),
-     {"oomph_ai.py", "oomph_upgrade.py"}),
+MOD_LISTS = (  # (where, the names it holds, what it leaves out on purpose): the lists still written by hand; the
+    # installers, the build, CI, brandlint and the copies in the tests take a glob since 1.15.11 (ARCH-9 step 2)
     ("README layout", _mods("README.md", "daemon/oomphd.py ", "daemon/local.oomph.daemon.plist",
-                            r"daemon/(oomph\w*\.py)"), set()))
+                            r"daemon/(oomph\w*\.py)"), set()),)
 for where, got, left_out in MOD_LISTS:
     want = {m for m in ALL_MODS - left_out if m != "oomph" or where in ("install.sh", "build-app.sh")}
     check(got == want, "the module list in %s names every shipped module (missing %s, unknown %s)" % (
@@ -1787,9 +1778,8 @@ if MAC:  # install.sh needs macOS (BSD tools, launchd)
         """An app bundle's Resources folder, stamped with `version`."""
         d = os.path.join(inst, name)
         os.makedirs(os.path.join(d, "skills", "oomph"))
-        for f in ("oomphd.py", "oomph.py", "oomph_darwin.py", "oomph_linux.py", "oomph_ioreport.py", "oomph_ai.py",
-                  "oomph_upgrade.py", "oomph_top.py", "oomph_view.py", "oomph_net.py", "oomph_sync.py", "oomph_remote.py",
-                  "oomph_gpu.py", "oomph_traffic.py", "local.oomph.daemon.plist"):
+        for f in sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and
+                        n.endswith(".py")) + ["local.oomph.daemon.plist"]:   # every module (ARCH-9)
             shutil.copy(os.path.join(ROOT, "daemon", f), d)
         for f in ("install.sh", "uninstall.sh"):
             shutil.copy(os.path.join(ROOT, f), d)
