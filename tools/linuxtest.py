@@ -958,6 +958,28 @@ def part_logger():
           "incident folder that is a link not followed, nor an incidents/ that is one (%s, %s, %s)"
           % (got_lines, listed, listed2))
 
+    # --- AI-UPGRADE-9: the AI's kill counts read syslog.txt by the logger's rules: an old kernel's container kill
+    # ("Kill process … or sacrifice child", then a bare "Killed process"), a summary's CONSTRAINT_MEMCG, a name with ")"
+    import oomph_ai
+    k9 = oomph_ai.linux_kills([
+        "2026-11-20T10:00:00 kernel: java invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0, oom_score_adj=0",
+        "2026-11-20T10:00:00 kernel: Memory cgroup out of memory: Kill process 4242 (java) score 900 or sacrifice child",
+        "2026-11-20T10:00:00 kernel: Killed process 4242 (java) total-vm:100kB, anon-rss:50kB, file-rss:1kB",
+        "2026-11-20T10:01:00 kernel: node invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0, oom_score_adj=0",
+        "2026-11-20T10:01:00 kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0,"
+        "oom_memcg=/docker/abc,task_memcg=/docker/abc,task=node,pid=77,uid=0",
+        "2026-11-20T10:01:00 kernel: Killed process 77 (node) total-vm:100kB, anon-rss:50kB, file-rss:1kB",
+        "2026-11-20T10:02:00 kernel: Out of memory: Killed process 88 (Web Content (x)) total-vm:100kB, anon-rss:50kB, "
+        "file-rss:1kB",
+        "2026-11-20T10:02:00 kernel: Out of memory: Killed process 88 (Web Content (x)) total-vm:100kB, anon-rss:50kB, "
+        "file-rss:1kB",
+        '2026-11-20T10:03:00 earlyoom: sending SIGTERM to process 99 uid 1000 "chrome": badness 900, VmRSS 4000 MiB',
+        '2026-11-20T10:03:01 earlyoom: sending SIGKILL to process 99 uid 1000 "chrome": badness 900, VmRSS 4000 MiB'])
+    check(k9["oom_kills"] == 2 and k9["most_killed"] == {"Web Content (x)": 1, "chrome": 1} and
+          k9["kills_at_a_limit"] == 2 and k9["most_killed_at_a_limit"] == {"java": 1, "node": 1},
+          "AI syslog tool: kills at a container's limit apart on an old kernel and after a memcg summary, a name with "
+          "\")\" whole, a victim once (%s)" % k9)
+
     # --- `oomph ai`'s syslog tool (root runs it too): the incident's folder swapped for a link between the listing and
     # the read (the logger's account owns the folder) is not followed to a syslog.txt elsewhere (1.14.1)
     import oomph_ai
@@ -1301,12 +1323,12 @@ def ai_linux(logs, iid):
           "its tools on Linux data: kernel, available and stall time in the timeline, kills in the incidents (%s)"
           % sorted(rows[0])[:12])
     sk = outs[2]
-    check(sk.get("most_killed") == {"python3": 2, "cargo": 1, "rustc": 1,
-                                    "/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope": 1} and
+    check(sk.get("most_killed") == {"python3": 2, "cargo": 1, "rustc": 1, "x.scope": 1} and
           sk.get("oom_kills") == 5 and sk.get("kills_at_a_limit") == 1 and sk.get("most_killed_at_a_limit") == {"node": 1}
           and "jetsam_exits" not in sk,
           "its kernel log tool counts each victim once by name (earlyoom's SIGTERM and SIGKILL one, a repeated or an "
-          "older kernel's line one), systemd-oomd's by cgroup, kills at a container's limit apart: %s"
+          "older kernel's line one), systemd-oomd's by cgroup (named as the logger names it), kills at a container's "
+          "limit apart: %s"
           % {x: sk.get(x) for x in ("oom_kills", "most_killed", "kills_at_a_limit")})
     tl = got.get("tools") or ""
     check(tl and "syslog" in tl and not re.search(r"jetsam|[Uu]nowned|\bMac\b", tl),

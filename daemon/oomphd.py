@@ -1022,7 +1022,7 @@ class Daemon:
 
     # -- log stream (jetsam kills are logged by launchd and ReportSystemMemory,
     #    not by the kernel; a low-swap storm is ~1000 lines/min -> aggregate)
-    JETSAM_EXIT_RE = re.compile(r"\[(?:system|gui/\d+|user/\d+|pid/\d+)/([^\s\]]+) \[(\d+)\]:\] exited .*OS_REASON_JETSAM")
+    JETSAM_EXIT_RE = oomph.JETSAM_EXIT_RE
     REPORT_RE = re.compile(r"Process (.+?) \[(\d+)\] killed by jetsam reason (\S+)")
     TRIGGER_REASONS = {"low-swap", "vm-pageshortage", "vm-thrashing", "vm-compressor-thrashing",
                        "vm-compressor-space-shortage", "fc-thrashing", "zone-map-exhaustion"}

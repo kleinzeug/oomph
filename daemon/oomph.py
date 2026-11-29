@@ -231,6 +231,8 @@ FULL_SPANS = ()
 # `log stream` never delivers launchd's lines (`log show` does), so the daemon polls
 # JETSAM_EXIT_PREDICATE with `log show` and streams the rest.
 JETSAM_EXIT_PREDICATE = '(process == "launchd" AND eventMessage CONTAINS "OS_REASON_JETSAM")'
+# a jetsam exit line as launchd logs it: (service, pid); the logger and the AI's syslog tool read it alike
+JETSAM_EXIT_RE = re.compile(r"\[(?:system|gui/\d+|user/\d+|pid/\d+)/([^\s\]]+) \[(\d+)\]:\] exited .*OS_REASON_JETSAM")
 LOG_PREDICATE = (
     JETSAM_EXIT_PREDICATE +
     ' OR (process == "ReportSystemMemory" AND eventMessage CONTAINS "killed by jetsam")'

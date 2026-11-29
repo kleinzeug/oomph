@@ -297,7 +297,7 @@ class Logs:
             return dict({"lines": len(lines)}, **linux_kills(lines), matching=len(hits), sample=hits[:lim])
         killed = {}
         for ln in lines:
-            m = re.search(r"\[[^\]]*?/([^\s/\]]+) \[\d+\]:\] exited .*OS_REASON_JETSAM", ln)
+            m = oomph.JETSAM_EXIT_RE.search(ln)
             if m:
                 killed[m.group(1)] = killed.get(m.group(1), 0) + 1
         return {"lines": len(lines), "jetsam_exits": sum(killed.values()),
@@ -382,36 +382,15 @@ def _stall(bucket):
     return max(v) if v else None
 
 
-# the kill lines of a Linux incident's syslog.txt (oomph_linux.oom_excerpt): the kernel's, earlyoom's, systemd-oomd's.
-# The kernel's own: only "Killed process" (an older kernel's "Kill process … or sacrifice child" names the choice
-# before it); a memory cgroup's apart, a kill at a container's own limit.
-LINUX_KILL = re.compile(r"(Memory cgroup out of memory: )?Killed process (\d+) \(([^)]{1,64})\)")
-LINUX_EARLY = re.compile(r'sending SIG(?:TERM|KILL) to process (\d+) uid \d+ "([^"]{1,64})"')
-LINUX_OOMD = re.compile(r"Killed (\S{1,200}) due to memory")
-
-
 def linux_kills(lines):
-    """The kills in a Linux syslog.txt, each victim once (as the logger's KillWatcher counts): by (name, pid),
-    so earlyoom's SIGTERM and its SIGKILL, or a kernel line repeated, are one; systemd-oomd's by cgroup. Kills
-    at a container's own limit (a memory cgroup's) are counted apart from the machine's (roadmap 03 §3.9)."""
-    seen, own, limit = set(), {}, {}
-    for ln in lines:
-        m, at = LINUX_KILL.search(ln), False
-        if m:
-            key, name, at = (m.group(3), m.group(2)), m.group(3), bool(m.group(1))
-        else:
-            m = LINUX_EARLY.search(ln)
-            if m:
-                key, name = (m.group(2), m.group(1)), m.group(2)
-            else:
-                m = LINUX_OOMD.search(ln)
-                if not m:
-                    continue
-                key, name = (m.group(1), None), m.group(1)
-        if key in seen:
-            continue
-        seen.add(key)
-        d = limit if at else own
+    """The kills in a Linux syslog.txt, each victim once, read by the logger's own rules (oomph_linux.kills_in, as
+    its KillWatcher reads the journal; AI-UPGRADE-9: on an old kernel a container's kill spans two lines, and was
+    counted as the machine's here). Kills at a container's own limit are counted apart from the machine's (roadmap
+    03 §3.9)."""
+    import oomph_linux
+    own, limit = {}, {}
+    for _, name, cls in oomph_linux.kills_in(lines):
+        d = limit if cls == "cgroup" else own
         d[name] = d.get(name, 0) + 1
 
     def most(d):
