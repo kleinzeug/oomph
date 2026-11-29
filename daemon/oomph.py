@@ -8403,7 +8403,7 @@ def doctor():
     except OSError:
         pyc = []
     if inst and os.path.isfile(os.path.join(lib, "oomph.py")) and not pyc:
-        add("bytecode", "warn", "the installed copy (%s) has no bytecode: every command compiles from source, "
+        add("bytecode", "note", "the installed copy (%s) has no bytecode: every command compiles from source, "
             "slower and with more memory" % lib, "sudo ./install.sh again" if mac else "sudo linux/install.sh --system again")
 
     add(*_doctor_ledger(root))
