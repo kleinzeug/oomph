@@ -5141,10 +5141,11 @@ class Ledger:
         _not_remote("writing the ledger")
         self.dir = LEDGER_DIR
         self.dfd = _ledger_dir(create=True)
+        self.pending, self.pending_t = [], None   # history records of this session, written once at its end
         try:
             self.fd = _lock(self.dfd, self.wait)
             try:
-                self.data = _read_ledger_at(self.dfd)
+                self.data = _read_ledger_at(self.dfd, writer=True)
             except BaseException:
                 os.close(self.fd)
                 raise
@@ -5158,6 +5159,11 @@ class Ledger:
         global _held
         try:
             if et is None:
+                if self.pending:  # one rewrite of the log for the whole session (CLI-B-3: one per record before)
+                    try:
+                        _write_history(self.data, self.dfd, self.pending, self.pending_t)
+                    except (OSError, LedgerError):
+                        pass  # the log is a record, not the ledger: never let it block coordination
                 try:
                     _replace(self.dfd, "ledger.json", json.dumps(self.data, indent=1).encode())
                 except OSError as x:
@@ -5169,12 +5175,13 @@ class Ledger:
         return False
 
 
-def _read_ledger_at(dfd):
+def _read_ledger_at(dfd, writer=False):
     L = _valid_ledger(loads_untrusted(read_bounded("ledger.json", LIMITS["ledger"], dfd, shared=True)))
     if L is None:
-        # a fresh (or lost) ledger: continue the numbering of the history log, so ids don't repeat; made by
-        # vector-aware code, so of version 2 (set at creation only, 02 §6.2)
-        L = {"v": 2, "seq": _history_max_seq(dfd), "leases": [], "history": []}
+        # a fresh (or lost) ledger: the writer continues the numbering of the history log, so ids don't repeat
+        # (a reader never uses `seq`: it no longer parses the whole log for it, CLI-B-3); made by vector-aware
+        # code, so of version 2 (set at creation only, 02 §6.2)
+        L = {"v": 2, "seq": _history_max_seq(dfd) if writer else 0, "leases": [], "history": []}
     return L
 
 
@@ -5293,7 +5300,12 @@ def _append_history(L, recs, now):
     _not_root("writing the history log")
     if _held is None:
         raise LedgerError("the history log is written under the ledger lock only")
-    dfd = _held.dfd
+    _held.pending += recs          # written when the session ends (Ledger.__exit__), all at once
+    _held.pending_t = now
+
+
+def _write_history(L, dfd, recs, now):
+    """_append_history's write, once per locked session."""
     data = read_bounded(HISTORY_FILE, LIMITS["history"], dfd, tail=True, shared=True)
     cutoff = now - HISTORY_DAYS * 86400
     lines = []
@@ -7036,10 +7048,10 @@ def reservation_history(since_s=24 * 3600, limit=50):
     newest first: what each reserved, what it really used at its peak, and how it ended."""
     now = time.time() + CLOCK_S  # another machine's now, by its clock (--machine)
     last = {rec["key"]: rec for rec in merge_history(read_history()) if _rec_time(rec) >= now - since_s}
-    for h in read_ledger()["history"]:  # finished before the log existed
+    L = read_ledger()   # once (it was read twice)
+    for h in L["history"]:  # finished before the log existed
         if h.get("ended", 0) >= now - since_s:
             last.setdefault(_key(h), h)
-    L = read_ledger()
     live = [dict(r, holder=r["holder"].get("kind")) for r in L["leases"]]
     for r in live:
         last.pop(_key(r), None)
