@@ -12,6 +12,7 @@ and a colour change are separate, readable diffs).
 
 All data is invented. The list of frames is closed: a new one retires an old one.
 """
+import functools
 import gzip
 import json
 import math
@@ -29,6 +30,7 @@ GOLDEN = os.path.join(ROOT, "tools", "golden", "top")
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
 
 
+@functools.lru_cache(maxsize=None)   # synth() asks for the same ~25 times about 2 million times (TESTS-8)
 def T(day, hh, mm=0, ss=0):
     """A local time in November 2026."""
     return time.mktime((2026, 11, day, hh, mm, ss, 0, 0, -1))
