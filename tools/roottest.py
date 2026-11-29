@@ -640,7 +640,7 @@ t = time.time()
 answers = []
 try:
     for i, m in enumerate(("hello", "ledger", "reservations")):
-        srv.stdin.write((json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": {"proto": [1, 1]}}) + "\n").encode())
+        srv.stdin.write((json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": {"proto": [2, 2]}}) + "\n").encode())
         srv.stdin.flush()
         answers.append(json.loads(srv.stdout.readline() or "{}"))
         if i == 0:

@@ -2,7 +2,7 @@
 --- text
  ‹+8▲  9 c… ⊘ ×  ⊘+4›  + Not connected  
  ⊘ ci-04 · No answer yet                
-╭─ ∞  24h  6h  1h ─────── ■W ■A ■C ■S ─╮
+╭─ ∞  24h  6h  1h ─────────────────────╮
 │:::::::::::::::::::::::::::::::::   4G│
 │:::::::::::::::::::::::::::::::::     │
 │::::::::::not connected::::::::::   2G│
@@ -13,7 +13,7 @@
 --- fg
 .dddx..s.ss.f.s..fddd...sssssssssssssss.
 .f.......ddddddddddddddd................
-lldddsssssddddddddlllllll.wd.ad.cd.pd.ll
+lldddsssssddddddddllllllllllllllllllllll
 lfffffffffffffffffffffffffffffffff...ddl
 lfffffffffffffffffffffffffffffffff.....l
 lffffffffffdddddddddddddffffffffff...ddl
@@ -44,4 +44,4 @@ BBBBBBBSBSSSSSSBBBBBBBBBSSSSSSSSSSSSSSSB
 ........................................
 .1.......1.......1......................
 --- roles
-. = primary text (fg plane) / not painted (bg plane)  a=app  B=bar  c=comp  d=dim  f=faint  l=line  S=sel  s=selfg  p=swap  T=trough  x=warntx  w=wired
+. = primary text (fg plane) / not painted (bg plane)  B=bar  d=dim  f=faint  l=line  S=sel  s=selfg  T=trough  x=warntx

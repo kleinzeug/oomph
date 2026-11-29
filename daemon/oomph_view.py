@@ -541,6 +541,15 @@ def net_key(nb):
     return 1 + zlib.crc32(k[:200].encode("utf-8", "replace")) % 127 if isinstance(k, str) and k else 0
 
 
+def net_point(s):
+    """(down, up, from flows, network mark) of a sample, as oomph top's points carry them: one of the `recent` that
+    view_block's stale hint reads (the logger keeps its last three). None without a net block."""
+    nb = s.get("net") if isinstance(s, dict) and isinstance(s.get("net"), dict) else None
+    if nb is None:
+        return None
+    return (net_rate(nb, "down_mbps"), net_rate(nb, "up_mbps"), nb.get("src") == "flows", net_key(nb))
+
+
 def res_agg(rows):
     """Point.aggregate: the mean of the rates, the GPU's of the newest kind only (a bucket never averages
     busy time with the figure at full speed, 02 §3.4.11), the most GPU memory, the least free disk."""
@@ -609,11 +618,9 @@ def res_color(purpose):
 
 
 def res_role(model, r):
-    """A reservation's colour: its purpose's, or with the resources on its agent's (D11, 02 §3.8)."""
-    if model.get("rv"):
-        i = r.get("agent", -1)
-        return AGENT_ROLES[i] if isinstance(i, int) and 0 <= i < len(AGENT_ROLES) else "gx"
-    return res_color(r["purpose"])
+    """A reservation's colour: its agent's (D11, 02 §3.8)."""
+    i = r.get("agent", -1)
+    return AGENT_ROLES[i] if isinstance(i, int) and 0 <= i < len(AGENT_ROLES) else "gx"
 
 
 def gb_at(r, t):
@@ -1189,15 +1196,8 @@ def _gb(x):
 
 # ------------------------------------------------------------------ row 0 and the readings
 def capsule(model):
-    """(text, role): the pressure, or "No readings" while the logger says nothing; with the resources
-    on, the verdict's words (capsule_rv)."""
-    if model.get("rv"):
-        return capsule_rv(model)
-    cur = model.get("cur")
-    if not cur or model.get("logger") == "silent":
-        return "No readings", "faint"
-    p = cur.get("pressure") or "Normal"
-    return p, {"Normal": "ok", "Warning": "warn", "Critical": "crit"}.get(p, "ok")
+    """(text, role): the verdict's words (capsule_rv)."""
+    return capsule_rv(model)
 
 
 # ------------------------------------------------------------------ four resources (M6–M8 and T4a: 02 §3.7, §3.8)
@@ -1331,6 +1331,39 @@ def _busiest(rows, key):
     return best
 
 
+VIEW_TILE = ("reading", "short", "flag", "level", "top", "meter", "note", "full")
+
+
+def view_block(s, recent=None):
+    """current.json's `view` (PARITY-1, 1.16.0): the capsule and every tile's words for a sample, computed once by the
+    logger (and by a mirror's sync for another machine) instead of by each program: {"v": 1, "capsule": {text, level,
+    memory, disk, network}, "tiles": {resource: VIEW_TILE's fields}}. What only a viewer knows stays the viewer's: the
+    queue counts (the ledger's waiting_on) and the "metered?" hint for the network."""
+    import oomph
+    cap = oomph.capsule(s)
+    t = tiles(s, cap, {}, recent, False)
+    return {"v": 1, "capsule": cap, "tiles": {r: {k: x[k] for k in VIEW_TILE if k in x} for r, x in t.items()}}
+
+
+def linux_memory(s, t, used, ram, groups):
+    """A Linux machine's Memory tile (gap G3, 1.13.3; in the view block since PARITY-6, 1.16.0): the eight tiles'
+    words move into it. The RAM (or the cgroup's limit) with its decimal, the biggest group by its Linux name (none
+    where the logger sees only its own processes), and "stalled" in the flag slot where tasks wait for memory as the
+    stall tile turns red (linux_tiles) and no graver flag is there."""
+    d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
+    m = d.get("machine") if isinstance(d.get("machine"), dict) else {}
+    ms = m.get("measures") if isinstance(m.get("measures"), dict) else {}
+    t["reading"] = "%.1f / %.1f GB" % (used, ram)
+    seen = d.get("all_procs") is not False and ms.get("all_procs") is not False
+    name = next((str(x.get("name")) for x in groups if isinstance(x, dict) and x.get("name")), None)
+    t["top"] = linux_group(name) if seen and name else None
+    p = s.get("psi") if isinstance(s.get("psi"), dict) else {}
+    some, full = _n(p.get("mem_some")), _n(p.get("mem_full")) or 0.0
+    if t["flag"] is None and m.get("kind") not in ("desktop", "laptop") and ms.get("psi") is not False \
+            and some is not None and (some >= 10 or full >= 5):
+        t["flag"] = "stalled"
+
+
 def tiles(s, cap, waiting=None, recent=None, hint=False):
     """Tile.facts (02 §3.4.1): what each tile says for a sample. `cap`: oomph.capsule of it (the
     memory and disk levels); `waiting`: waiting_on of the ledger; `recent` and `hint`: the network's (net_tile).
@@ -1350,6 +1383,8 @@ def tiles(s, cap, waiting=None, recent=None, hint=False):
                      "meter": used / ram if ram else 0.0,
                      "flag": "critical" if lv == 2 else "tight" if lv == 1 else None, "level": lv,
                      "top": next((str(x.get("name")) for x in groups if isinstance(x, dict) and x.get("name")), None)}
+    if s.get("os") == "linux":
+        linux_memory(s, out["memory"], used, ram, groups)
     c = s.get("cpu") if isinstance(s.get("cpu"), dict) else {}
     n, busy = _n(c.get("n")), _n(c.get("busy"))
     flag = "throttled" if (_n(c.get("therm")) or 0) >= 2 else "busy" if n and busy is not None and busy >= 0.9 * n \
@@ -2046,53 +2081,6 @@ def _merged(spans):
         else:
             out.append([a, b])
     return [(a, b) for a, b in out]
-
-
-def draw_stats(fr, x, y, w, model, g, rows=2):
-    """The live readings. Two rows: value over label; tiles that do not fit are dropped, least
-    important first. One row: a sentence, whole items dropped, never a label cut in half. A Linux
-    machine's in its own words (linux_tiles)."""
-    c = model.get("cur")
-    if not c:
-        fr.put(x, y, "No readings yet", "dim")
-        return
-    idle = c.get("idle")
-    idle_s = g["dash"] if idle is None else "%d min" % (idle // 60) if idle >= 120 else "%d s" % idle  # None: not known
-    lin = c.get("linux")
-    if rows == 1:
-        items = [(v, lab, "fg") for v, lab in (
-            ("%.1fG" % c["app"], "App"), ("%.1fG" % c["comp"], "Compressed"), ("%.1fG" % c["wired"], "Wired"),
-            ("%.0fG" % c["ram"], "RAM"), ("%.1f/%.0fG" % (c["swap"], c["swap_total"]), "swap"),
-            ("%.0fG" % c["disk"], "disk free"), (idle_s, "idle"))] if lin is None else \
-            [(v.replace(" GB", "G").replace(" / ", "/"), short, role) for v, _, short, _, _, role in linux_tiles(c, g)[:7]]
-        sep = " %s " % g["mid"]
-        while items and sum(tw(v) + 1 + len(lab) for v, lab, _ in items) + len(sep) * (len(items) - 1) > w:
-            items.pop()
-        for i, (v, lab, role) in enumerate(items):
-            if i:
-                x = fr.put(x, y, sep, "faint")
-            x = fr.put(x, y, v, role, KEEP, BOLD)
-            x = fr.put(x + 1, y, lab, "dim")
-        return
-    # (value, label, width, priority: the highest number gives way first, role of the value)
-    if lin is not None:
-        tiles = [(v, lab, wd, pr, role) for v, lab, _, wd, pr, role in linux_tiles(c, g)]
-    else:
-        tiles = [(v, lab, wd, pr, "fg") for v, lab, wd, pr in (
-            ("%.1f GB" % c["app"], "App memory", 12, 0), ("%.1f GB" % c["comp"], "Compressed", 12, 1),
-            ("%.1f GB" % c["wired"], "Wired", 9, 2), ("%.0f GB" % c["ram"], "RAM total", 11, 4),
-            ("%.1f / %.0f GB" % (c["swap"], c["swap_total"]), "Swap / size", 13, 3),
-            ("%.0f GB" % c["disk"], "Free disk", 11, 5), (idle_s, "Idle", 7, 6))]
-        if c.get("groups"):
-            name, gb, _ = c["groups"][0]
-            tiles.append(("%.1f GB" % gb, "#1 " + name, 18, 7, "fg"))
-    while sum(t[2] for t in tiles) > w:
-        tiles.remove(max(tiles, key=lambda t: t[3]))
-    pad = min(6, max(0, (w - sum(t[2] for t in tiles)) // max(len(tiles) - 1, 1)))
-    for val, lab, twid, _, role in tiles:
-        fr.put(x, y, fit(val, twid + pad - 1, g) if lin is not None else val, role, KEEP, BOLD)
-        fr.put(x, y + 1, fit(lab, twid + pad - 1, g), "dim")
-        x += twid + pad
 
 
 def free_word(cur):
@@ -2980,20 +2968,16 @@ def res_seq(model):
     """The reservation list as one sequence: waiting, granted, then the finished ones of the last 24 h.
     With the resources on, only what holds a shown resource, flagged grants first (02 §3.7.7; the rest is
     counted by rv_other). Returns (sequence, live count, waiting count)."""
-    res = model["res"]
-    if model.get("rv"):
-        shown = rv_shown(model)[0]
-        res = [r for r in res if any(holds(r, k) for k in shown)]
-    waiting, granted, done = ordered_res(res, flags_first=bool(model.get("rv")))
+    shown = rv_shown(model)[0]
+    res = [r for r in model["res"] if any(holds(r, k) for k in shown)]
+    waiting, granted, done = ordered_res(res, flags_first=True)
     n_wait = sum(1 for r in waiting if r.get("granted") is None)
     return waiting + granted + [r for r in done if r["ended"] >= model["now"] - 86400], len(waiting) + len(granted), \
         n_wait
 
 
 def rv_other(model, short=False):
-    """With the resources on, the line for the live reservations that hold no shown resource (other_text)."""
-    if not model.get("rv"):
-        return None
+    """The line for the live reservations that hold no shown resource (other_text)."""
     live = [r for r in model["res"] if r.get("ended") is None]
     return other_text(rv_split(live, rv_shown(model)[0])[1], short)
 
@@ -3044,7 +3028,7 @@ def panel_area(P):
 
 def net_focus(model):
     """Does the network have the plot (the resources on)? Then `a` lists the busiest names on the line."""
-    return bool(model.get("rv")) and rv_shown(model)[1] == "net"
+    return rv_shown(model)[1] == "net"
 
 
 def panel_items(model, panel):
@@ -3188,14 +3172,12 @@ def draw_res_rows(fr, x, y, w, rows, model, caps, g, ui=None):
     ui = ui or {}
     mono = caps.color == "none"
     now = model["now"]
-    rv = model.get("rv")
-    aw = max(6, min(amounts_width(model), w // 3)) if rv else 6
+    aw = max(6, min(amounts_width(model), w // 3))
     pw, px = res_columns(w - (aw - 6))
     px += aw - 6
     focus, sel = ui.get("focus") == "res", ui.get("res_sel")
-    if rv:
-        shown, rfocus = rv_shown(model)
-        pool = rv_pool(model)
+    shown, rfocus = rv_shown(model)
+    pool = rv_pool(model)
     for i, row in enumerate(rows):
         yy = y + i
         if row[0] == "other":
@@ -3212,7 +3194,7 @@ def draw_res_rows(fr, x, y, w, rows, model, caps, g, ui=None):
                     parts.append(("%d granted" % (below - waiting), "fg"))
                 if waiting:
                     parts.append(("%d waiting" % waiting, "warntx"))
-            elif below and rv and not above:    # the app's words (02 §3.4.6): "▾ 3 more: 2 granted, 1 waiting"
+            elif below and not above:    # the app's words (02 §3.4.6): "▾ 3 more: 2 granted, 1 waiting"
                 parts.append(("%s %d more" % (g["down"], below), "dim"))
                 if below - waiting:
                     parts.append(("%d granted" % (below - waiting), "dim"))
@@ -3225,7 +3207,7 @@ def draw_res_rows(fr, x, y, w, rows, model, caps, g, ui=None):
             elif rest:
                 parts.append(("%s %d finished" % (g["down"], rest), "dim"))
             xx = x + 2
-            listed = rv and below and not above and len(parts) > 1 and parts[0][0].startswith(g["down"])
+            listed = below and not above and len(parts) > 1 and parts[0][0].startswith(g["down"])
             for k, (text, role) in enumerate(parts):
                 if k:
                     xx = fr.put(xx, yy, (": " if k == 1 else ", ") if listed else " %s " % g["mid"], "faint")
@@ -3238,40 +3220,29 @@ def draw_res_rows(fr, x, y, w, rows, model, caps, g, ui=None):
         granted = r.get("granted") is not None
         fr.put(x + 2, yy, g["sw"] if granted else g["swq"], None if mono else res_role(model, r), KEEP)
         raw = aw                  # this row's amounts column: wider than the list's where its amounts need it
-        if rv:                    # (02 §3.4.6: the amounts and the status are never cut; the project goes first,
-            amounts = amounts_text(r, pool)        # then the purpose is shortened in its middle)
-            raw = max(aw, min(tw(amounts) + 1, w - 2 - 5 - 4))
-            fr.put(x + 4, yy, fit(amounts, raw - 1, g), "fg" if live else "dim", KEEP, BOLD if live else 0)
-        else:
-            fr.put(x + 4, yy, "%4.1fG" % r["segments"][-1][1], "fg" if live else "dim", KEEP, BOLD if live else 0)
+        amounts = amounts_text(r, pool)   # (02 §3.4.6: the amounts and the status are never cut; the project goes
+        raw = max(aw, min(tw(amounts) + 1, w - 2 - 5 - 4))      # first, then the purpose is shortened in its middle)
+        fr.put(x + 4, yy, fit(amounts, raw - 1, g), "fg" if live else "dim", KEEP, BOLD if live else 0)
         if not live:
             tail = "peak %.1fG %s %s %s" % (_gb(r.get("peak")), g["mid"], (r.get("outcome") or "ended").replace("_", " "),
                                             hhmm(r["ended"]))
             trole = "faint"
         elif granted and model.get("stale"):
             tail, trole = "was using %.1fG" % _gb(r.get("used")), "dim"
-        elif rv:
+        else:
             tail = status_text(r, shown, rfocus, now)
             trole = "warntx" if not granted else "fg" if r.get("flags") else "dim"
-        elif granted:
-            used = "using %.1fG" % _gb(r.get("used"))
-            tail = used + (" %s %s left" % (g["mid"], left_of(r["expires"] - now)) if r.get("expires") is not None else "")
-            trole = "dim"
-        else:
-            tail = "waiting %s" % ago(now - r["requested"])
-            trole = "warntx"
-        if w < 44 or (rv and tw(tail) > w - 4 - raw - 14):     # a narrow pane keeps the state, shortened
+        if w < 44 or tw(tail) > w - 4 - raw - 14:     # a narrow pane keeps the state, shortened
             tail = tail.replace("using ", "").replace(" left", "").replace("waiting ", "wait ").replace(" cores", "c")
-        if rv:                    # still too long beside a 4-cell purpose: the middle gives way, then all but the first
-            parts = tail.split(" · ")
-            room = w - 2 - (5 + raw) - 5
-            while tw(" · ".join(parts)) > room and len(parts) > 1:
-                parts.pop(1 if len(parts) > 2 else -1)
-            tail = " · ".join(parts)
-        fr.rput(x + w - 2, yy, tail, trole, KEEP, BOLD if rv and r.get("flags") and live else 0)
+        parts = tail.split(" · ")   # still too long beside a 4-cell purpose: the middle gives way, then all but the first
+        room = w - 2 - (5 + raw) - 5
+        while tw(" · ".join(parts)) > room and len(parts) > 1:
+            parts.pop(1 if len(parts) > 2 else -1)
+        tail = " · ".join(parts)
+        fr.rput(x + w - 2, yy, tail, trole, KEEP, BOLD if r.get("flags") and live else 0)
         end = w - 2 - tw(tail) - 1
         pwid = max(4, min(pw - (raw - aw), end - 5 - raw))
-        fr.put(x + 5 + raw, yy, (fit_mid if rv else fit)(r["purpose"], pwid, g), "fg" if live else "dim", KEEP)
+        fr.put(x + 5 + raw, yy, fit_mid(r["purpose"], pwid, g), "fg" if live else "dim", KEEP)
         project = r.get("project")
         if isinstance(project, str) and project and end - px >= 3 and px > 5 + raw + pwid:
             fr.put(x + px, yy, fit(project.rstrip("/").rsplit("/", 1)[-1], end - px, g), "dim", KEEP)
@@ -4017,10 +3988,9 @@ def help_pages(g, model):
              ("pgup pgdn", "a page"), ("home end", "first %s last row" % g["mid"]), ("enter", "details"),
              ("o", "open the report"), ("y", "copy its path"),
              ("Terminal", None), ("ctrl-o", "mouse on %s off" % g["mid"]), ("ctrl-l", "redraw"), ("ctrl-z", "suspend")]
-    if model.get("rv"):         # the four resources (02 §3.7.12): the tiles' keys open the left column
-        w = "net" in (model.get("avail") or ())     # w: the network (NET 12.16; n is the next machine)
-        left = [("Resources", None), ("m c g d" + (" w" if w else ""), "one alone, with the plot"),
-                ("M C G D" + (" W" if w else ""), "add %s remove" % g["mid"]), ("", "")] + left
+    w = "net" in (model.get("avail") or ())     # the four resources (02 §3.7.12): the tiles' keys open the left
+    left = [("Resources", None), ("m c g d" + (" w" if w else ""), "one alone, with the plot"),   # column; w: the
+            ("M C G D" + (" W" if w else ""), "add %s remove" % g["mid"]), ("", "")] + left   # network (NET 12.16)
     away = model.get("os", "").startswith("macOS") or "os" not in model
     see = [("Chart", None),
            ([(g["sw"], role) for _, role in series_words(model.get("cur"))], "%s, stacked; %s is the RAM" % (
@@ -4147,9 +4117,8 @@ def card_res(fr, caps, g, model, r):
     mono = caps.color == "none"
     gb = r["segments"][-1][1]
 
-    rv = model.get("rv")
-    amounts = amounts_text(r, rv_pool(model)) if rv else "%.1f GB" % gb
-    mem = not rv or r.get("mem", True)      # with the resources on, memory facts only where it holds memory
+    amounts = amounts_text(r, rv_pool(model))
+    mem = r.get("mem", True)      # memory facts only where it holds memory
 
     def head(fr, x, y, w, bg):
         fr.put(x, y, g["sw"] if r.get("granted") is not None else g["swq"], None if mono else res_role(model, r), bg)
@@ -4159,8 +4128,7 @@ def card_res(fr, caps, g, model, r):
     if project:
         lines.append((1, _kv("Project", project)))
     lines.append((2, _kv("Holder", _holder_text(r))))
-    if rv:                      # the vector card (02 §3.4.5): each resource it holds besides memory, and its advice
-        lines += res_card_lines(r, now, fr, g)
+    lines += res_card_lines(r, now, fr, g)   # the vector card (02 §3.4.5): each resource besides memory, its advice
     if len(r["segments"]) > 1:
         lines.append((3, _kv("Sizes", (" %s " % g["arrow"]).join(
             "%s %s" % (gfmt(s_gb), hhmm(t)) for t, s_gb in r["segments"][-4:]))))
@@ -4173,13 +4141,13 @@ def card_res(fr, caps, g, model, r):
                                                                      ago(r["granted"] - r["requested"])))))
     elif r.get("granted") is None:
         ahead = [w_ for w_ in waiting if _queue_key(w_) < _queue_key(r)]
-        if rv:                  # ahead of it: those that wait for a resource it asks for too (02 §6.4)
-            ahead = [w_ for w_ in ahead if any(holds(w_, k) and holds(r, k) for k in BAND_RES)]
+        # ahead of it: those that wait for a resource it asks for too (02 §6.4)
+        ahead = [w_ for w_ in ahead if any(holds(w_, k) and holds(r, k) for k in BAND_RES)]
         st = model.get("ledger_state") or {}
         owed = sum(max(0.0, x_["segments"][-1][1] - _gb(x_.get("used"))) for x_ in granted)
         lines.append((0, _kv("Waiting", "%s, %s" % (ago(now - r["requested"]), "first in the queue" if not ahead else
                                                     "behind %d in the queue" % len(ahead)), "warntx")))
-        if rv and r.get("waiting"):     # what it waits for (02 §3.4.6): "Waits for  CPU and disk"
+        if r.get("waiting"):     # what it waits for (02 §3.4.6): "Waits for  CPU and disk"
             lines.append((0, _kv("Waits for", _and([RES_WORD[k] for k in r["waiting"]]), "warntx")))
         if mem and isinstance(st.get("free_gb"), (int, float)) and isinstance(st.get("margin_gb"), (int, float)):
             avail = st["free_gb"] - owed - st["margin_gb"]
@@ -4189,8 +4157,7 @@ def card_res(fr, caps, g, model, r):
         elif mem:
             lines.append((1, _kv("Needs", "%.1f GB" % gb)))
         lines.append((3, _kv("Ahead", "nobody: it is granted as soon as it fits" if not ahead else
-                             ", ".join("%s %s" % (a["purpose"], amounts_text(a) if rv else
-                                                  gfmt(a["segments"][-1][1])) for a in ahead[:3]) +
+                             ", ".join("%s %s" % (a["purpose"], amounts_text(a)) for a in ahead[:3]) +
                              (" %s" % g["ell"] if len(ahead) > 3 else ""))))
         if granted and mem:
             big = sorted(granted, key=lambda x_: -x_["segments"][-1][1])
@@ -4658,7 +4625,7 @@ def draw_inspect(fr, model, ui, P, caps, g):
 # ------------------------------------------------------------------ the mouse (04 §3.10): buttons and the wheel, no motion
 def chart_title(model):
     """The title draw_body puts in the chart's top edge: the focused resource's word, else Memory."""
-    return RES_WORDS[rv_shown(model)[1]] if model.get("rv") else "Memory"
+    return RES_WORDS[rv_shown(model)[1]]
 
 
 def span_hits(P, ui, g, w=None, title="Memory"):
@@ -4910,8 +4877,6 @@ def rv_shown(model):
 
 def rv_others(model):
     """The shown resources other than the focus, in tile order: the small rows under the plot."""
-    if not model.get("rv"):
-        return []
     shown, focus = rv_shown(model)
     return [r for r in shown if r != focus]
 
@@ -4932,10 +4897,7 @@ def render(model, W, H, caps, ui):
     else:
         tab_bar(fr, model, caps, g)
     if P["stats"]:
-        if model.get("rv"):
-            draw_tiles(fr, 1, P["stats_y"], W - 2, model, g, caps, P["stats"])
-        else:
-            draw_stats(fr, 1, P["stats_y"], W - 2, model, g, P["stats"])
+        draw_tiles(fr, 1, P["stats_y"], W - 2, model, g, caps, P["stats"])
         if model.get("logger") == "silent" or model.get("stale"):   # readings that are not live: greyed
             fr.restyle(0, P["stats_y"], W, P["stats"], "off")
     draw_body(fr, P, model, ui, caps, g)
@@ -4998,42 +4960,34 @@ def draw_body(fr, P, model, ui, caps, g):
     if model.get("missing"):
         f, _ = mapper(model["now"], model.get("first") or model["now"], SPANS[ui["span"]])
         miss = any(f(b) > 0 for a, b, k in model["missing"])
-    if model.get("rv"):
-        focus = rv_shown(model)[1]
-        draw_chart_head(fr, 0, P["box_y"], lw, ui, caps, g, RES_WORDS[focus], miss, values=legend_values(model, focus))
-        if focus == "memory":
-            gridcols = draw_plot(fr, x0, P["plot_y"], pw, ph, model, ui, caps, g)
-        elif focus == "net":
-            gridcols = draw_netplot(fr, x0, P["plot_y"], pw, ph, model, ui, caps, g)
-        else:
-            gridcols = draw_rplot(fr, x0, P["plot_y"], pw, ph, model, ui, caps, g, focus)
-        for i, r in enumerate(rv_others(model)[:P["spark_n"]]):
-            draw_spark(fr, x0, P["spark_y"] + i, pw, model, ui, caps, g, r)
-        if P["spark_n"]:            # the time axis goes under the small rows, which took the plot's label row
-            now_, first = model["now"], model.get("first") or (model["pts"][0]["t"] if model["pts"] else model["now"])
-            f_, _ = mapper(now_, first, SPANS[ui["span"]])
-            for x, text in axis_labels(f_, pw, now_, log=SPANS[ui["span"]] is None):
-                cx = min(max(int(round(x * pw)) - len(text) // 2, 0), pw - len(text))
-                fr.put(x0 + cx, P["axis_y"], text, "dim")
-    else:
-        lx = (model.get("cur") or {}).get("linux")
-        draw_chart_head(fr, 0, P["box_y"], lw, ui, caps, g, "Memory", miss, words=series_words(model.get("cur")),
-                        away=lx is None or lx["desktop"])     # no one sits at a server (03 §3.9)
+    focus = rv_shown(model)[1]
+    draw_chart_head(fr, 0, P["box_y"], lw, ui, caps, g, RES_WORDS[focus], miss, values=legend_values(model, focus))
+    if focus == "memory":
         gridcols = draw_plot(fr, x0, P["plot_y"], pw, ph, model, ui, caps, g)
+    elif focus == "net":
+        gridcols = draw_netplot(fr, x0, P["plot_y"], pw, ph, model, ui, caps, g)
+    else:
+        gridcols = draw_rplot(fr, x0, P["plot_y"], pw, ph, model, ui, caps, g, focus)
+    for i, r in enumerate(rv_others(model)[:P["spark_n"]]):
+        draw_spark(fr, x0, P["spark_y"] + i, pw, model, ui, caps, g, r)
+    if P["spark_n"]:            # the time axis goes under the small rows, which took the plot's label row
+        now_, first = model["now"], model.get("first") or (model["pts"][0]["t"] if model["pts"] else model["now"])
+        f_, _ = mapper(now_, first, SPANS[ui["span"]])
+        for x, text in axis_labels(f_, pw, now_, log=SPANS[ui["span"]] is None):
+            cx = min(max(int(round(x * pw)) - len(text) // 2, 0), pw - len(text))
+            fr.put(x0 + cx, P["axis_y"], text, "dim")
     now = model["now"]
     rows, n_live, n_wait = list_rows(model, P["R"], ui)
     if P["cap_y"] is not None:
         live = [r for r in model["res"] if r.get("ended") is None]
         reserved = sum(r["segments"][-1][1] for r in live if r.get("granted") is not None)
         n24 = sum(1 for r in model["res"] if (r["ended"] if r.get("ended") is not None else now) >= now - 86400)
-        summary = "%.1f GB reserved %s %d in the last 24 h" % (reserved, g["mid"], n24)
-        if model.get("rv"):         # the shown resources' grants, summed (02 §3.7.7)
-            shown = rv_shown(model)[0]
-            summary = caption_text(rv_split(live, shown)[0], shown, n24)
+        shown = rv_shown(model)[0]          # the shown resources' grants, summed (02 §3.7.7)
+        summary = caption_text(rv_split(live, shown)[0], shown, n24)
         if model.get("stale"):           # another machine's, not connected: said once, as of when (01 §3.5)
             summary = "as of %s: %.1f GB reserved" % (hhmm(model.get("known") or now), reserved)
         room = lw - 2 - (24 if lw >= 64 else 14)
-        if model.get("rv") and not model.get("stale"):     # too long beside the title: the last parts give way
+        if not model.get("stale"):     # too long beside the title: the last parts give way
             parts = summary.split(" %s " % g["mid"])
             while len(parts) > 1 and tw((" %s " % g["mid"]).join(parts)) + 4 > room:
                 parts.pop()
@@ -5045,10 +4999,8 @@ def draw_body(fr, P, model, ui, caps, g):
             summary = "%d granted%s %s %s" % (n_live - n_wait, " %s %d waiting" % (g["mid"], n_wait) if n_wait else "",
                                              g["mid"], summary.split(" %s " % g["mid"])[0])
         section(fr, 0, P["cap_y"], lw, g, "Reserved by agents" if lw >= 64 else "Reserved", summary)
-        if P["S"] and model.get("rv"):
+        if P["S"]:
             draw_bands(fr, x0, P["strip_y"], pw, P["S"], model, ui, caps, g, gridcols)
-        elif P["S"]:
-            draw_strip(fr, x0, P["strip_y"], pw, P["S"], model, ui, caps, g, gridcols)
     if P["R"]:
         draw_res_rows(fr, 1, P["list_y"], lw - 2, rows, model, caps, g, ui)
     if P["I"]:

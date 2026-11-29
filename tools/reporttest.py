@@ -78,8 +78,7 @@ def machine(d, hostile=True, mid="m-0123456789abcdef", name="studio"):
         by_day.setdefault(time.strftime("%Y-%m-%d", time.localtime(t)), []).append(x)
         t += 60
     for day, rows in by_day.items():
-        with open(os.path.join(log, "samples-%s.jsonl" % day), "w") as f:
-            f.writelines(json.dumps(r) + "\n" for r in rows)
+        write_day(log, day, rows)
     cur = dict(rows[-1], daemon={"pid": 99, "version": "1.10.6", "interval": 60, "incident": None, "root": True,
                                  "machine": {"id": mid, "name": name, "os": "macos", "arch": "arm64",
                                              "os_version": "macOS 27.2", "kind": "desktop", "cpus": 16}})
@@ -206,7 +205,7 @@ def cli(*args, env=None, timeout=90):
 def server_checks(log, led):
     srv = net.Server(log_dir=log, ledger_dir=led, now=NOW)
     srv.open = True
-    hello = srv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1]}})
+    hello = srv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [2, 2]}})
     caps = hello["result"]["machine"]["caps"]
     check("full" in caps and "files" in caps, "the server offers full samples and incident files (caps: %s)" % caps)
 
@@ -278,20 +277,31 @@ def render_checks(tmp):
     page_ok(pages[bad][1], shape(pages[plain][1]), "incident_html over a hostile incident")
 
 
+def write_day(log, day, rows):
+    """A day as a 1.16 logger writes it (ARCH-10): the samples without their process lists, the lists in procs-DAY."""
+    split = [oomph.split_sample(r) for r in rows]
+    with open(os.path.join(log, "samples-%s.jsonl" % day), "w") as f:
+        f.writelines(json.dumps(r) + "\n" for r, _ in split)
+    with open(os.path.join(log, "procs-%s.jsonl" % day), "w") as f:
+        f.writelines(json.dumps(p) + "\n" for _, p in split if p)
+
+
 def _edit_days(log, fn):
-    """Every row of a machine's own day files through fn (row -> row)."""
+    """Every row of a machine's own day files, with its process lists, through fn (row -> row)."""
     for n in os.listdir(log):
         if n.startswith("samples-") and n.endswith(".jsonl"):
-            p = os.path.join(log, n)
-            rows = [json.loads(x) for x in open(p) if x.strip()]
-            with open(p, "w") as f:
-                f.writelines(json.dumps(fn(r)) + "\n" for r in rows)
+            day = n[len("samples-"):-len(".jsonl")]
+            pp = os.path.join(log, "procs-%s.jsonl" % day)
+            lists = {r["t"]: r for r in (json.loads(x) for x in open(pp) if x.strip())} if os.path.exists(pp) else {}
+            rows = [json.loads(x) for x in open(os.path.join(log, n)) if x.strip()]
+            write_day(log, day, [fn(dict(r, **{k: v for k, v in lists.get(r["t"], {}).items() if k != "t"}))
+                                 for r in rows])
 
 
 def hostile_shapes(mdir, log):
     """Its data with the wrong shape, not only hostile text (01 §4.8: an older, newer or hostile machine):
     every command reads it or says it can't, and never exits 1 or 2, which `check` means as a verdict."""
-    saved = {n: open(os.path.join(log, n), "rb").read() for n in os.listdir(log) if n.startswith("samples-")}
+    saved = {n: open(os.path.join(log, n), "rb").read() for n in os.listdir(log) if n.startswith(("samples-", "procs-"))}
     curp = os.path.join(mdir, "log", "current.json")
     incp = os.path.join(mdir, "log", "incidents", "20261120-120000", "incident.json")
     cur0, inc0 = open(curp).read(), open(incp).read()

@@ -202,15 +202,13 @@ def _f32(x):
 
 
 RES_CODE = {"nd": "f", "nu": "f"}   # the network's Mbit/s as 32-bit floats, as the app's Point keeps them: 1 MB less
-RES_SETTING = "resourcesUI"     # top.json: the resources (1.11.0); on unless false since 1.15.7 (off unless true before)
+RES_DEFAULT = {"sel": ["memory"], "focus": "memory"}   # the resources view's selection where nothing chose one
 
 
 def res_view(settings):
-    """model["rv"] from top.json (02 §3.7.12): {"sel", "focus"} unless `"resourcesUI"` is anything but true (1.15.7:
-    a top.json without it, or none, shows the resources), else None.
-    The selection is `oomph top`'s own (`"selection": ["memory"]`, `"focus"`), apart from the app's."""
-    if settings.get(RES_SETTING, True) is not True:
-        return None
+    """model["rv"] from top.json (02 §3.7.12): {"sel", "focus"}, always (1.16.0: the view without the resources and
+    its `"resourcesUI": false` are gone, VIEW-6). The selection is `oomph top`'s own (`"selection": ["memory"]`,
+    `"focus"`), apart from the app's."""
     want = settings.get("selection") if isinstance(settings.get("selection"), list) else []
     sel = [r for r in view.RESOURCES if r in want] or ["memory"]
     return {"sel": sel, "focus": settings.get("focus") if settings.get("focus") in sel else sel[0]}
@@ -645,6 +643,20 @@ def load_reservations(now, with_state=False):
     return res, None, st
 
 
+def ledger_figures(st, s):
+    """free_gb and margin_gb for a waiting reservation's card: the ledger's (an oomph before 1.16 stored them there),
+    else the current sample's (1.16.0: the logger's sample carries margin_gb, the ledger no state)."""
+    st = dict(st or {})
+    try:
+        if s and not isinstance(st.get("free_gb"), (int, float)):
+            st["free_gb"] = oomph.free_physical_gb(s)
+        if s and not isinstance(st.get("margin_gb"), (int, float)):
+            st["margin_gb"] = s["margin_gb"] if _num(s.get("margin_gb"), None) is not None else oomph.margin_for(s)
+    except (KeyError, TypeError, ValueError):
+        pass
+    return st
+
+
 def host_name():
     n = socket.gethostname().split(".")[0]
     return n or "this Mac"
@@ -666,7 +678,8 @@ def os_name():
 
 def load_model(span="24h", now=None, log_dir=None, live=True, rv=None):
     """Everything one frame shows of this machine. `now` fixed: a reproducible frame (tests). `rv`: the
-    resources' selection (res_view) while their switch is on."""
+    resources' selection (res_view; memory alone where none is given)."""
+    rv = rv or dict(RES_DEFAULT)
     log_dir = log_dir or oomph.LOG_DIR
     fixed = now is not None
     now = float(now if fixed else time.time())
@@ -685,7 +698,7 @@ def load_model(span="24h", now=None, log_dir=None, live=True, rv=None):
         if now - s["t"] > 3 * interval + 15:
             logger, logger_t = "silent", s["t"]
     sp = view.SPANS.get(span)
-    pts, older = load_points(log_dir, now, now - (sp or 400 * 86400), res=rv is not None)
+    pts, older = load_points(log_dir, now, now - (sp or 400 * 86400), res=True)
     gaps = view.find_gaps(pts, now)
     first = pts[0]["t"] if pts else None
     if older and pts:           # history began before what was read: never "before history" in view
@@ -697,13 +710,12 @@ def load_model(span="24h", now=None, log_dir=None, live=True, rv=None):
     model = dict(now=now, brand=oomph.BRAND, host=host_name(), os=os_name(), ram=cur["ram"] if cur else None,
                  pts=view.multires(pts, now), first=first, gaps=gaps, res=res, blocks=view.stack_reservations(res, now),
                  incidents=incidents, incidents_90d=n90, cur=cur, events=events, cevents=cevents,
-                 logger=logger, logger_t=logger_t, interval=interval, ledger_state=lstate)
+                 logger=logger, logger_t=logger_t, interval=interval, ledger_state=ledger_figures(lstate, s))
     if note:
         model.update(status=note, status_role="warntx")
-    if rv is not None:
-        model["rv"] = rv
-        if s:
-            resource_facts(model, s)
+    model["rv"] = rv
+    if s:
+        resource_facts(model, s)
     return model
 
 
@@ -1075,7 +1087,7 @@ class Feed:
                  first=first, gaps=gaps, last_t=self.last_t, res=self.res,
                  blocks=self.blocks, incidents=self.incidents, incidents_90d=self.n90, cur=cur,
                  events=self.events, cevents=self.cevents, logger=logger, logger_t=logger_t, interval=interval,
-                 ledger_state=self.lstate, log_dir=self.log_dir,
+                 ledger_state=ledger_figures(self.lstate, self.cur), log_dir=self.log_dir,
                  off_text=install_hint() if logger == "off" else None, pts_v=pv)
         if self.res_note:
             m.update(status=self.res_note, status_role="warntx")
@@ -2104,7 +2116,7 @@ class App:
                  note=None, mouse=False, machines=None, no_connect=False, start_mid="local", rv=None):
         self.term, self.caps, self.auto = term, caps, auto
         self.mouse = mouse
-        self.rv = rv                         # the four resources' selection (res_view), None while switched off
+        self.rv = rv or dict(RES_DEFAULT)    # the resources' selection (res_view)
         self.ui = {"span": span}
         if readonly:
             self.ui["readonly"] = readonly
@@ -2114,7 +2126,7 @@ class App:
         for fd in (self.wake_r, self.wake_w):
             fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_NONBLOCK)
         self.me = oomph.self_argv()
-        self.src = Source(log_dir, self.post, clock=self.now, root=os.geteuid() == 0, machines=machines, res=rv is not None)
+        self.src = Source(log_dir, self.post, clock=self.now, root=os.geteuid() == 0, machines=machines, res=True)
         self.src.span = span
         self.M = machines                    # None: no machine tabs (oomph_sync missing, root, read-only)
         self.S = machines.S if machines is not None else None
@@ -2534,8 +2546,7 @@ class App:
     def at(self, now):
         """The model as of now (at()), with the resources' selection while they are on."""
         m = at(self.model, now)
-        if self.rv:
-            m["rv"] = self.rv
+        m["rv"] = self.rv
         return m
 
     def model_now(self):
@@ -2640,7 +2651,7 @@ class App:
             return
         if self.M is not None and not ui.get("inspect") and self.key_machines(k, m):
             return
-        if self.rv and len(k) == 1 and k.lower() in view.RES_KEYS:   # m c g d w, and with shift
+        if len(k) == 1 and k.lower() in view.RES_KEYS:   # m c g d w, and with shift
             self.res_key(k, m)
             return
         if ui.get("inspect") and W >= 40 and H >= 10:
@@ -3690,7 +3701,7 @@ def once_machine(asked, span, now=None):
     if mid == "local":
         return load_model(span, now)
     got = []
-    src = Source(oomph.LOG_DIR, got.append, clock=lambda: wall, machines=M)
+    src = Source(oomph.LOG_DIR, got.append, clock=lambda: wall, machines=M, res=True)
     src.span, src.mid = span, mid
     src.step()      # a feed's first step reads the two newest days (the live first frame), its second the rest:
     src.step()      # one step drew only two days at --span inf (TOP-1)

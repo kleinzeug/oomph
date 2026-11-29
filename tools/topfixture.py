@@ -30,6 +30,25 @@ GOLDEN = os.path.join(ROOT, "tools", "golden", "top")
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
 
 
+def dump_current(path, cur):
+    """current.json as a 1.16 logger writes it: with the view block (PARITY-1) computed from the sample and the network
+    points of the folder's last three samples (the logger's ring: the stale hint)."""
+    import oomph_view
+    cur = {k: v for k, v in cur.items() if k != "view"}
+    log = os.path.dirname(path)
+    days = sorted(n for n in os.listdir(log) if n.startswith("samples-") and n[8:18].replace("-", "").isdigit())
+    rows = []
+    for n in reversed(days):
+        opener = gzip.open if n.endswith(".gz") else open
+        with opener(os.path.join(log, n), "rt", encoding="utf-8") as f:
+            rows = [json.loads(x) for x in f.read().splitlines()[-3:] if x.strip()] + rows
+        if len(rows) >= 3:
+            break
+    cur["view"] = oomph_view.view_block(cur, [p for p in map(oomph_view.net_point, rows[-3:]) if p])
+    with open(path, "w") as f:
+        json.dump(cur, f)
+
+
 @functools.lru_cache(maxsize=None)   # synth() asks for the same ~25 times about 2 million times (TESTS-8)
 def T(day, hh, mm=0, ss=0):
     """A local time in November 2026."""
@@ -364,8 +383,7 @@ def write_fixture(d, scenario):
     if scenario == "hostile":
         cur["groups"][0]["name"] = "\x1b[2J\x1b[Hevil\x07 app"
         cur["groups"][1]["name"] = "\u202eppA dooG"
-    with open(os.path.join(log, "current.json"), "w") as f:
-        json.dump(cur, f)
+    dump_current(os.path.join(log, "current.json"), cur)
     events = list(EVENTS) if not scenario.startswith("linux") else \
         [e for e in EVENTS if e[1] not in ("jetsam", "unowned_memory")] + [(T(19, 14, 24), "oom_kill", {"kills": 2, "cgroup": 0, "ooms": 2,
                                                                                 "by": {"kernel": 2}, "top": {"java": 2}})]
@@ -506,10 +524,11 @@ def machine_model(mdir, mid, span, now=NOW):
     import oomph_top
     M = oomph_top.Machines(mdir, oomph_sync)
     M.refresh(now - 30)                     # opened half a minute ago: no grace on any tab
-    src = oomph_top.Source(oomph.LOG_DIR, lambda m: None, clock=lambda: now, machines=M)
+    src = oomph_top.Source(oomph.LOG_DIR, lambda m: None, clock=lambda: now, machines=M, res=True)
     src.span, src.mid = span, mid
     src.step()
     m = src.model(now, now, mid)
+    m["rv"] = dict(oomph_top.RES_DEFAULT)   # as the program sets it (1.16.0: the only view)
     t0 = m["tabs"][0]
     t0.update(label=HOST, version="1.10.0", system=OS)
     if mid == "local":
@@ -682,8 +701,7 @@ def frames(base, which=None):
         log, led = dirs[scen]
         oomph.LEDGER_DIR = led
         model = oomph_top.load_model(span, NOW, log_dir=log, live=False,
-                                     rv={"sel": ["memory"], "focus": "memory"} if scen in ("resources", "network")
-                                     else None)
+                                     rv={"sel": ["memory"], "focus": "memory"})   # (1.16.0: the only view)
         model.update(host=HOST if scen != "hostile" else "st\x1b[2Judio\u202e", os=OS if not scen.startswith("linux") else
                      "Linux 6.8.0")
         caps = view.Caps(color, glyphs, theme)

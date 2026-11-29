@@ -7,6 +7,7 @@ writable directory (only your own processes will report a footprint then).
 The logger itself is portable and imports on any system: it measures only through
 oomph.plat(), the backend for this system (oomph_darwin on a Mac), loaded at the first sample.
 """
+import collections
 import datetime
 import glob
 import gzip
@@ -833,6 +834,17 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
+_VIEW = []
+
+
+def _view():
+    """oomph_view, imported once: its tiles and capsule words make current.json's view block (PARITY-1)."""
+    if not _VIEW:
+        import oomph_view
+        _VIEW.append(oomph_view)
+    return _VIEW[0]
+
+
 def ledger_signature():
     """What lstat — which opens nothing — says about the shared ledger.json: it changes whenever a
     writer renames a new one in."""
@@ -981,6 +993,7 @@ class Daemon:
         self.storm = False
         self.report_trig = False
         self.pressure_now, self.report_kill_t = 0, 0.0    # what jetsam_hot weighs
+        self.net_ring = collections.deque(maxlen=3)      # the last samples' network points: the view's stale hint
         self.prev_big = {}
         self.prev_t = None
         self.prev_pressure = None
@@ -1511,8 +1524,8 @@ class Daemon:
     # -- maintenance
     def maintenance(self):
         today = datetime.date.today()
-        for f in glob.glob(os.path.join(LOG_DIR, "samples-*.jsonl*")):
-            m = re.search(r"samples-(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$", f)
+        for f in glob.glob(os.path.join(LOG_DIR, "samples-*.jsonl*")) + glob.glob(os.path.join(LOG_DIR, "procs-*.jsonl*")):
+            m = re.search(r"(?:samples|procs)-(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$", f)
             if not m:
                 continue
             day = datetime.date.fromisoformat(m.group(1))
@@ -1660,11 +1673,27 @@ class Daemon:
             s["incident"] = self.incident["id"]
 
         day = datetime.date.fromtimestamp(t).isoformat()
+        row, procs = oomph.split_sample(s)    # the day split (ARCH-10, 1.16.0)
         with self.lock:
-            append_json(os.path.join(LOG_DIR, "samples-%s.jsonl" % day), s)
-        cur = dict(s)
+            append_json(os.path.join(LOG_DIR, "samples-%s.jsonl" % day), row)
+            if procs:
+                append_json(os.path.join(LOG_DIR, "procs-%s.jsonl" % day), procs)
+        cur = dict(s, fmt=oomph.FMT)
         if pools:
             cur["pools"] = pools
+        try:   # the capsule and the tiles' words, once, for every program that shows them (PARITY-1, 1.16.0)
+            self.net_ring.append(_view().net_point(s))
+            cur["view"] = _view().view_block(cur, [x for x in self.net_ring if x])
+        except Exception as e:  # noqa: B902  the view is a convenience: never a reason to miss a sample
+            self.soft_error("view", e)
+        # what admission keeps free and what grants still hold (1.16.0: the ledger stores no state; its readers,
+        # here and on another machine, take these from the logger's current sample)
+        try:
+            cur["margin_gb"] = round(oomph.margin_for(s), 1)
+            cur["reserved_gb"] = round(sum(max(0.0, (x.get("gb") or 0) - (x.get("used_gb") or 0))
+                                           for x in s.get("leases") or () if x.get("state") == "granted"), 1)
+        except (KeyError, TypeError, ValueError):
+            pass
         if net_dt and nets:  # who moves the most now (`oomph ps --net`): current.json only, like pools
             tn = T.top_net(nets, procs, net_dt, session_of, P.group_key, group_of=P.group_of)
             if tn:

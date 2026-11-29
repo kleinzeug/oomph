@@ -534,18 +534,23 @@ def skew(tmp):
     viewer = os.path.join(tmp, "skew-viewer")
     env = {"OOMPH_SSH": fake, "OOMPH_STATE_DIR": viewer, "OOMPH_MACHINES_DIR": os.path.join(viewer, "machines")}
     r = cli("remote", "add", "sam@old-mac", "--json", env=env)
-    added = json.loads(r.stdout) if r.returncode == 0 else {}
-    r2 = cli("remote", "sync", "--once", "--json", env=env)
-    check(added.get("ok") and added.get("counts", {}).get("samples", 0) > 0 and r2.returncode == 0,
-          "version skew: this client adds and syncs %s's serve --stdio over ssh (%s)"
-          % (SKEW_TAG, (r.stderr + r2.stderr).strip()[-200:]))
+    try:
+        added = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    except ValueError:
+        added = {}
+    # 1.16.0: a minor version is a format line, so another minor's oomph is refused, saying which side to upgrade
+    check(r.returncode != 0 and not added.get("ok") and added.get("error") == "incompatible" and
+          added.get("side") == "old",
+          "version skew: this client refuses %s's serve --stdio over ssh as too old, in words (%s)"
+          % (SKEW_TAG, (added or r.stderr.strip()[-200:])))
     into = os.path.join(tmp, "skew-into")
     r = subprocess.run([PY, "-I", "-B", old_cli, "remote", "sync", "--once", "--into", into, "--json", "--",
                         PY, "-I", "-B", OOMPH, "serve", "--stdio", "--now", repr(NOW)], capture_output=True, text=True,
                        timeout=120, env=dict(os.environ, OOMPH_STATE_DIR=os.path.join(tmp, "skew-old-state")))
     got = [n for n in os.listdir(os.path.join(into, "log"))] if os.path.isdir(os.path.join(into, "log")) else []
-    check(r.returncode == 0 and any(n.startswith("samples-") for n in got),
-          "version skew: %s's client mirrors this serve --stdio (%s)" % (SKEW_TAG, r.stderr.strip()[-200:]))
+    check(r.returncode != 0 and not any(n.startswith("samples-") for n in got),
+          "version skew: %s's client is refused by this serve --stdio, nothing mirrored (%s)"
+          % (SKEW_TAG, r.stderr.strip()[-120:]))
 
 
 def main():
@@ -714,8 +719,8 @@ def main():
     srv_a = net.Server(now=NOW, session=net.Session(rd, fp, "x"))
     srv_b = net.Server(now=NOW, session=net.Session(net.RunDir(os.path.join(tmp, "rd-none")), fp, "x"))
     os.makedirs(srv_b.session.run.path)
-    ha = srv_a.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1], "nonce": base64.b64encode(os.urandom(16)).decode()}})
-    hb = srv_b.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1], "nonce": base64.b64encode(os.urandom(16)).decode()}})
+    ha = srv_a.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": list(net.PROTO), "nonce": base64.b64encode(os.urandom(16)).decode()}})
+    hb = srv_b.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": list(net.PROTO), "nonce": base64.b64encode(os.urandom(16)).decode()}})
     strip = lambda h: dict(h["result"], nonce=None)  # noqa: E731
     check(strip(ha) == strip(hb) and "machine" not in ha["result"], "hello over TLS says the same with and without a "
                                                                      "code, and nothing about the machine")
@@ -733,7 +738,7 @@ def main():
     def auth_frame(run):
         srv = net.Server(now=NOW, session=net.Session(run, fp, "x"))
         h = srv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello",
-                        "params": {"proto": [1, 1], "nonce": base64.b64encode(os.urandom(16)).decode()}})
+                        "params": {"proto": list(net.PROTO), "nonce": base64.b64encode(os.urandom(16)).decode()}})
         c, n = srv.cn, base64.b64decode(h["result"]["nonce"])
         r = srv.handle({"jsonrpc": "2.0", "id": 2, "method": "auth",
                         "params": {"client": cid, "mac": base64.b64encode(net.proof(key, b"auth", c, n, fp)).decode()}})
@@ -774,12 +779,12 @@ def main():
     full = net.Session(rdv, fp, "10.0.0.2", mine).auth(cid, net.proof(key, b"auth", cn, sn, fp), cn, sn)
     full_state = mine.info["state"]
     psrv = net.Server(now=NOW, session=net.Session(rdv, fp, "x"))
-    psrv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1], "nonce": base64.b64encode(os.urandom(16)).decode()}})
+    psrv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": list(net.PROTO), "nonce": base64.b64encode(os.urandom(16)).decode()}})
     rdv.write("pairing.json", {"code": "AAAABBBBCCCC", "expires": time.time() + 600, "left": 5})
     pr = psrv.handle({"jsonrpc": "2.0", "id": 2, "method": "pair", "params": {"mac": base64.b64encode(os.urandom(32)).decode()}})
     left_wrong = (rdv.pairing() or {}).get("left")
     psrv = net.Server(now=NOW, session=net.Session(rdv, fp, "x"))
-    h = psrv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1], "nonce": base64.b64encode(os.urandom(16)).decode()}})
+    h = psrv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": list(net.PROTO), "nonce": base64.b64encode(os.urandom(16)).decode()}})
     pcn, psn = psrv.cn, base64.b64decode(h["result"]["nonce"])
     pmac = net.proof(net.pair_key("AAAABBBBCCCC", psn, pcn), b"client", pcn, psn, fp)
     pr2 = psrv.handle({"jsonrpc": "2.0", "id": 2, "method": "pair", "params": {"mac": base64.b64encode(pmac).decode()}})
@@ -899,8 +904,8 @@ def main():
     for i in range(3000):
         m = rng.choice(["hello", "pair", "auth", "samples", "ledger", "ping", "unpair", "nosuch", 5, None])
         p = rng.choice([{}, {"mac": "x" * rng.randint(0, 100)}, {"nonce": base64.b64encode(os.urandom(rng.choice([16, 3]))).decode(),
-                        "proto": [1, 1]}, {"client": "c-12345678", "mac": base64.b64encode(os.urandom(32)).decode()},
-                        [1], "x", {"proto": [1, 1]}, {"name": "\x00" * 50, "mac": base64.b64encode(os.urandom(32)).decode()}])
+                        "proto": list(net.PROTO)}, {"client": "c-12345678", "mac": base64.b64encode(os.urandom(32)).decode()},
+                        [1], "x", {"proto": list(net.PROTO)}, {"name": "\x00" * 50, "mac": base64.b64encode(os.urandom(32)).decode()}])
         try:
             r = srv.handle({"jsonrpc": "2.0", "id": i, "method": m, "params": p})
             if r is not None and "result" in r and m in ("samples", "ledger", "ping"):
@@ -909,7 +914,7 @@ def main():
             crashed += 1
     check(crashed == 0 and not srv.open, "3,000 random frames over TLS: errors by the book, no data, never open")
     srv = net.Server(now=NOW, session=net.Session(rd, fp, "x"))
-    srv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1], "nonce": base64.b64encode(os.urandom(16)).decode()}})
+    srv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": list(net.PROTO), "nonce": base64.b64encode(os.urandom(16)).decode()}})
     first = srv.handle({"jsonrpc": "2.0", "id": 2, "method": "pair", "params": {"mac": base64.b64encode(os.urandom(32)).decode()}})
     second = srv.handle({"jsonrpc": "2.0", "id": 3, "method": "pair", "params": {"mac": base64.b64encode(os.urandom(32)).decode()}})
     check(first["error"]["code"] == net.ERR["pair"] and second["error"]["code"] == net.ERR["unauth"],
@@ -1014,10 +1019,10 @@ def main():
                     return m["params"]["caps"]
         return None
     try:
-        q.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"hello","params":{"proto":[1,1]}}\n'
+        q.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"hello","params":{"proto":[2,2]}}\n'
                       b'{"jsonrpc":"2.0","id":2,"method":"subscribe","params":{"streams":["samples"]}}\n')
         q.stdin.flush()
-        q2.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"hello","params":{"proto":[1,1]}}\n')
+        q2.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"hello","params":{"proto":[2,2]}}\n')
         q2.stdin.flush()
         if select.select([q2.stdout], [], [], 20)[0]:  # its answer read now: no later line waits unseen in the buffer
             q2.stdout.readline()

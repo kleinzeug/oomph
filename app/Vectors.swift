@@ -66,12 +66,10 @@ func linuxVectors(_ path: String) -> Int32 {
     }
     func opt(_ x: String?) -> Any { x.map { $0 as Any } ?? NSNull() }
     var out: [String: Any] = [:]
-    out["tiles"] = cases("tiles").map { c -> Any in
-        guard let s = json(c["sample"], Sample.self) else { return NSNull() }
-        let f = LinuxTab.Facts(s, info: json(c["machine"], MachineInfo.self))
-        return LinuxTab.tiles(s, f, name: (c["name"] as? String) ?? "build-01").map { x -> [Any] in
-            [x.label, x.value, opt(x.small), opt(x.sub), x.help, x.red]
-        }
+    // a Linux machine's Memory tile (the eight tiles' words, gap G3), as the logger's view block says it (PARITY-6)
+    out["memory"] = cases("tiles").map { c -> Any in
+        guard let s = json(c["sample"], Sample.self), let t = Tile.facts(s, Verdict.capsule(s))[.memory] else { return NSNull() }
+        return [t.reading, opt(t.flag), opt(t.top)] as [Any]
     }
     out["event"] = cases("event").map { c -> Any in
         guard let e = ChartEvent((c["e"] as? [String: Any]) ?? [:]) else { return NSNull() }
@@ -128,7 +126,6 @@ func linuxVectors(_ path: String) -> Int32 {
         return [LinuxTab.killText(m).0, m["kills"] ?? NSNull(), m["cgroup"] ?? NSNull()]
     }
     out["words"] = [LinuxTab.calloutTitle, LinuxTab.calloutFoot] + LinuxTab.tourNotes
-    out["group_name"] = cases("group_name").map { LinuxTab.groupName(($0["name"] as? String) ?? "") }
     out["labeled"] = cases("labeled").map { c -> Bool in (c["os"] as? String).map { MachineEntry.labeled.contains($0) } ?? true }
     guard let j = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
     FileHandle.standardOutput.write(j)
@@ -265,12 +262,7 @@ func chartVectors(_ path: String) -> Int32 {
         guard let s = sample(c["sample"]) else { return NSNull() }
         var waiting: [Resource: Int] = [:]
         for (k, n) in (c["waiting"] as? [String: Any]) ?? [:] { if let r = Resource(rawValue: k) { waiting[r] = (n as? NSNumber)?.intValue ?? 0 } }
-        let recent = ((c["recent"] as? [[Any]]) ?? []).map { r -> NetRecent in
-            let flows: Bool = r.count > 2 && (r[2] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } == true
-            let key: UInt8 = r.count > 3 ? UInt8(clamping: (r[3] as? NSNumber)?.intValue ?? 0) : 0
-            return (r.first.flatMap { ($0 as? NSNumber)?.doubleValue }, r.count > 1 ? (r[1] as? NSNumber)?.doubleValue : nil, flows, key)
-        }
-        let t = Tile.facts(s, Verdict.capsule(s), waiting: waiting, recent: recent, hint: (c["hint"] as? Bool) ?? false)
+        let t = Tile.facts(s, Verdict.capsule(s), waiting: waiting, hint: (c["hint"] as? Bool) ?? false)
         return Resource.allCases.map { r -> [Any] in
             let x = t[r]!
             func opt(_ s: String?) -> Any { s.map { $0 as Any } ?? NSNull() }

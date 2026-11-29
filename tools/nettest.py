@@ -135,7 +135,7 @@ def stdio(lines, now=NOW, timeout=20):
 
 
 def hello():
-    return net.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1]}})
+    return net.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": list(net.PROTO)}})
 
 
 # ------------------------------------------------------------------ a fixture machine, mirrored
@@ -177,7 +177,7 @@ check(all(x.get("cpu", {}).get("busy") == 3.2 and x["gpu"][0]["util"] == 12.0 an
       "the disks stay home (%d samples)" % len(today))
 
 srv = net.Server(slog, os.path.join(fx, "ledger"), now=NOW)
-rpc(srv, "hello", proto=[1, 1])
+rpc(srv, "hello", proto=list(net.PROTO))
 ev_src = [net.dumps(net.scrub(json.loads(x))) for x in read(os.path.join(slog, "events.jsonl")).splitlines()]
 check(read(os.path.join(mlog, "events.jsonl")).splitlines() == ev_src, "events mirrored in file order, byte for byte")
 recs = [oomph._valid_finished(json.loads(x), log=True) for x in read(os.path.join(fx, "ledger", "reservations.jsonl")).splitlines()]
@@ -321,7 +321,7 @@ evs += [{"t": 1100.0, "kind": "log", "n": 80}]
 with open(os.path.join(cx, "log", "events.jsonl"), "w") as f:
     f.write("".join(json.dumps(dict(e, pad=os.urandom(150).hex())) + "\n" for e in evs))
 cs = net.Server(os.path.join(cx, "log"), os.path.join(cx, "ledger"), now=2000.0)
-rpc(cs, "hello", proto=[1, 1])
+rpc(cs, "hello", proto=list(net.PROTO))
 got, after, pages = [], [0, 0], 0
 while pages < 200:
     p = rpc(cs, "events", after=after, max_bytes=4096)
@@ -361,7 +361,7 @@ json.dump({"id": "20261120-111111", "start": t - 5000, "reasons": [{"kind": "pre
                                                                     "evil": "e"}], "open": False, "rogue": [1] * 99},
           open(os.path.join(hx, "log", "incidents", "20261120-111111", "incident.json"), "w"))
 hs = net.Server(os.path.join(hx, "log"), os.path.join(hx, "ledger"), now=t)
-rpc(hs, "hello", proto=[1, 1])
+rpc(hs, "hello", proto=list(net.PROTO))
 p = rpc(hs, "samples", after=[0, 0], to=t)
 rs = page_rows(p)
 check([x["t"] for x in rs] == [t - 120, t - 30] and p["skipped"] == 1 and len(rs[1]["long"]) == oomph.SLIM_STR
@@ -410,9 +410,13 @@ out = stdio([net.dumps({"jsonrpc": "2.0", "id": 1, "method": "ledger"}), hello()
 codes = [m.get("error", {}).get("code") for m in out]
 check(codes == [-32001, None, -32601, -32602, -32700, None] and out[1]["result"]["auth"] == ["transport"]
       and out[5]["result"]["now"] == NOW, "serve --stdio: nothing before hello, then errors by the book, ping")
-out = stdio([net.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [2, 3]}})])
-check(out and out[0]["error"]["code"] == -32020 and out[0]["error"]["data"] == {"min": 1, "max": 1},
-      "a client speaking only newer protocols: -32020 with the server's range")
+out = stdio([net.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                        "params": {"proto": [net.PROTO[1] + 1, net.PROTO[1] + 2]}})])
+out_old = stdio([net.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1]}})])
+check(out and out[0]["error"]["code"] == -32020 and out[0]["error"]["data"] == {"min": 2, "max": 2} and
+      out_old and out_old[0]["error"]["data"] == {"min": 2, "max": 2},
+      "a client speaking only newer protocols, or a 1.15 viewer's protocol 1: -32020 with the server's range (2 from "
+      "1.16.0, whose formats differ)")
 out = stdio([b"[" * 5000])
 check(out == [{"jsonrpc": "2.0", "method": "bye", "params": {"reason": "too_large"}}],
       "a line over 4 KB before hello ends the session")
@@ -472,7 +476,7 @@ def wait_for(pred, secs):
     return None
 
 
-say(1, "hello", proto=[1, 1])
+say(1, "hello", proto=list(net.PROTO))
 wait_for(lambda m: m.get("id") == 1, 10)
 say(2, "subscribe", streams=["samples", "events", "ledger", "incidents"])
 sub = wait_for(lambda m: m.get("id") == 2, 10)
@@ -522,7 +526,7 @@ def raw(o):
 for line in sys.stdin:
     q = json.loads(line); m, i = q["method"], q["id"]
     if m == "hello":
-        r = {"proto": 1, "auth": ["transport"], "machine": {"id": "../../etc", "name": "e\x1b[31mvil‮", "now": T,
+        r = {"proto": 2, "auth": ["transport"], "machine": {"id": "../../etc", "name": "e\x1b[31mvil‮", "now": T,
              "oldest": T - 3600, "ram_gb": 16.0, "tz": "+01:00"}}
     elif m == "subscribe":
         r = {"current": {"t": T, "app_gb": 1e308, "name": "x"}, "current_skipped": False}
@@ -597,7 +601,7 @@ def page(rows, **kw):
 for line in sys.stdin:
     q = json.loads(line); m, i = q["method"], q["id"]
     if m == "hello":
-        r = {"proto": 1, "auth": ["transport"], "machine": {"id": "m-00000000000000aa", "name": "odd", "now": T,
+        r = {"proto": 2, "auth": ["transport"], "machine": {"id": "m-00000000000000aa", "name": "odd", "now": T,
              "oldest": T - 3600, "ram_gb": 16.0, "tz": "+01:00"}}
     elif m == "subscribe":
         r = {"current": None, "current_skipped": False}

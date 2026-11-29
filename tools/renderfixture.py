@@ -51,12 +51,11 @@ import topfixture  # noqa: E402
 
 NOW = int(topfixture.NOW)
 DEAD_PID = 99999999  # above every system's pid limit: kill(pid, 0) says ESRCH
-# (--ai state, extra arguments): the plain popup, the ∞ range, the morph halfway, both tooltips, dark, and the
-# machines switch on
+# (--ai state, extra arguments): the plain popup, the ∞ range, the morph halfway, both tooltips, dark
 STATES = [("", []), ("log", []), ("blend:0.5", []), ("hover:300", []), ("hoverlog:300", ["--dark"]),
-          ("rhover:420:30", []), ("", ["--dark"]), ("", ["-machinesUI", "YES"])]
-DEFAULTS = ["-aiOn", "NO", "-machinesUI", "NO", "-resourcesUI", "NO", "-openedAgo", "0"]  # never this Mac's own settings
-ON = ["-machinesUI", "YES"]
+          ("rhover:420:30", []), ("", ["--dark"])]
+DEFAULTS = ["-aiOn", "NO", "-openedAgo", "0"]  # never this Mac's own settings (1.16.0: no resourcesUI, machinesUI)
+ON = []   # (the + and the tabs: always, 1.16.0)
 SEEN = ON + ["-lastSeenIncident", "99999999-999999"]  # This Mac has nothing new to say: the remembered tab opens
 STUDIO, AIR = "m-7f3a9c1e5b2d4a68", "m-4e5f607182930415"
 # Every render state of the popup, for --against: (fixture, --ai state, extra arguments), each drawn light and
@@ -87,7 +86,7 @@ ALL = ([("fx", ai, []) for ai in (
     # network's leases change nothing in the popup until the switch is on
     + [("fxn", ai, []) for ai in ("", "log", "hover:300", "rhover:420:30", "top", "6h")])
 # The four resources forced on (--resources, and two in the check): (name, fixture, --ai state, extra arguments).
-RON = ["-resourcesUI", "YES"]
+RON = []  # (the resources: always, 1.16.0)
 
 
 def sel(focus, *shown):
@@ -189,8 +188,7 @@ def write(d, ram=None, scenario="default", change=None):
                 cur["cpu"].update(v)
             else:
                 cur[k] = v
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(cur, f)
+        topfixture.dump_current(p, cur)
     return d
 
 
@@ -392,8 +390,6 @@ def check(exe):
             ok(a[0] == 0 and a[1] is not None and a[1] == b[1],
                "render %s: drawn twice, byte-identical (%s)" % (
                    name, "%d bytes" % len(a[1]) if a[1] and a[1] == b[1] else a[2] or b[2] or "they differ"))
-        ok(first[0] is not None and first[len(STATES) - 1] not in (None, first[0]),
-           "render with the machines switch on: a different picture from the plain one (the switch took)")
         # the four resources (1.11.0): drawn twice the same, the switch takes, and off it changes nothing
         fxr = write(os.path.join(base, "fxr"), scenario="resources")
         pics = {}
@@ -403,8 +399,23 @@ def check(exe):
             pics[i] = a[1]
             ok(a[0] == 0 and a[1] is not None and a[1] == b[1], "render of the four resources %s: drawn twice, byte-identical (%s)"
                % (" ".join(extra[1:]) or "switched off", "%d bytes" % len(a[1]) if a[1] and a[1] == b[1] else a[2] or b[2] or "differ"))
-        ok(len({pics[i] for i in pics if pics[i]}) == 4,
-           "the four resources: the switch takes, and Memory alone, all four on the GPU and a compact level differ")
+        ok(pics[0] is not None and pics[0] == pics[1] and len({pics[i] for i in (1, 2, 3) if pics[i]}) == 3,
+           "the four resources (the only popup, 1.16.0): no selection is Memory alone; Memory alone, all four on the GPU "
+           "and a compact level differ")
+        # one decode per line (APP-A-4, 1.16.0): a malformed resource field costs neither the memory point nor another
+        # block (today's lines with `disks` and `disk_free_gb` broken draw Memory and CPU as the clean ones do)
+        fxb = write(os.path.join(base, "fxb"), scenario="resources")
+        log_b = os.path.join(fxb, "log")
+        for n in os.listdir(log_b):
+            if n.startswith("samples-") and n.endswith(".jsonl"):
+                with open(os.path.join(log_b, n), encoding="utf-8") as f:
+                    rows = [json.loads(x) for x in f if x.strip()]
+                with open(os.path.join(log_b, n), "w", encoding="utf-8") as f:
+                    f.writelines(json.dumps(dict(r, disks="broken", disk_free_gb="x")) + "\n" for r in rows)
+        clean = render(exe, fxr, os.path.join(base, "b-clean.png"), "", sel("cpu", "memory", "cpu"))
+        broken = render(exe, fxb, os.path.join(base, "b-broken.png"), "", sel("cpu", "memory", "cpu"))
+        ok(clean[1] is not None and clean[1] == broken[1], "a day whose lines have a malformed disks and disk_free_gb "
+           "draws Memory and CPU as the clean day does (one decode per line, every resource field soft: APP-A-4)")
         # the network (NET N4, 1.15): its states drawn twice the same; the tile, its chart and "metered?" each show
         fxn = write(os.path.join(base, "fxn"), scenario="network")
         npics = {}
@@ -415,7 +426,7 @@ def check(exe):
             npics[i] = a[1]
             ok(a[0] == 0 and a[1] is not None and a[1] == b[1], "render of the network %s: drawn twice, byte-identical (%s)"
                % (" ".join(extra[1:]) or "switched off", "%d bytes" % len(a[1]) if a[1] and a[1] == b[1] else a[2] or b[2] or "differ"))
-        ok(len({npics[i] for i in npics if npics[i]}) == 4 and npics[1] not in (None, pics[1]),
+        ok(len({npics[i] for i in (1, 2, 3) if npics[i]}) == 3 and npics[1] not in (None, pics[1]),
            "the network: its tile, its chart and the system's \"metered?\" each change the picture")
         later = render(exe, fx, os.path.join(base, "later.png"), now=NOW + 3600)
         ok(later[1] is not None and first[0] is not None and later[1] != first[0],

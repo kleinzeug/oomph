@@ -38,9 +38,13 @@ DAEMON = os.path.join(ROOT, "daemon")
 sys.path.insert(0, DAEMON)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-GROUPS = ("tiles", "event", "rows", "who", "remedy", "legend", "group_name", "labeled",
+GROUPS = ("memory", "event", "rows", "who", "remedy", "legend", "labeled",
           "legend_help", "capsule", "hover", "words",   # (these four: L3, 1.13.4)
           "merged")                                      # (1.14.1)
+# the app's eight Linux tiles and its group names, as the app said them up to 1.15: the app no longer draws the eight
+# (its stats rows went in 1.16.0, APP-A-2) and its Memory tile takes its words from the logger's view block
+# (PARITY-6), so these answers stay in the file, frozen, and oomph top's tiles and names are held to them
+FROZEN = ("tiles", "group_name")
 
 # the backend on a recorded machine, in a child: its sample's memory part and its machine block
 MEASURE = r"""
@@ -246,6 +250,17 @@ def check_rules(v):
         if s["daemon"].get("all_procs") is False and (cells[7][1], cells[7][3]) != ("—", "not visible"):
             bad.append("%s: a logger that sees only itself, yet the group tile says %r" % (who, cells[7]))
         bad += top_agrees(who, s, cells)
+    import oomph_view as view
+    for c, a in zip(inp["tiles"], exp.get("memory") or []):
+        t = view.tiles(c["sample"], oomph.capsule(c["sample"]))["memory"]
+        if a != [t["reading"], t["flag"], t["top"]]:
+            bad.append("memory %s: the app's Linux Memory tile %r, the view block's %r"
+                       % (c["case"], a, [t["reading"], t["flag"], t["top"]]))
+    if len(exp.get("memory") or []) != len(inp["tiles"]):
+        bad.append("memory: %d answers for %d cases" % (len(exp.get("memory") or []), len(inp["tiles"])))
+    for c, a in zip(inp["group_name"], exp["group_name"]):
+        if view.linux_group(c["name"]) != a:
+            bad.append("group_name %r: oomph_view.linux_group says %r, the app said %r" % (c["name"], view.linux_group(c["name"]), a))
     for c, a in zip(inp["event"], exp["event"]):
         e = c["e"]
         if e["kind"] == "oom_kill":
@@ -389,7 +404,7 @@ def top_agrees(who, s, cells):
         # the same figure; the stall tile alone may add what was taken out at a limit ("+97 %", the terminal's extra)
         same_v = val == want_v or i == 6 and re.fullmatch(re.escape(want_v) + r" \+\d+(\.\d)? %", val)
         if not same_v or not same_l:
-            bad.append("%s: oomph top's tile %d is %r %r, the app's %r %r" % (who, i, val, lab, want_v, want_l))
+            bad.append("%s: oomph top's tile %d is %r %r, the app's %r %r" % (who, i, val, lab, want_v, app_l))
     want_g = (cells[7][3] or "").replace("#1 ", "")
     got_g = top[7][1].replace("#1 ", "") if len(top) > 7 else "–"     # no group yet: the terminal drops the tile
     if got_g != want_g:
@@ -417,6 +432,10 @@ def remeasured(v):
 
 
 def app_answers(binary, inputs):
+    """The app's answers, each tile case's sample given with the view block its logger would write (PARITY-1)."""
+    import oomph_view
+    inputs = dict(inputs, tiles=[dict(c, sample=dict(c["sample"], view=oomph_view.view_block(c["sample"])))
+                                 for c in inputs["tiles"]])
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump(inputs, f)
     try:
@@ -447,10 +466,14 @@ def main(argv):
     if "--app" in argv:
         binary = argv[argv.index("--app") + 1]
         if "--write" in argv:
-            inputs = cases()
+            # the inputs stay the file's: the frozen answers (FROZEN) are to them, and measuring again moves them
+            # (the free disk of the machine writing, what a newer backend measures)
+            old = json.load(open(FILE))
+            inputs = old["inputs"]
             got = app_answers(binary, inputs)
             if got is None:
                 return 2
+            got.update({g: old["expected"][g] for g in FROZEN})
             with open(FILE, "w") as f:
                 json.dump({"inputs": inputs, "expected": got}, f, indent=1, ensure_ascii=False, sort_keys=True)
                 f.write("\n")
@@ -463,7 +486,7 @@ def main(argv):
         got = app_answers(binary, v["inputs"])
         if got is None:
             return 2
-        bad = check_rules({"inputs": v["inputs"], "expected": got})
+        bad = check_rules({"inputs": v["inputs"], "expected": dict(got, **{g: v["expected"][g] for g in FROZEN})})
         for b in bad:
             print("FAIL  " + b)
         return 1 if compare(got, v["expected"]) or bad else 0

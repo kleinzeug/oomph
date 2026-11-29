@@ -68,7 +68,9 @@ def _ssl():
     return ssl
 
 
-PROTO = (1, 1)                       # the protocol versions this code speaks
+PROTO = (2, 2)                       # the protocol versions this code speaks: 2 from 1.16.0, whose ledger, day
+                                     # files and history differ (a minor is a format line); a 1.15 peer is told
+                                     # which side to upgrade
 CAPS = ("samples", "events", "incidents", "ledger", "full", "files")   # what this server offers (`broker`: later)
 FULL_S = 86400                       # `samples` with `full` (R2): a window of at most a day
 INCIDENT_FILES = ("syslog.txt",)     # what `incident_file` serves of an incident's folder (R2), by name
@@ -641,15 +643,28 @@ class Server:
         last = _day_after(_day(to))
         files = [(d, f) for d, f in files if first <= d <= last]
 
-        def payload(s):
+        def row_payload(s):
             b = dumps(make(s))
             return b if len(b) <= item else None
+
+        def full_payload(path):
+            """A full row's payload with its process lists from the day's process file (ARCH-10, 1.16.0), read for
+            the page's window (at most FULL_S) when the page first takes a row of this day."""
+            by_t = []
+
+            def pay(s):
+                if not by_t:
+                    by_t.append(_procs_by_t(path, after[0] - 1, to + 1))
+                p = by_t[0].get(s.get("t")) or {}
+                return row_payload(dict(s, **{k: v for k, v in p.items() if k in oomph.PROC_LISTS and k not in s}))
+            return pay
 
         def rows():
             # MACHINES-3: a row's time from its first bytes (the logger writes `{"t":NUMBER,` first); the whole row is
             # parsed and slimmed only when the page takes it (a payload thunk). A row without that strict prefix is
             # parsed at once, as before; one that the full parse then refuses is dropped from the page
             for d, path in files:
+                payload = full_payload(path) if full else row_payload
                 for line in file_lines(path, ITEM["sample_raw"]):
                     if line is None:
                         yield None, d, None  # too long to look at: not a row anyone can name
@@ -658,7 +673,7 @@ class Server:
                     if m:
                         t = float(m.group(1))
                         if oomph._t(t):
-                            yield t, d, (lambda line=line, t=t: _full_row(line, t, payload))
+                            yield t, d, (lambda line=line, t=t, pay=payload: _full_row(line, t, pay))
                         continue
                     s = _untrusted(line)
                     if not isinstance(s, dict) or not oomph._t(s.get("t")):
@@ -1115,6 +1130,16 @@ def _max_bytes(x):
 LEDGER_STATE_S = 5.0   # a ledger note for a change of its state alone, at most this often (MACHINES-4)
 _T_PREFIX = re.compile(rb'\{"t": ?(-?[0-9]{1,12}(?:\.[0-9]{1,6})?),')
 _DROP = object()
+
+
+def _procs_by_t(path, since, until):
+    """{t: line} of the process file beside the day file `path` (oomph.procs_path), for the window."""
+    pp, out = oomph.procs_path(path), {}
+    for line in file_lines(pp, ITEM["sample_raw"]) if pp else ():
+        r = _untrusted(line) if line is not None else None
+        if isinstance(r, dict) and oomph._t(r.get("t")) and since <= r["t"] <= until:
+            out[r["t"]] = r
+    return out
 
 
 def _full_row(line, t, payload):

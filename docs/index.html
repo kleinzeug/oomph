@@ -983,6 +983,10 @@ open ~/Applications/oomph.app</pre>
         <p>Yes — paste the skill into a session, or run <code>oomph setup-claude</code> once for all of them (see <a href="#agents" style="color:inherit">0x06</a>). Scripts, other agents and CI on the same Mac join through <code>oomph reserve</code>, <code>oomph run</code> or the MCP server.</p>
       </details>
       <details>
+        <summary>I upgraded one machine. Why does another one say “incompatible”?</summary>
+        <p>Since 1.16 a minor version is a format line: versions of one minor (1.16.x) work together, and mixed minors refuse, in words, instead of guessing. The logs and the shared ledger carry their format, and two machines link only when both run the same minor. Upgrade every machine you watch or share. Until its logger is upgraded, the app shows a basic view (memory and disk) and the button <b>Logger 1.15 — upgrade</b>.</p>
+      </details>
+      <details>
         <summary>What does it cost?</summary>
         <p>Nothing. It's MIT-licensed: clone it, build it, change it, ship your fork. If you improve it, a pull request upstream is appreciated.</p>
       </details>

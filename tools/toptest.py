@@ -925,9 +925,9 @@ def test_resource_arrays():
           % agg)
     plain = T._point({"t": 1.0, "app_gb": 1, "wired_gb": 1, "compressed_gb": 1, "swap_used_gb": 0, "cpu": {"busy": 3}})
     check("cpu" not in plain and T.History("/nonexistent").res is False and T.res_view({}) == {"sel": ["memory"], "focus": "memory"} and
-          T.res_view({"resourcesUI": "yes"}) is None and T.res_view({"resourcesUI": False}) is None,
-          "resources: on where top.json does not say (1.15.7), off where it says \"resourcesUI\": false (or anything "
-          "but true); no extra series are read then")
+          T.res_view({"resourcesUI": False}) == {"sel": ["memory"], "focus": "memory"},
+          "resources: the only view (1.16.0): top.json's old \"resourcesUI\": false no longer turns it off; a "
+          "History asked for no resources reads no extra series")
     check(T.res_view({"resourcesUI": True, "selection": ["disk", "nonsense", "cpu"], "focus": "disk"}) ==
           {"sel": ["cpu", "disk"], "focus": "disk"} and
           T.res_view({"resourcesUI": True, "selection": "memory", "focus": "gpu"}) == {"sel": ["memory"], "focus": "memory"},
@@ -1217,10 +1217,10 @@ MACHINE_ROWS = [
     ("twelve tabs in ASCII", "m-1b2c3d4e5f607182", 80, 24, "6h", "ascii", None, 8, {
         0: " 1*  2*  3 build~ o x  4^  5~  6o  7o  8o  9o  10o  o+3>  +      Not connected",
         1: " o build-box - No answer since 12:47 - next try in 40 s            oomph 1.10.0",
-        4: "+- all  24h  6h  1h -------- #Wired #App #Compr. #Swap /no data :not received -+",
+        4: "+- all  24h  6h  1h -- # Wired 7.2 # App 15.2 # Compressed 10.3 # Swap 0.0 GB -+",
         6: "|                ::::::::::::::::::::!::::::::::::::::::::::::::::::::::::     |",
         12: "+- Reserved by agents ------------------------- as of 12:47: 12.0 GB reserved -+",
-        18: "|  #  2.0G  pnpm check              webshop                     was using 0.3G |",
+        18: "|  # 2G     pnpm check              webshop                     was using 0.3G |",
         23: " q quit  ? help  r retry now  x disconnect  X forget  tab machine  + add"}),
 ]
 
@@ -1236,9 +1236,10 @@ def test_linux_desktop_rows():
     finally:
         shutil.rmtree(base, ignore_errors=True)
     rows = fr.text().rstrip("\n").split("\n")
-    legend = next((r for r in rows if "Memory" in r and "■" in r), "")
-    want = (len(rows) == 30 and "avail" in rows[0] and "zram / size" in rows[2] and "Kernel" in rows[2] and
-            "■Kernel ■App ■Compressed" in legend and "Swap" not in legend and
+    legend = next((r for r in rows if "■" in r and "Kernel" in r), "")
+    # (1.16.0: the resources view, the only one: the memory tile and the legend carry the Linux words)
+    want = (len(rows) == 30 and "avail" in rows[0] and "Memory" in rows[1] and
+            "■ Kernel" in legend and "■ App" in legend and "■ Compressed" in legend and "Swap" not in legend and
             any("Inspect" in r for r in rows) and any("■ Kernel" in r for r in rows) and
             any(r.startswith("│ available ") for r in rows) and
             not re.search(r"Wired|[Uu]nowned|jetsam|Activity Monitor", "\n".join(rows)))
@@ -1257,9 +1258,9 @@ def test_linux_server_rows():
         shutil.rmtree(base, ignore_errors=True)
     rows = fr.text().rstrip("\n").split("\n")
     legend = rows[3] if len(rows) > 3 else ""
-    want = (len(rows) == 24 and "9.5G avail" in rows[0] and
-            all(w in rows[2] for w in ("App memory", "Available", "Kernel", "RAM total", "Swap / size", "Stalled")) and
-            "■Kernel ■App ■Swap" in legend and "Compressed" not in legend and "no data" in legend and
+    # (1.16.0: the resources view, the only one: the memory tile and the legend carry the Linux words)
+    want = (len(rows) == 24 and "9.5G avail" in rows[0] and "Memory" in rows[1] and
+            "■ Kernel" in legend and "■ App" in legend and "■ Swap" in legend and "Compressed" not in legend and
             any("Incidents" in r for r in rows) and
             not re.search(r"Wired|[Uu]nowned|jetsam|Activity Monitor|Compressed", "\n".join(rows)))
     check(want, "Linux server, 80x24: avail, Available, Kernel, Swap / size and Stalled, the legend without "
@@ -1463,13 +1464,6 @@ def fixture_env(base, extra=None, scenario="default"):
     env.update(TERM="xterm-256color", LANG="en_US.UTF-8", OOMPH_DIR=log, OOMPH_LEDGER_DIR=led,
                OOMPH_STATE_DIR=os.path.join(base, "state"), TZ="Europe/Berlin")
     env.update(extra or {})
-    # the frames and budgets here are the plain dashboard's: the resources are on where top.json does not say (1.15.7),
-    # so the fixture's top.json says off; the resource tests write their own
-    st = env["OOMPH_STATE_DIR"]
-    if not os.path.exists(os.path.join(st, "top.json")):
-        os.makedirs(st, mode=0o700, exist_ok=True)
-        with os.fdopen(os.open(os.path.join(st, "top.json"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-            json.dump({"v": 1, "resourcesUI": False}, f)
     return env, log, led
 
 
@@ -2421,11 +2415,13 @@ def test_budget(base):
           "while idle" % (cpu, rss, quiet))
     # From the checkout oomph.py is compiled from source (the peak is mostly its syntax tree); 1.15's network code
     # took a Mac from 55.2-56.0 MB to 56.1-56.7 (3.9), so the cap is 58: what it guards against is the 1.12.2 kind of
-    # regression, the dashboard left running in the compiling process (18 MB more). An install keeps --minute's 40 MB.
-    check(rc == 0 and quiet == 0 and 0 <= cpu < 2.0 and 0 < rss < 58,
+    # regression, the dashboard left running in the compiling process (18 MB more). 1.16.0: the resources view is the
+    # only one, which costs an install MINUTE_ON_MB instead of 40 MB, so the checkout's cap moves by the same 14 MB.
+    cap = 58 + (MINUTE_ON_MB - 40)
+    check(rc == 0 and quiet == 0 and 0 <= cpu < 2.0 and 0 < rss < cap,
           "budget: a quiet dashboard writes nothing (%d bytes in 11 s) and stays small (%.2f s CPU with start-up, "
-          "%.0f MB peak from the checkout, under 58 MB with or without bytecode; --minute holds the 40 MB of an "
-          "install)" % (quiet, cpu, rss))
+          "%.0f MB peak from the checkout, under %d MB with or without bytecode; --minute holds the %d MB of an "
+          "install)" % (quiet, cpu, rss, cap, MINUTE_ON_MB))
 
 
 # ------------------------------------------------------------------ read-only, --ssh
@@ -2808,7 +2804,7 @@ def minute(on=False):
 
 def main():
     if "--minute" in sys.argv:
-        return minute() | minute(on=True)
+        return minute(on=True)   # (1.16.0: the resources view is the only one)
     t0 = time.time()
     test_decoder()
     frames = golden_frames()

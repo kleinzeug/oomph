@@ -31,7 +31,7 @@ SYSLOG_N = 5                   # the system logs an AI report fetches: of the la
 
 # The types the readers of a sample rely on, by field name (R2: another machine's sample may come from
 # an older or newer oomph, or a hostile one, and the code here was written for this machine's own; 01 §4.8).
-TYPED_INT = frozenset(("pid", "ppid", "uid", "s"))
+TYPED_INT = frozenset(("pid", "ppid", "uid", "s", "fmt"))   # fmt: current.json's format (1.16.0)
 TYPED_NUM = frozenset(("t", "mb", "rss_mb", "own_mb", "cpu", "gpu", "w", "n", "pressure", "free_pct", "swapfiles",
                        "swapins", "swapouts", "jetsam_kills", "busy", "sys", "p", "e", "p_busy", "e_busy",
                        "therm", "util", "active", "now", "interval", "started", "cpus", "idle_s", "for_min",
@@ -447,8 +447,10 @@ def remote_coordination(r):
     L, now = remote_ledger(r), r.now
     st = L["state"]
     cur = r.cur or {}
+    # its logger's current sample (1.16.0: the ledger stores no state; an older one's stored figures still count)
     free = st["free_gb"] if oomph._num(st.get("free_gb")) else (oomph.free_physical_gb(cur) if cur else 0.0)
-    margin = st["margin_gb"] if oomph._num(st.get("margin_gb")) else (oomph.margin_for(cur) if cur else 0.0)
+    margin = st["margin_gb"] if oomph._num(st.get("margin_gb")) else cur["margin_gb"] \
+        if oomph._num(cur.get("margin_gb")) else (oomph.margin_for(cur) if cur else 0.0)
     others = [x for x in L["leases"] if x["state"] in ("granted", "queued")]
     out = sum(x["gb"] - (x.get("used_gb") or 0) for x in others if x["state"] == "granted")
     briefs = []

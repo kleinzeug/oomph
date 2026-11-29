@@ -304,6 +304,32 @@ Every commit on `main` is a release. If the Xcode Command Line Tools are install
 **Check** to turn the daily check off. `oomph upgrade check | log | build` is the same from
 the terminal.
 
+### What changed in 1.16
+
+1.16 is a format release: its files and its wire are new, and it does not read along with an older
+oomph. Install it on every machine you use together.
+
+- **A minor version is a format line.** Programs of one minor (1.16.x) work together; mixed minors
+  refuse loudly instead of guessing. `ledger.json` and `current.json` carry `"fmt": 2`, and a program
+  that meets a newer format says so and stops. Two machines share only when both run the same minor:
+  a 1.15 machine is refused with "incompatible", in words, at the handshake.
+- **The app goes with its logger.** The app calls only a CLI of its own minor. With an older logger
+  the popup shows a basic view (memory and disk) and the button **Logger 1.15 — upgrade**.
+- **The capsule's and the tiles' words are the logger's.** `current.json` carries a `view` block,
+  computed once per sample; the app, `oomph top` and every mirror show the same words.
+- **The day files are split.** `samples-DAY.jsonl` keeps every chart figure; the process lists (`top`,
+  `groups`, `claude`, `gone` and the per-resource lists) go to `procs-DAY.jsonl` beside it, joined by
+  `t`. The chart readers no longer parse them; the report and the AI's process tools read both.
+- **`ledger.json` has no `state` block.** What it held (free, reserved and the margin) is in
+  `current.json`; an observer writes the ledger only when something really changed.
+- **The history log is append-only**, checked line by line when it is pruned (the 14-day window, the
+  size cap).
+- **Strict flags.** Every command refuses an unknown flag or a missing value with exit 2 and its usage
+  line (the hook stays lenient).
+- **Removed:** the popup and `oomph top` view without the resources (the `resourcesUI`/`machinesUI`
+  switches and `top.json`'s `"resourcesUI": false`), the lease fields `watch_also` and `watch_names`,
+  and the event kind `limit_stall` (1.15.10).
+
 **Versions** come from git history, `git describe` style: the `v1.5.0` tag builds `1.5.0`,
 three commits later builds `1.5.0-3-g<sha>`, uncommitted changes add `-dirty`
 (`tools/version.sh`). The build stamps it into the app, the CLI and the logger.
@@ -849,7 +875,8 @@ may launch or bring up the menu-bar app; without the switch it shows and sends n
 | Path | What |
 |---|---|
 | `/Library/Logs/oomph/current.json` | the latest sample plus daemon status |
-| `/Library/Logs/oomph/samples-YYYY-MM-DD.jsonl[.gz]` | one sample per line; older days compressed; kept 14 days |
+| `/Library/Logs/oomph/samples-YYYY-MM-DD.jsonl[.gz]` | one sample per line, every figure the charts read; older days compressed; kept 14 days |
+| `/Library/Logs/oomph/procs-YYYY-MM-DD.jsonl[.gz]` | each sample's process lists (the biggest processes, groups, Claude sessions, the busiest per resource), joined to the day's samples by `t`; compressed and kept with them (1.16) |
 | `/Library/Logs/oomph/events.jsonl` | memory kills, pressure changes (flapping batched), sleep gaps vs. stalls, unowned memory, notifications; since 1.9.5 also `thermal`, `cpu_saturated` (and `_cleared`), `disk_low` per disk, `disk_filling` and `volume` |
 | `/Library/Logs/oomph/incidents/<id>/` | `report.html`, `incident.json`, `syslog.txt`; kept 90 days |
 | `/Library/Logs/oomph/netdays.json` | this machine's internet bytes per network and day (62 days), what a metered network's cap is counted from (1.15) |

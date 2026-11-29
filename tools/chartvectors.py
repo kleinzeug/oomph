@@ -250,6 +250,17 @@ def cases():
     return v
 
 
+def with_views(v):
+    """The app reads the capsule and the tiles from the logger's view block (PARITY-1, 1.16.0): what the app is given
+    carries, in each such sample, the block oomph_view.view_block computes (added here, not kept in the file), so
+    the app is held to the logger's words, and its own part, the queue and the "metered?" hint, to the Python's."""
+    for c in v["capsule"]:
+        c["sample"] = dict(c["sample"], view=V.view_block(c["sample"]))
+    for c in v["tiles"]:
+        recent = [tuple(r) for r in c["recent"]] if "recent" in c else None
+        c["sample"] = dict(c["sample"], view=V.view_block(c["sample"], recent))
+
+
 def resource_cases(v):
     """The four resources (1.11.0): every gesture on every tile from a few selections, with and without
     a GPU; the capsule and the tiles over samples that touch each rule; agents valid and not."""
@@ -656,7 +667,17 @@ def compare(want, got, tol, who):
 
 
 def run_app(app, path):
-    p = subprocess.run([app, "--chart-vectors", path], capture_output=True, text=True, timeout=120)
+    """The app's answers to the cases in `path`, given with the view blocks the logger would write (with_views)."""
+    import tempfile
+    with open(path, encoding="utf-8") as f:
+        v = json.load(f)
+    with_views(v)
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(v, f)
+    try:
+        p = subprocess.run([app, "--chart-vectors", f.name], capture_output=True, text=True, timeout=120)
+    finally:
+        os.unlink(f.name)
     if p.returncode != 0:
         raise RuntimeError("%s --chart-vectors exited %d: %s" % (app, p.returncode, p.stderr.strip()[-300:]))
     return json.loads(p.stdout)

@@ -6,6 +6,7 @@ jetsam storm, checks that an incident opens and closes with a report, and runs e
 CLI command against the result. Run: /usr/bin/python3 -I tools/selftest.py
 """
 import ast
+import datetime
 import gzip
 import io
 import json
@@ -107,6 +108,34 @@ check(os.path.exists(os.path.join(inc_dir, "report.html")), "incident report.htm
 inc = json.load(open(os.path.join(inc_dir, "incident.json"))) if iid else {}
 check(inc.get("summary", {}).get("jetsam_kills") == 12, "incident.json summary counts the kills")
 check(os.path.exists(os.path.join(LOG, "current.json")), "current.json written")
+cj = json.load(open(os.path.join(LOG, "current.json")))
+check(cj.get("fmt") == oomph.FMT and set((cj.get("view") or {}).get("tiles") or {}) >= {"memory", "cpu", "gpu", "disk"}
+      and (cj.get("view") or {}).get("capsule", {}).get("text") and isinstance(cj.get("margin_gb"), (int, float)),
+      "current.json (1.16.0): its format, the view block (the capsule and every tile's words, computed once by the "
+      "logger: PARITY-1) and the margin admission keeps")
+# the day split (ARCH-10, 1.16.0): the day file has every chart figure and no process list; the process file has the
+# lists, joined by t, and the readers of whole samples get them back
+_today = datetime.date.today().isoformat()
+_rows = [json.loads(x) for x in open(os.path.join(LOG, "samples-%s.jsonl" % _today)) if x.strip()]
+_pp = os.path.join(LOG, "procs-%s.jsonl" % _today)
+_procs = [json.loads(x) for x in open(_pp) if x.strip()] if os.path.exists(_pp) else []
+_whole = oomph.load_samples(_rows[0]["t"] - 1, _rows[-1]["t"] + 1) if _rows else []
+check(_rows and not any(set(r) & set(oomph.PROC_LISTS) for r in _rows) and all("app_gb" in r for r in _rows)
+      and _procs and all(p.get("top") and p["t"] in {r["t"] for r in _rows} for p in _procs)
+      and len(_whole) == len(_rows) and all(w.get("top") for w in _whole if w["t"] in {p["t"] for p in _procs})
+      and [w["t"] for w in oomph.iter_samples(_rows[0]["t"] - 1, _rows[-1]["t"] + 1)] == [w["t"] for w in _whole],
+      "the day split (ARCH-10): samples-DAY without process lists, procs-DAY with them by t (%d of %d samples), "
+      "load_samples and iter_samples join them" % (len(_procs), len(_rows)))
+_old = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
+_gone = (datetime.date.today() - datetime.timedelta(days=oomphd.RETAIN_DAYS + 2)).isoformat()
+for _n in ("samples-%s.jsonl" % _old, "procs-%s.jsonl" % _old, "samples-%s.jsonl" % _gone, "procs-%s.jsonl" % _gone):
+    with open(os.path.join(LOG, _n), "w") as _f:
+        _f.write('{"t": 1}\n')
+d.maintenance()
+check(all(os.path.exists(os.path.join(LOG, n + ".gz")) and not os.path.exists(os.path.join(LOG, n))
+          for n in ("samples-%s.jsonl" % _old, "procs-%s.jsonl" % _old))
+      and not any(os.path.exists(os.path.join(LOG, n)) for n in ("samples-%s.jsonl" % _gone, "procs-%s.jsonl" % _gone)),
+      "maintenance compresses a past day's process file with its samples, and drops both past the retention")
 
 # LOGGER-11: the children of one steady sample have a budget (a new reading must raise it in its commit), and the GPU
 # registry, a 175 KB dump, is read every sample only while the GPU works
@@ -506,9 +535,13 @@ os.remove(os.path.join(os.environ["OOMPH_LEDGER_DIR"], "ledger.json"))
 z = oomph.reserve(0.5, "after a reset", me)
 check(z["id"] not in seen_ids and lease(z["id"])["key"].startswith(z["id"] + "@"),
       "ids stay unique after the ledger is deleted (%s, key %s)" % (z["id"], lease(z["id"]).get("key")))
-with open(log_path, "a") as f:
+# the log is appended in time order: a record past HISTORY_DAYS is its first line, and makes the next write prune it
+# whole (CLI-B-3, 1.16.0)
+with open(log_path) as f:
+    _log_now = f.read()
+with open(log_path, "w") as f:
     f.write(json.dumps({"event": "end", "t": time.time() - 20 * 86400, "ended": time.time() - 20 * 86400,
-                        "key": "r0@1", "id": "r0", "purpose": "ancient", "gb": 1, "requested": 1}) + "\n")
+                        "key": "r0@1", "id": "r0", "purpose": "ancient", "gb": 1, "requested": 1}) + "\n" + _log_now)
 with oomph.Ledger() as L:
     L["history_pruned"] = 0
 oomph.release(z["id"])
@@ -689,11 +722,11 @@ for name in ("ledger.json", "reservations.jsonl"):
 pid = os.getpid()
 for name in ("ledger.json", "reservations.jsonl"):  # 1.8.3's predictable temporary names
     os.symlink(victim, os.path.join(LD, "%s.%d.tmp" % (name, pid)))
-real_hex = secrets.token_hex
-secrets.token_hex = lambda n=None: "c0ffee"  # make the random name predictable, and plant a link there
+real_hex = oomph._token_hex
+oomph._token_hex = lambda n=None: "c0ffee"  # make the random name predictable, and plant a link there
 os.symlink(victim, os.path.join(LD, "ledger.json.c0ffee.tmp"))
 got = timed(oomph.reserve, 0.1, "planted temp", me)[0]
-secrets.token_hex = real_hex
+oomph._token_hex = real_hex
 check(isinstance(got, (oomph.LedgerError, OSError)) and digest(victim) == before,
       "planted link at the temporary name: the write fails (O_EXCL), nothing through it (%s)" % type(got).__name__)
 x = oomph.reserve(0.1, "temp names", me)
@@ -825,13 +858,23 @@ check(fired and got and b'"seq": 7' in got, "shared read: a file renamed over th
 oomph._replace(dfd, "ledger.json", keep_ledger)
 odd_line = json.dumps({"t": now_t, "note": "SECRET-dated-but-not-oomph"}).encode()
 oomph._replace(dfd, "reservations.jsonl", keep_log + odd_line + b"\n")
-os.close(dfd)
 n0 = len(oomph.read_history())
 x = oomph.reserve(0.1, "shape", me)
 oomph.release(x["id"])
 log_now = open(log_p, "rb").read()
-check(b"SECRET" not in log_now and len(oomph.read_history()) > n0 > 0 and b'"shape"' in log_now,
-      "history rewrite: a dated line not shaped like oomph's records is not carried over; oomph's are (%d)" % n0)
+check(b'"shape"' in log_now and not any("SECRET" in json.dumps(r) for r in oomph.read_history()),
+      "history append (CLI-B-3, 1.16.0): a planted line not shaped like oomph's records stays until the next prune, "
+      "and no reader takes it")
+ancient = json.dumps({"event": "end", "t": now_t - 20 * 86400, "ended": now_t - 20 * 86400, "key": "r0@1", "id": "r0",
+                      "purpose": "ancient", "gb": 1, "requested": 1}).encode()
+oomph._replace(dfd, "reservations.jsonl", ancient + b"\n" + log_now)
+os.close(dfd)
+x = oomph.reserve(0.1, "shape 2", me)
+oomph.release(x["id"])
+log_now = open(log_p, "rb").read()
+check(b"SECRET" not in log_now and b"ancient" not in log_now and len(oomph.read_history()) > n0 > 0
+      and b'"shape 2"' in log_now, "history prune: the log rewritten whole once its oldest record is due, and a dated "
+      "line not shaped like oomph's records is not carried over; oomph's are (%d)" % n0)
 
 # the directory itself replaced by a link
 real_ld = oomph.LEDGER_DIR
@@ -1266,6 +1309,62 @@ for where, got, left_out in MOD_LISTS:
     check(got == want, "the module list in %s names every shipped module (missing %s, unknown %s)" % (
         where, sorted(want - got) or "none", sorted(got - want) or "none"))
 
+# CLI-B-3 (1.16.0): the history log is appended to in place; a line planted in it is skipped by the readers and goes
+# at the next rewrite; a hard link at its name, or a record older than HISTORY_DAYS at its head, makes that rewrite
+hist = os.path.join(os.environ["OOMPH_LEDGER_DIR"], oomph.HISTORY_FILE)
+oomph._sample_override = lambda: dict(fixed)
+a1 = oomph.reserve(0.1, "append one", oomph.holder_for(os.getpid()))
+oomph.release(a1.get("id"))
+ino_a = os.stat(hist).st_ino
+with open(hist, "ab") as f:
+    f.write(b'[1]\n{"id": "planted"}\n')
+a2 = oomph.reserve(0.1, "append two", oomph.holder_for(os.getpid()))
+oomph.release(a2.get("id"))
+ino_b, lines_b = os.stat(hist).st_ino, open(hist, "rb").read().splitlines()
+keys_b = {r["key"] for r in oomph.read_history()}
+os.link(hist, hist + ".x")      # two links: the next write must not append through them
+a3 = oomph.reserve(0.1, "after a link", oomph.holder_for(os.getpid()))
+oomph.release(a3.get("id"))
+ino_c = os.stat(hist).st_ino
+os.unlink(hist + ".x")
+oomph._sample_override = None
+check(ino_a == ino_b != ino_c and b"[1]" in lines_b and any(a2.get("id", "?") in k for k in keys_b) and
+      b"[1]" not in open(hist, "rb").read(),
+      "history log: appended in place (the same file), a planted line skipped by the readers and scrubbed at the next "
+      "rewrite, which a second link forces")
+
+# CLI-B-1 (1.16.0): ledger.json stores no state and is written only when it changed; check and the hook answer from
+# an unlocked read with nothing reserved (no backend loaded, nothing created); a ledger of a later format is refused
+led = os.path.join(os.environ["OOMPH_LEDGER_DIR"], "ledger.json")
+oomph._sample_override = lambda: dict(fixed)
+k1 = oomph.reserve(0.1, "write once", oomph.holder_for(os.getpid()))
+st1 = os.stat(led)
+oomph.coordination(os.getpid(), dict(fixed))       # nothing changed: no write
+st2 = os.stat(led)
+oomph.release(k1.get("id"))
+on_disk = json.load(open(led))
+oomph._sample_override = None
+empty_led, hook_log = tempfile.mkdtemp(prefix="oomph-hook-"), tempfile.mkdtemp(prefix="oomph-hooklog-")
+with open(os.path.join(hook_log, "current.json"), "w") as f:   # a running logger's fresh sample
+    json.dump(dict(fixed, t=time.time(), os=P.OS, daemon={"pid": os.getpid(), "interval": 30, "version": oomph.VERSION,
+                                                           "root": True, "started": time.time() - 60}), f)
+rh = subprocess.run([sys.executable, "-I", "-B", "-X", "importtime", oomph.__file__, "hook"], input="",
+                    capture_output=True, text=True, timeout=60,
+                    env=dict(os.environ, OOMPH_LEDGER_DIR=os.path.join(empty_led, "ledger"), OOMPH_DIR=hook_log))
+newer = tempfile.mkdtemp(prefix="oomph-fmt-")
+with open(os.path.join(newer, "ledger.json"), "w") as f:
+    json.dump({"fmt": oomph.FMT + 1, "leases": [], "history": []}, f)
+try:
+    oomph._valid_ledger(json.load(open(os.path.join(newer, "ledger.json"))))
+    fmt_err = ""
+except oomph.LedgerError as e:
+    fmt_err = str(e)
+check((st1.st_ino, st1.st_mtime_ns) == (st2.st_ino, st2.st_mtime_ns) and "state" not in on_disk and
+      on_disk.get("fmt") == oomph.FMT and rh.returncode == 0 and "oomph_darwin" not in rh.stderr and
+      "oomph_linux" not in rh.stderr and not os.listdir(empty_led) and "newer" in fmt_err,
+      "ledger.json: no state stored, not written when nothing changed; the hook with nothing reserved loads no "
+      "backend and creates nothing; a ledger of a later format is refused in words (%s)" % fmt_err[:60])
+
 # --- strict options: an option this oomph doesn't know is refused, never taken for gigabytes (since 1.12.0 it
 # knows --cpu, since 1.14.0 --gpu: --npu stands in for an option from a newer oomph)
 oomph._sample_override = lambda: dict(fixed)
@@ -1286,6 +1385,17 @@ for args in (["reserve", "--npu", "60", "5G", "--for", "x"], ["reserve", "5G", "
           "strict: `oomph %s` exits 2 (%s)" % (" ".join(args), err.getvalue().splitlines()[0] if err.getvalue() else rc))
 check(len(oomph.read_ledger()["leases"]) == n_before and not os.path.exists(os.path.join(LOG, "ran")),
       "strict: nothing was reserved and nothing ran")
+# CLI-A-7 (1.16.0): the commands parsed by hand refuse an option they do not know and a missing value, with exit 2
+strict7 = []
+for args in (["check", "--jsno"], ["wait", "--timeout"], ["report", "--last"], ["session", "--pid"],
+             ["incidents", "--al"], ["html", "-o"], ["status", "--jsn"]):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = oomph.main(args)
+    strict7.append((rc, ("usage: oomph %s" % args[0]) in err.getvalue()))
+check(all(x == (2, True) for x in strict7),
+      "strict: check, wait, report, session, incidents, html and status refuse an unknown option or a missing value "
+      "(exit 2 and their usage line; a trailing option ended in a traceback, a misspelled one was ignored) %s" % strict7)
 oomph._sample_override = None
 if MAC:  # MCP argument checks in a child process
     reqs2 = [reqs[0], reqs[1]] + [
@@ -2696,6 +2806,25 @@ def _walk_gb(x, top):
     return all(_walk_gb(v, top) for v in x) if isinstance(x, list) else True
 
 
+class _PutJson:
+    def put_json(self, sub, name, x):
+        self.last = x
+
+
+_sy = oomph_sync.Sync.__new__(oomph_sync.Sync)
+_sy.m, _sy.net_ring, _sy.net_t = _PutJson(), [], None
+_nb = {"if": "en0", "network": "rmac:00:00:5e:00:53:01", "src": "flows", "down_mbps": 176.0, "up_mbps": 1.0}
+_np = {"t": 1795180000.0, "net.down": {"network": _nb["network"], "cap": 150.0, "margin": 37.5}}
+_notes = []
+for _i in range(4):
+    _sy.put_current(dict(eight, t=1795180000.0 + 20 * (_i // 2), net=_nb, pools=_np))
+    _notes.append(((_sy.m.last.get("view") or {}).get("tiles") or {}).get("net", {}).get("note"))
+check(_notes[0] is None and _notes[1] is None and len(_sy.net_ring) == 2 and "view" in _sy.m.last, "a mirror's view "
+      "block counts a remote's sample once however often its current comes, and holds the stale hint until it has three")
+_sy.put_current(dict(eight, t=1795180040.0, net=_nb, pools=_np))
+check(((_sy.m.last.get("view") or {}).get("tiles") or {}).get("net", {}).get("note") == "seen 176 > 150",
+      "a mirror's view block (PARITY-1) says the stale hint from the remote's last three samples, as its logger would")
+
 check(_walk_gb(oomph.slim_sample(dict(eight, disk_free_gb=60.0)), 128.0) and
       _walk_gb(oomph.full_sample(dict(eight, disk_free_gb=60.0)), 128.0) and not _walk_gb(eight, 128.0), "what a 1.9.1 logger sends passes a 1.9.0 mirror's check; the disks block would not")
 
@@ -3413,7 +3542,8 @@ try:
           "of cores alone cannot drop them (%s)" % [sh.get("changed"), gr["status"], dr["status"]])
     sh2 = oomph.amend(g6["id"], cpu=2)
     check(b1l(q8["id"]).get("state") == "granted" and sh2.get("available", {}).get("cpu_cores") == 0
-          and oomph.read_ledger()["state"]["cpu_reserved"] == 12,
+          and sum(x["res"]["cpu"]["got"] for x in oomph.read_ledger()["leases"]   # (no state block in ledger.json
+                  if x["state"] == "granted" and "cpu" in x.get("res", {})) == 12,  # since 1.16.0: the grants' sum)
           "amend: a shrink hands the cores to the request that waits for them in the same call, and the answer shows "
           "the pool after it (%s)" % sh2.get("available"))
     oomph.release(q8["id"])
@@ -3983,8 +4113,8 @@ check(" CPU│" in txt3 and "Disk│" in txt3 and "over on CPU" in txt3 and "wai
 check("On other resources: 40 GB disk reserved · 1 waiting for CPU" in txt4 and " CPU│" not in txt4
       and "cargo build" not in txt4, "oomph top, Memory alone: no other band; what holds no memory is one line "
       "under the rows")
-check(" CPU│" not in txt5 and "6 cores" not in txt5 and "0.0G" in txt5,
-      "oomph top with the resources off: the strip and the list as before (a reservation without memory shows 0.0G)")
+check(txt5 == txt4, "oomph top's only view (1.16.0): a model given no selection draws the resources view with memory "
+      "alone, as a selection of memory does")
 
 # TESTS-4: the sub-suites that share nothing run side by side (each its own folders and ports), taken below in table
 # order with their lines printed whole; toptest, sharetest (deadlines) and this file's own timing checks stay alone
@@ -4099,8 +4229,9 @@ check(hv is not None and all(isinstance(v.get("level"), str) and v["resources"].
       "check with a sample whose disks are a number, a text, an object or junk: a verdict, no disks, no exception %s" % herr)
 rd = next((ast.literal_eval(x.split("=", 1)[1].split("#")[0].strip())
            for x in open(os.path.join(ROOT, "tools", "renderfixture.py"), encoding="utf-8") if x.startswith("DEFAULTS =")), [])
-check(all(k in rd and rd[rd.index(k) + 1] == "NO" for k in ("-aiOn", "-machinesUI", "-resourcesUI")),
-      "renderfixture pins the app's switches off (-aiOn, -machinesUI, -resourcesUI NO): never this Mac's own settings")
+check("-aiOn" in rd and rd[rd.index("-aiOn") + 1] == "NO" and "-resourcesUI" not in rd and "-machinesUI" not in rd,
+      "renderfixture pins the AI off (-aiOn NO): never this Mac's own settings; the resources and machines switches "
+      "are gone (1.16.0)")
 
 # another machine read here (1.14.2, R2): full samples and incident files, `--machine`, reports drawn here, and the
 # gate: a report over hostile strings has only the template's elements (tools/reporttest.py, a file of its own)

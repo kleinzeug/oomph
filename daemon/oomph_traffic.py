@@ -2492,19 +2492,8 @@ def net_rehome(L, nv, now):
 
 
 def _trees(procs, children, r):
-    """The pids of a lease's watched trees (12.4): its holder's or job's (`watch`), watch_also, watch_names."""
-    roots = [r.get("watch")] + [w["pid"] for w in r.get("watch_also") or () if isinstance(w, dict) and _pid(w.get("pid"))]
-    names = set(r.get("watch_names") or ())
-    if names:
-        roots += [p for p, x in procs.items() if x.get("name") in names]
-    stack, seen = [x for x in roots if x is not None], set()
-    while stack:
-        x = stack.pop()
-        if x in seen or x not in procs:
-            continue
-        seen.add(x)
-        stack.extend(children.get(x, []))
-    return seen
+    """The pids of a lease's watched tree (12.4): its holder's or job's (`watch`)."""
+    return tree_pids(procs, children, (r.get("watch"),))
 
 
 def _vol_flag(x, now):

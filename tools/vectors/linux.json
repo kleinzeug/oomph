@@ -300,6 +300,83 @@
     "Red line: an incident starts — high memory pressure, apps killed for memory, or a stall. Each one is listed under Incidents with its report."
    ]
   ],
+  "memory": [
+   [
+    "1.6 / 16.0 GB",
+    null,
+    "nginx · docker"
+   ],
+   [
+    "15.0 / 16.0 GB",
+    "critical",
+    "nginx · docker"
+   ],
+   [
+    "29.3 / 32.0 GB",
+    "tight",
+    "nginx · docker"
+   ],
+   [
+    "1.8 / 2.0 GB",
+    "tight",
+    "nginx · docker"
+   ],
+   [
+    "0.7 / 2.0 GB",
+    null,
+    "nginx · docker"
+   ],
+   [
+    "19.5 / 64.0 GB",
+    null,
+    "nginx · docker"
+   ],
+   [
+    "21.0 / 251.0 GB",
+    null,
+    "nginx · docker"
+   ],
+   [
+    "30.0 / 32.0 GB",
+    "tight",
+    "nginx · docker"
+   ],
+   [
+    "29.3 / 32.0 GB",
+    "tight",
+    "nginx · docker"
+   ],
+   [
+    "29.3 / 32.0 GB",
+    "tight",
+    "nginx · docker"
+   ],
+   [
+    "1.6 / 16.0 GB",
+    "stalled",
+    "nginx · docker"
+   ],
+   [
+    "1.6 / 16.0 GB",
+    "stalled",
+    "nginx · docker"
+   ],
+   [
+    "1.6 / 16.0 GB",
+    null,
+    null
+   ],
+   [
+    "1.0 / 2.0 GB",
+    null,
+    "nginx · docker"
+   ],
+   [
+    "1.6 / 16.0 GB",
+    null,
+    null
+   ]
+  ],
   "merged": [
    [
     "3 killed by the OOM killer: java ×2, node",
