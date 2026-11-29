@@ -19,7 +19,7 @@ process next to this checkout's, on one ledger directory, in both directions:
      for cores is granted by the next refresh.
   A2 1.9.1 (1.8.4 to 1.9.1 validate leases) on the same v2 ledger, when the tag is in this clone: it
      keeps the v2 fields but drops a lease without memory (gb 0) and the `res` of each segment when
-     it writes; pinned, for B1. (CI clones have tags up to v1.8.4 only: A2 runs locally.)
+     it writes; pinned, for B1. (CI clones the whole history, so A2 runs there too.)
   F  a disk request (B2, 1.12.1) on a pool id: 1.8.1 keeps its fields; a 1.12.0 client (with the tag)
      cannot weigh it and waits behind it, and the next refresh here grants that client's request.
   S  the skill and older CLIs (roadmap 4.7, B3): every example of the skill's "Reserving several resources"
@@ -927,10 +927,33 @@ def ver(tag):
 tags = sorted((t for t in subprocess.run(["git", "-C", ROOT, "tag", "-l", "v*"], capture_output=True, text=True,
                                          timeout=30).stdout.split() if re.match(r"v\d+\.\d+\.\d+$", t)
                and ver(t) >= (1, 8, 1)), key=ver)
+# --- N: samples with internet traffic (NET, 1.15) read by older readers: their summary (report, incidents), the slim
+# and full samples they send to another machine. The new blocks are additive: an old reader keeps working and leaves
+# them out (an unknown object never travels from an old slim_sample). From 1.15.0 on (this checkout and its tags) a
+# reader sends the rates.
+NET = {"if": "en16", "vpn": False, "network": "rmac:00:00:5e:00:53:03", "src": "flows", "flows": 40, "down_mbps": 212.4,
+       "up_mbps": 8.1, "lan_mbps": 0.1, "in_gb": 41.2, "out_gb": 3.1}
+NS = [dict(SAMPLE, t=NOW - 300 + 30 * i, iso="2026-11-26T03:%02d:00+01:00" % i, swap_used_gb=0.0, net=dict(NET),
+           net_names=[{"name": "curl", "down": 195.4, "up": 0.2, "n": 1}],
+           top_net=[{"pid": ME, "name": "curl", "uid": 501, "down": 195.4, "up": 0.2}]) for i in range(4)]
+bad_n = []
+# each tag's module is loaded once for S and N (TESTS-9): N's pure readers run first, before S patches the module
 for tag in tags + ["this checkout"]:
     m = new if tag == "this checkout" else old_module(tag)
     if m is None:
         continue
+    knows_net = m is new or ver(tag) >= (1, 15, 0)   # every reader from 1.15.0 on sends the rates (N)
+    try:
+        sm = m.summarize(list(NS), [])
+        sl = m.slim_sample(dict(NS[0])) if hasattr(m, "slim_sample") else {}
+        fu = m.full_sample(dict(NS[0])) if hasattr(m, "full_sample") else {}
+        if sm.get("samples") != 4 or (not knows_net and ("net" in sl or "net_names" in fu or "top_net" in fu)):
+            bad_n.append("%s: %s" % (tag, [sm.get("samples"), sorted(sl)[:3]]))
+        if knows_net and not (sm.get("max_net_down_mbps") == 212.4 and sl.get("net", {}).get("down_mbps") == 212.4
+                              and "in_gb" not in sl["net"]):
+            bad_n.append("%s: %s" % (tag, [sm.get("max_net_down_mbps"), sl.get("net")]))
+    except Exception as e:  # noqa: B902
+        bad_n.append("%s raised %r" % (tag, e))
     v = (99, 0, 0) if m is new else ver(tag)
     m._oomphd = m._plat = Procs
     m._sample_override = lambda: dict(SAMPLE)
@@ -992,39 +1015,8 @@ for tag in tags + ["this checkout"]:
         sys.modules.pop(m.__name__, None)   # old_module registered it: without this the tag's module stays loaded
         del m
         gc.collect()
-
-# --- N: samples with internet traffic (NET, 1.15) read by older readers: their summary (report, incidents), the slim
-# and full samples they send to another machine. The new blocks are additive: an old reader keeps working and leaves
-# them out (an unknown object never travels from an old slim_sample). From 1.15.0 on (this checkout and its tags) a
-# reader sends the rates.
-NET = {"if": "en16", "vpn": False, "network": "rmac:00:00:5e:00:53:03", "src": "flows", "flows": 40, "down_mbps": 212.4,
-       "up_mbps": 8.1, "lan_mbps": 0.1, "in_gb": 41.2, "out_gb": 3.1}
-NS = [dict(SAMPLE, t=NOW - 300 + 30 * i, iso="2026-11-26T03:%02d:00+01:00" % i, swap_used_gb=0.0, net=dict(NET),
-           net_names=[{"name": "curl", "down": 195.4, "up": 0.2, "n": 1}],
-           top_net=[{"pid": ME, "name": "curl", "uid": 501, "down": 195.4, "up": 0.2}]) for i in range(4)]
-bad = []
-for tag in tags + ["this checkout"]:
-    m = new if tag == "this checkout" else old_module(tag)
-    if m is None:
-        continue
-    knows_net = m is new or ver(tag) >= (1, 15, 0)   # every reader from 1.15.0 on sends the rates
-    try:
-        sm = m.summarize(list(NS), [])
-        sl = m.slim_sample(dict(NS[0])) if hasattr(m, "slim_sample") else {}
-        fu = m.full_sample(dict(NS[0])) if hasattr(m, "full_sample") else {}
-        if sm.get("samples") != 4 or (not knows_net and ("net" in sl or "net_names" in fu or "top_net" in fu)):
-            bad.append("%s: %s" % (tag, [sm.get("samples"), sorted(sl)[:3]]))
-        if knows_net and not (sm.get("max_net_down_mbps") == 212.4 and sl.get("net", {}).get("down_mbps") == 212.4
-                              and "in_gb" not in sl["net"]):
-            bad.append("%s: %s" % (tag, [sm.get("max_net_down_mbps"), sl.get("net")]))
-    except Exception as e:  # noqa: B902
-        bad.append("%s raised %r" % (tag, e))
-    if m is not new:
-        sys.modules.pop(m.__name__, None)   # old_module registered it: without this the tag's module stays loaded
-        del m
-        gc.collect()
-check(not bad, "N: samples with net, net_names and top_net are summarized by every reader from 1.8.1 on; old slim and "
-      "full samples leave them out, this one sends the rates and never the day's GB %s" % bad[:3])
+check(not bad_n, "N: samples with net, net_names and top_net are summarized by every reader from 1.8.1 on; old slim and "
+      "full samples leave them out, this one sends the rates and never the day's GB %s" % bad_n[:3])
 
 print("ledger compatibility: %s" % ("all %s" % "ok" if not failures else "%d FAILED" % len(failures)))
 sys.exit(1 if failures else 0)
