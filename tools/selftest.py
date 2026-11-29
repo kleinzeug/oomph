@@ -1310,6 +1310,10 @@ check([view.nice_top(r * 1.1) for r in (8, 16, 36, 64)] == [10, 20, 40, 72] and
       "top: the y axis tops out at a round value over 1.1 x RAM and the peak (8 → 10, 16 → 20, 36 → 40, 64 → 72)")
 check([view.gfmt(x) for x in (5.97, 6.02, 5.5, 16)] == ["6G", "6G", "5.5G", "16G"],
       "top: a label's gigabytes round to the nearest whole within 0.05 (5.97 was \"5G\", VIEW-9)")
+fa = view.Frame(12, 1, ascii_only=True)
+fa.put(0, 0, "13:13–13:27 ·")
+check(fa.text().rstrip() == "13:13-13:27 -", "top: in the ASCII glyph set every put says its punctuation in ASCII (the "
+      "inspect title read \"13:13?13:27\", VIEW-5): %r" % fa.text().rstrip())
 g8 = view.GLYPHS["unicode"]["eighths"]
 cells = view.stack_cells([(0, 12, "wired"), (12, 16, "swap")], 2, g8)
 check(cells[0] == (g8[8], "wired", None) and cells[1] == (g8[4], "wired", "swap") and

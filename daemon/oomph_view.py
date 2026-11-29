@@ -357,14 +357,17 @@ class Frame:
     two-cell character. put() is the only way text gets in, and it cleans."""
 
     def __init__(self, w, h, ascii_only=False, cp437=False):
-        self.w, self.h, self.ascii_only, self.cp437 = w, h, ascii_only, cp437   # cp437: CP437_WORDS on every put
+        self.w, self.h, self.ascii_only, self.cp437 = w, h, ascii_only, cp437   # CP437_WORDS / ASCII_WORDS on every put
         self.yhold = None           # what the plot's y axis holds for the next frame (the loop keeps it)
         self.tab_hits = []          # row 0's tabs, counters and + as drawn: (x0, x1, kind, which), for a click
         self.c = [[[" ", None, None, 0] for _ in range(w)] for _ in range(h)]
 
     def put(self, x, y, text, fg=None, bg=KEEP, fl=0):
-        if self.cp437 and not text.isascii():
-            text = text.translate(CP437_WORDS)
+        if not text.isascii():  # the glyph set's punctuation, in one place for every text (VIEW-5)
+            if self.cp437:
+                text = text.translate(CP437_WORDS)
+            elif self.ascii_only:
+                text = text.translate(ASCII_WORDS)
         cells = cells_of(text, self.ascii_only)
         if not 0 <= y < self.h:
             return x + len(cells)
@@ -1754,13 +1757,14 @@ def machine_sentence(t, v, model):
 
 
 MIDDOT = "·"
-ASCII_WORDS = {ord("·"): "-", ord("…"): "~", ord("“"): '"', ord("”"): '"', ord("›"): ">", ord("‹"): "<", ord("–"): "-",
-               ord("×"): "x", ord("↓"): "v", ord("↑"): "^", ord("▲"): "^", ord("≈"): "~"}   # ↓ ↑: the network (12.16)
-
-
-def asc(text, fr):
-    """The machines' words in the ASCII glyph set: their punctuation as the glyph set has it."""
-    return text.translate(ASCII_WORDS) if fr.ascii_only and isinstance(text, str) else text
+# The ASCII glyph set's punctuation, applied by Frame.put to every text (VIEW-5): one cell for one cell, so widths
+# measured before the put stay right. ↓ ↑: the network (12.16); the rest: every CP437_WORDS key, in plain ASCII.
+ASCII_WORDS = {ord(k): v for k, v in {
+    "·": "-", "…": "~", "“": '"', "”": '"', "‘": "'", "’": "'", "›": ">", "‹": "<", "–": "-", "—": "-", "×": "x",
+    "↓": "v", "↑": "^", "→": ">", "←": "<", "▲": "^", "▼": "v", "▴": "^", "▾": "v", "≈": "~", "●": "*", "○": "o",
+    "◦": "o", "◐": "o", "◆": "*", "◻": "#", "■": "#", "⊘": "o", "↻": "~", "╭": "+", "╮": "+", "╰": "+", "╯": "+",
+    "╱": "/", "┊": "|", "┃": "|", "│": "|", "─": "-", "╌": "-", "‾": "-", "▁": "_", "▂": "_", "▃": "_", "▄": "_",
+    "▅": "#", "▆": "#", "▇": "#", "█": "#", "▣": "#"}.items()}
 
 
 def state_words(t, v):
@@ -1960,7 +1964,7 @@ def machine_tabs(fr, model, caps, g):
         xr -= len(clock) + 1
     v = views[sel]
     text, role = capsule(model) if tabs[sel].get("local") else v["capsule"]
-    xr = draw_capsule(fr, xr, asc(text, fr), role, caps, v["dim"]) - 1
+    xr = draw_capsule(fr, xr, text, role, caps, v["dim"]) - 1
     if "free" in extras:
         fr.rput(xr, 0, free, "dim", "bar")
     fr.tab_hits = hits
@@ -1973,7 +1977,7 @@ def machine_line(fr, y, model, caps, g):
     W, mono = fr.w, caps.color == "none"
     t = model["tabs"][model.get("sel", 0)]
     v = tab_views(model)[model.get("sel", 0)]
-    sentence = asc(machine_sentence(t, v, model), fr)
+    sentence = machine_sentence(t, v, model)
     x = fr.put(1, y, g["marks"][v["mark"]], None if mono else MARK_ROLE[v["mark"]], None, DIM if v["dim"] else 0)
     x = fr.put(x + 1, y, fit(t.get("label") or "?", 24, g), "fg", None, BOLD)
     left = "%s %s" % (g["mid"], sentence)
@@ -2303,16 +2307,16 @@ def draw_tiles(fr, x, y, w, model, g, caps, rows=2):
             nx = fr.put(tx, y, " %s " % name, "selfg", "sel", BOLD | (REV if mono else 0))
         else:
             nx = fr.put(tx, y, name, "fg" if r in shown else "dim", None, BOLD if r in shown else 0)
-        reading = asc(t["reading"], fr)
+        reading = t["reading"]
         if tw(reading) > cw and t.get("short"):     # five tiles leave 14 cells at 80 columns (NET 12.16)
-            reading = asc(t["short"], fr)
+            reading = t["short"]
         if rows == 1:
             fr.put(nx + 1, y, fit(reading, max(cw - (nx - tx) - 1, 0), g), "fg")
             continue
         room = cw - (nx - tx) - 1
         if flag and tw(flag) > room:
             flag = flag_text(t, g, short=True)
-        flag = asc(flag, fr) if flag else flag
+        flag = flag if flag else flag
         if flag and room >= 2:
             fr.rput(tx + cw - 1, y, fit(flag, room, g), role, None, BOLD if t["level"] else 0)
         fr.put(tx, y + 1, fit(reading, cw, g), "fg", None, BOLD)
@@ -2472,9 +2476,9 @@ def draw_netplot(fr, x0, y0, W, H, model, ui, caps, g):
             if c in inc:
                 ch, fg = g["inc"], "incident"
             fr.put(x0 + c, y, ch, fg, None)
-    fr.rput(x0 + W + 4, y0, asc(net_gutter(top, "↓"), fr), "dim")
+    fr.rput(x0 + W + 4, y0, net_gutter(top, "↓"), "dim")
     if Hu:
-        fr.rput(x0 + W + 4, y0 + H - 1, asc(net_gutter(top, "↑"), fr), "dim")
+        fr.rput(x0 + W + 4, y0 + H - 1, net_gutter(top, "↑"), "dim")
     for x, text in labels:
         cx = min(max(int(round(x * W)) - len(text) // 2, 0), W - len(text))
         fr.put(x0 + cx, y0 + H, text, "dim")
@@ -3202,7 +3206,7 @@ def draw_res_rows(fr, x, y, w, rows, model, caps, g, ui=None):
         yy = y + i
         if row[0] == "other":
             text = rv_other(model, short=w < 64) or ""
-            fr.put(x + 2, yy, fit(asc(text, fr), w - 4, g), "dim")
+            fr.put(x + 2, yy, fit(text, w - 4, g), "dim")
             continue
         if row[0] == "more":
             _, above, below, waiting, rest = row
@@ -3241,7 +3245,7 @@ def draw_res_rows(fr, x, y, w, rows, model, caps, g, ui=None):
         fr.put(x + 2, yy, g["sw"] if granted else g["swq"], None if mono else res_role(model, r), KEEP)
         raw = aw                  # this row's amounts column: wider than the list's where its amounts need it
         if rv:                    # (02 §3.4.6: the amounts and the status are never cut; the project goes first,
-            amounts = asc(amounts_text(r, pool), fr)        # then the purpose is shortened in its middle)
+            amounts = amounts_text(r, pool)        # then the purpose is shortened in its middle)
             raw = max(aw, min(tw(amounts) + 1, w - 2 - 5 - 4))
             fr.put(x + 4, yy, fit(amounts, raw - 1, g), "fg" if live else "dim", KEEP, BOLD if live else 0)
         else:
@@ -3269,7 +3273,7 @@ def draw_res_rows(fr, x, y, w, rows, model, caps, g, ui=None):
             room = w - 2 - (5 + raw) - 5
             while tw(" · ".join(parts)) > room and len(parts) > 1:
                 parts.pop(1 if len(parts) > 2 else -1)
-            tail = asc(" · ".join(parts), fr)
+            tail = " · ".join(parts)
         fr.rput(x + w - 2, yy, tail, trole, KEEP, BOLD if rv and r.get("flags") and live else 0)
         end = w - 2 - tw(tail) - 1
         pwid = max(4, min(pw - (raw - aw), end - 5 - raw))
@@ -3346,7 +3350,7 @@ def draw_panel(fr, model, ui, P, caps, g):
     else:
         right = "newest first"
     if panel == "a" and net_focus(model):
-        right = "Mbit/s " + asc("↓ ↑", fr)
+        right = "Mbit/s " + "↓ ↑"
     title = "Top network" if panel == "a" and net_focus(model) else \
         "Top groups" if panel == "a" and cur.get("linux") is not None else PANELS[panel]
     section(fr, 0, y0, lw, g, title, right, top=(where == "chart"))
@@ -3379,7 +3383,7 @@ def draw_panel(fr, model, ui, P, caps, g):
             nw = max(8, min(18, cw - 28))
             fr.put(cx + 5, ry, fit(name, nw, g), "fg", KEEP)
             fr.put(cx + 5 + nw + 1, ry, "%3d" % n, "faint", KEEP)
-            rate = asc("↓%s ↑%s" % (mbps(d), mbps(u)), fr)
+            rate = "↓%s ↑%s" % (mbps(d), mbps(u))
             bw = cw - (5 + nw + 5) - tw(rate) - 3
             if bw >= 3:
                 bar = min(bw, max(1, int(round(tot / top * bw))))
@@ -3723,7 +3727,7 @@ def _field(label, text, kw=10, fresh=False, cursor=True):
 def _row(text, on, right=None, role="fg"):
     def fn(fr, x, y, w, bg):
         g = GLYPHS["ascii" if fr.ascii_only else "unicode"]
-        text_, right_ = asc(text, fr), asc(right, fr)
+        text_, right_ = text, right
         if on:
             fr.put(x, y, g["sel"], "accent", bg, BOLD)
         r = tw(right_) + 2 if right_ else 0
@@ -3734,7 +3738,7 @@ def _row(text, on, right=None, role="fg"):
 
 
 def _line(text, role="dim"):
-    return lambda fr, x, y, w, bg: fr.put(x, y, fit(asc(text, fr), w, GLYPHS["ascii" if fr.ascii_only else "unicode"]),
+    return lambda fr, x, y, w, bg: fr.put(x, y, fit(text, w, GLYPHS["ascii" if fr.ascii_only else "unicode"]),
                                           role, bg)
 
 
@@ -3961,7 +3965,7 @@ def overlay_list(fr, caps, g, model, ov):
             xx = fr.put(x + 6, y, g["marks"][v["mark"]], None if mono else MARK_ROLE[v["mark"]], bg)
             if v["badge"]:
                 fr.put(xx, y, "!", None if mono else "crit", bg, BOLD)
-            words = asc(state_words(t, v), fr)
+            words = state_words(t, v)
             fr.put(x + 9, y, fit(t.get("label") or "?", 14, g), "fg", bg, BOLD if on else 0)
             if w > 44:
                 fr.put(x + 24, y, fit(t.get("addr") or "", max(4, w - 26 - tw(words) - 2), g), "dim", bg)
@@ -4150,7 +4154,7 @@ def card_res(fr, caps, g, model, r):
     gb = r["segments"][-1][1]
 
     rv = model.get("rv")
-    amounts = asc(amounts_text(r, rv_pool(model)), fr) if rv else "%.1f GB" % gb
+    amounts = amounts_text(r, rv_pool(model)) if rv else "%.1f GB" % gb
     mem = not rv or r.get("mem", True)      # with the resources on, memory facts only where it holds memory
 
     def head(fr, x, y, w, bg):
@@ -4191,7 +4195,7 @@ def card_res(fr, caps, g, model, r):
         elif mem:
             lines.append((1, _kv("Needs", "%.1f GB" % gb)))
         lines.append((3, _kv("Ahead", "nobody: it is granted as soon as it fits" if not ahead else
-                             ", ".join("%s %s" % (a["purpose"], asc(amounts_text(a), fr) if rv else
+                             ", ".join("%s %s" % (a["purpose"], amounts_text(a) if rv else
                                                   gfmt(a["segments"][-1][1])) for a in ahead[:3]) +
                              (" %s" % g["ell"] if len(ahead) > 3 else ""))))
         if granted and mem:
@@ -4219,13 +4223,13 @@ def res_card_lines(r, now, fr, g):
         out.append((1, _kv("Cores", cores_words(r["cpu"]) + (" %s using %s" % (g["mid"], cores_words(r["cpu_used"]))
                                                             if live and r.get("cpu_used") is not None else ""))))
     if r.get("disk") is not None:
-        out.append((1, _kv("Disk", "%s on %s" % (amt_g(r["disk"]), mid_fit(asc(r.get("pool_name") or r.get("pool") or "?", fr),
+        out.append((1, _kv("Disk", "%s on %s" % (amt_g(r["disk"]), mid_fit(r.get("pool_name") or r.get("pool") or "?",
                                                                           24)) +
                            (" %s wrote %s" % (g["mid"], amt_g(r["disk_w"])) if live and r.get("disk_w") is not None else ""))))
     if holds(r, "net"):         # NET 12.15: its rate and volume, what it moved and when it should be done
         fig = use_figure(r, "net", now) if live else None
-        out.append((1, _kv("Network", asc(" · ".join(net_amounts(r)), fr) +
-                           (" %s %s" % (g["mid"], asc(fig, fr)) if fig else "") +
+        out.append((1, _kv("Network", " · ".join(net_amounts(r)) +
+                           (" %s %s" % (g["mid"], fig) if fig else "") +
                            (" %s unmanaged: the line has no figure" % g["mid"] if r.get("net_unmanaged") else ""))))
     for k, (f, since) in sorted((r.get("flags") or {}).items()) if live else ():
         out.append((0, _kv("Advice", advice_words(k, f, since, now), "warntx")))
@@ -4299,10 +4303,9 @@ def card_procs(fr, caps, g, model, kind, item):
     if kind == "a" and len(item) == 5:          # a name on the internet line: its processes there (NET 12.16)
         name, _, n, d, u = item
         mine = [p for p in (model.get("cur") or {}).get("top_net") or [] if p[1] == name or p[4] == name]
-        lines = [(9, None), (0, _text(asc("↓%s ↑%s Mbit/s in %d process%s" % (mbps(d), mbps(u), n, "" if n == 1 else "es"),
-                                          fr), "fg", BOLD)), (8, None)]
+        lines = [(9, None), (0, _text("↓%s ↑%s Mbit/s in %d process%s" % (mbps(d), mbps(u), n, "" if n == 1 else "es"), "fg", BOLD)), (8, None)]
         for p in mine[:8]:
-            lines.append((1, _kv(asc("↓%s ↑%s" % (mbps(p[2]), mbps(p[3])), fr), "%s  (pid %d)" % (p[1], p[0]), "fg", 14)))
+            lines.append((1, _kv("↓%s ↑%s" % (mbps(p[2]), mbps(p[3])), "%s  (pid %d)" % (p[1], p[0]), "fg", 14)))
         if not mine:
             lines.append((1, _text("none among the busiest processes of the last sample", "dim")))
         lines.append((9, None))
@@ -5026,7 +5029,7 @@ def draw_body(fr, P, model, ui, caps, g):
         summary = "%.1f GB reserved %s %d in the last 24 h" % (reserved, g["mid"], n24)
         if model.get("rv"):         # the shown resources' grants, summed (02 §3.7.7)
             shown = rv_shown(model)[0]
-            summary = asc(caption_text(rv_split(live, shown)[0], shown, n24), fr).replace(" · ", " %s " % g["mid"])
+            summary = caption_text(rv_split(live, shown)[0], shown, n24)
         if model.get("stale"):           # another machine's, not connected: said once, as of when (01 §3.5)
             summary = "as of %s: %.1f GB reserved" % (hhmm(model.get("known") or now), reserved)
         room = lw - 2 - (24 if lw >= 64 else 14)
