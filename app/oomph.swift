@@ -6639,7 +6639,7 @@ struct PopoverView: View {
                 Text("None recorded").font(.caption).foregroundStyle(.tertiary)
             } else if resourcesUIOn && store.compactLevel >= 5, let inc = m.incidents.first {
                 // the last resort (§3.4.8): the list becomes one line
-                Button { if m.isLocal { store.open(inc) } } label: {
+                Button { store.open(inc) } label: {
                     Text("\(m.incidents.count) recorded · latest " + MemoryChart.when(inc.start) + (inc.open == true ? " · open" : "") + " ›")
                         .font(.system(size: 11)).foregroundStyle(inc.open == true ? Color.red : Color.secondary).lineLimit(1)
                 }
@@ -6655,19 +6655,7 @@ struct PopoverView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 2) {
-                        ForEach(m.incidents) { inc in
-                            // another machine's report is drawn here from its data (R2)
-                            Button { store.open(inc) } label: { row(inc) }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button("Open report") { store.open(inc) }
-                                    Button("Copy path") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(inc.dir, forType: .string)
-                                    }
-                                    Button("Reveal in Finder") { NSWorkspace.shared.selectFile(inc.dir + "/incident.json", inFileViewerRootedAtPath: inc.dir) }
-                                }
-                        }
+                        ForEach(m.incidents) { inc in incidentButton(inc) }
                     }
                 }.frame(maxHeight: resourcesUIOn && store.compactLevel >= 1 ? 68 : 130)
             }
@@ -6687,10 +6675,13 @@ struct PopoverView: View {
         }
     }
 
+    /// One incident's row, on every tab: a click opens its report, another machine's drawn here from its data (R2;
+    /// APP-B-10: the Linux rows and the compact line had kept 1.14.1's This-Mac-only guard).
     func incidentButton(_ inc: Incident) -> some View {
-        Button { if m.isLocal { store.open(inc) } } label: { row(inc) }
+        Button { store.open(inc) } label: { row(inc) }
             .buttonStyle(.plain)
             .contextMenu {
+                Button("Open report") { store.open(inc) }
                 Button("Copy path") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(inc.dir, forType: .string)
@@ -6838,7 +6829,7 @@ struct PopoverView: View {
                 TourNote(title: "Incidents",
                          text: self.m.isLinux ? LinuxTab.tourNotes[2]
                             : "Each stretch of high memory pressure, with the apps macOS killed to free memory. Red: still open. Orange: new since you last looked."
-                                + (self.m.isLocal ? " Click one for its report; right-click to copy its path or show it in Finder." : ""),
+                                + " Click one for its report; right-click to copy its path or show it in Finder.",
                          left: m, width: W * 0.62, above: true,
                          xs: [zone.minX + 40], y: zone.minY - 7),
             ])
