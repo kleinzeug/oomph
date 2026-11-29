@@ -132,13 +132,16 @@ def log(limit=60, commit=None):
     new = set(git("rev-list", "--first-parent", "%s..%s" % (commit, head)).split()) if by_commit else set()
     cur = parse_version(oomph.VERSION)
     raw = git("log", "--first-parent", "-n", str(limit), "--format=%H%x1f%aI%x1f%s%x1f%b%x1e", head)
+    recs = [(r.strip("\n").split("\x1f") + ["", "", "", ""])[:4] for r in raw.split("\x1e") if r.strip("\n")]
+    # one describe for every entry (it prints a line per revision, in order): one per entry was 60 children
+    # behind the changelog's spinner (AI-UPGRADE-4)
+    how = ("describe", "--tags", "--match", "v*", "--always", "--first-parent")
+    vs = git(*how, *[x[0] for x in recs], check=False).splitlines() if recs else []
+    if len(vs) != len(recs):    # (one failed: each on its own, as before)
+        vs = [git(*how, x[0], check=False) for x in recs]
     out = []
-    for rec in raw.split("\x1e"):
-        rec = rec.strip("\n")
-        if not rec:
-            continue
-        sha, date, subject, body = (rec.split("\x1f") + ["", "", "", ""])[:4]
-        v = describe(sha)
+    for (sha, date, subject, body), d in zip(recs, vs):
+        v = oomph.version_of_describe(d.strip())
         if by_commit:
             status = "new" if sha in new else ("installed" if sha == commit else "older")
         else:
