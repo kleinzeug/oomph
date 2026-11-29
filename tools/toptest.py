@@ -902,9 +902,10 @@ def test_resource_arrays():
           "resources: a bucket keeps the rates' mean, the GPU's newest kind only, the most GPU memory, the least disk (%s)"
           % agg)
     plain = T._point({"t": 1.0, "app_gb": 1, "wired_gb": 1, "compressed_gb": 1, "swap_used_gb": 0, "cpu": {"busy": 3}})
-    check("cpu" not in plain and T.History("/nonexistent").res is False and T.res_view({}) is None and
-          T.res_view({"resourcesUI": "yes"}) is None,
-          "resources: switched off unless top.json says \"resourcesUI\": true; no extra series are read then")
+    check("cpu" not in plain and T.History("/nonexistent").res is False and T.res_view({}) == {"sel": ["memory"], "focus": "memory"} and
+          T.res_view({"resourcesUI": "yes"}) is None and T.res_view({"resourcesUI": False}) is None,
+          "resources: on where top.json does not say (1.15.7), off where it says \"resourcesUI\": false (or anything "
+          "but true); no extra series are read then")
     check(T.res_view({"resourcesUI": True, "selection": ["disk", "nonsense", "cpu"], "focus": "disk"}) ==
           {"sel": ["cpu", "disk"], "focus": "disk"} and
           T.res_view({"resourcesUI": True, "selection": "memory", "focus": "gpu"}) == {"sel": ["memory"], "focus": "memory"},
@@ -1408,6 +1409,13 @@ def fixture_env(base, extra=None, scenario="default"):
     env.update(TERM="xterm-256color", LANG="en_US.UTF-8", OOMPH_DIR=log, OOMPH_LEDGER_DIR=led,
                OOMPH_STATE_DIR=os.path.join(base, "state"), TZ="Europe/Berlin")
     env.update(extra or {})
+    # the frames and budgets here are the plain dashboard's: the resources are on where top.json does not say (1.15.7),
+    # so the fixture's top.json says off; the resource tests write their own
+    st = env["OOMPH_STATE_DIR"]
+    if not os.path.exists(os.path.join(st, "top.json")):
+        os.makedirs(st, mode=0o700, exist_ok=True)
+        with os.fdopen(os.open(os.path.join(st, "top.json"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            json.dump({"v": 1, "resourcesUI": False}, f)
     return env, log, led
 
 

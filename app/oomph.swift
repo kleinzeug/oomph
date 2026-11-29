@@ -38,9 +38,15 @@ let machinesDir = fixtureDir.map { $0 + "/machines" } ?? ProcessInfo.processInfo
     ?? (NSHomeDirectory() + "/Library/Application Support/oomph/machines")
 let brand = "oomph"  // the product's name in prose and titles (oomph.py's BRAND; tools/brandlint.py)
 /// The popup of four resources (roadmap 02 §3.7, §3.8; 1.11.0): tiles that work as tabs, small charts, agent
-/// colours, the capsule and chip on oomph's verdict. Behind a default until the owner has looked at the renders:
-/// `defaults write local.oomph.menubar resourcesUI -bool YES`, then quit and reopen the app. Read once.
-let resourcesUIOn = UserDefaults.standard.bool(forKey: "resourcesUI")
+/// colours, the capsule and chip on oomph's verdict. On by default since 1.15.7 (a default before):
+/// `defaults write local.oomph.menubar resourcesUI -bool NO` switches it off, then quit and reopen the app. Read once.
+let resourcesUIOn = uiSwitch("resourcesUI")
+/// A UI switch of the app's defaults: on where it was never set (1.15.7), off only when set so; a render (which pins
+/// every switch on its command line, tools/renderfixture.py) keeps the old reading: off unless set.
+func uiSwitch(_ key: String) -> Bool {
+    let d = UserDefaults.standard
+    return d.object(forKey: key) == nil ? !renderMode : d.bool(forKey: key)
+}
 let descriptor = ": memory monitor"  // what the header says after the name
 /// … and with the four resources (decided 2026-11-23: the brand stays, the header reads "oomph: resource monitor").
 let resourceDescriptor = ": resource monitor"
@@ -2512,9 +2518,9 @@ final class Store: ObservableObject {
 
     // MARK: machines (roadmap 01 R1a): tabs for the machines added with `oomph remote add`
 
-    /// Tabs for other machines, behind a default until the Local Network question is settled on a
-    /// second Mac: `defaults write local.oomph.menubar machinesUI -bool YES`.
-    var machinesUI: Bool { UserDefaults.standard.bool(forKey: "machinesUI") }
+    /// Tabs for other machines, on by default since 1.15.7 (a default before):
+    /// `defaults write local.oomph.menubar machinesUI -bool NO` switches them off.
+    var machinesUI: Bool { uiSwitch("machinesUI") }
     /// The machine whose pane was on screen during this opening: only their incidents become seen.
     var shownThisOpening = Set<String>()
     /// When each machine's tab was last chosen: who goes behind » first.

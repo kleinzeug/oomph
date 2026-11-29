@@ -203,13 +203,14 @@ def _f32(x):
 
 
 RES_CODE = {"nd": "f", "nu": "f"}   # the network's Mbit/s as 32-bit floats, as the app's Point keeps them: 1 MB less
-RES_SETTING = "resourcesUI"     # top.json: the four resources (1.11.0), off until the owner has seen the renders
+RES_SETTING = "resourcesUI"     # top.json: the resources (1.11.0); on unless false since 1.15.7 (off unless true before)
 
 
 def res_view(settings):
-    """model["rv"] from top.json (02 §3.7.12): {"sel", "focus"} while `"resourcesUI": true`, else None.
+    """model["rv"] from top.json (02 §3.7.12): {"sel", "focus"} unless `"resourcesUI"` is anything but true (1.15.7:
+    a top.json without it, or none, shows the resources), else None.
     The selection is `oomph top`'s own (`"selection": ["memory"]`, `"focus"`), apart from the app's."""
-    if settings.get(RES_SETTING) is not True:
+    if settings.get(RES_SETTING, True) is not True:
         return None
     want = settings.get("selection") if isinstance(settings.get("selection"), list) else []
     sel = [r for r in view.RESOURCES if r in want] or ["memory"]
