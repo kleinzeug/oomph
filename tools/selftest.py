@@ -2768,6 +2768,25 @@ def _walk_gb(x, top):
     return all(_walk_gb(v, top) for v in x) if isinstance(x, list) else True
 
 
+class _PutJson:
+    def put_json(self, sub, name, x):
+        self.last = x
+
+
+_sy = oomph_sync.Sync.__new__(oomph_sync.Sync)
+_sy.m, _sy.net_ring, _sy.net_t = _PutJson(), [], None
+_nb = {"if": "en0", "network": "rmac:00:00:5e:00:53:01", "src": "flows", "down_mbps": 176.0, "up_mbps": 1.0}
+_np = {"t": 1795180000.0, "net.down": {"network": _nb["network"], "cap": 150.0, "margin": 37.5}}
+_notes = []
+for _i in range(4):
+    _sy.put_current(dict(eight, t=1795180000.0 + 20 * (_i // 2), net=_nb, pools=_np))
+    _notes.append(((_sy.m.last.get("view") or {}).get("tiles") or {}).get("net", {}).get("note"))
+check(_notes[0] is None and _notes[1] is None and len(_sy.net_ring) == 2 and "view" in _sy.m.last, "a mirror's view "
+      "block counts a remote's sample once however often its current comes, and holds the stale hint until it has three")
+_sy.put_current(dict(eight, t=1795180040.0, net=_nb, pools=_np))
+check(((_sy.m.last.get("view") or {}).get("tiles") or {}).get("net", {}).get("note") == "seen 176 > 150",
+      "a mirror's view block (PARITY-1) says the stale hint from the remote's last three samples, as its logger would")
+
 check(_walk_gb(oomph.slim_sample(dict(eight, disk_free_gb=60.0)), 128.0) and
       _walk_gb(oomph.full_sample(dict(eight, disk_free_gb=60.0)), 128.0) and not _walk_gb(eight, 128.0), "what a 1.9.1 logger sends passes a 1.9.0 mirror's check; the disks block would not")
 

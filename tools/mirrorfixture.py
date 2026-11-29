@@ -96,7 +96,7 @@ def moved(fx, until, scenario="default"):
     cur["daemon"].update(started=cur["t"] - 86400 * 3, machine={
         "id": "m-7f3a9c1e5b2d4a68", "name": "studio", "os": "macos", "arch": "arm64", "os_version": "macOS 27.2",
         "kernel": "27.2.0", "kind": "desktop", "cpus": 16, "virt": "none", "measures": {"memory": True}})
-    json.dump(cur, open(os.path.join(out_log, "current.json"), "w"))
+    topfixture.dump_current(os.path.join(out_log, "current.json"), cur)
     with open(os.path.join(out_log, "events.jsonl"), "w") as f:
         for x in read(os.path.join(log, "events.jsonl")).splitlines():
             e = json.loads(x)
@@ -231,7 +231,7 @@ def machines(out, tabs=True):
         json.dump(dict(json.load(open(mj)), id=mid, name=name, **(LINUX_INFO if osname == "linux" else {})), open(mj, "w"))
         if osname == "linux":  # its samples say so too (a Linux tab since 1.13.3)
             cp = os.path.join(base, mid, "log", "current.json")
-            json.dump(dict(json.load(open(cp)), os="linux"), open(cp, "w"))
+            topfixture.dump_current(cp, dict(json.load(open(cp)), os="linux"))
         p = os.path.join(base, mid, "status.json")
         st = json.load(open(p))
         if problem == "was_live":  # the engine left it so when the popup closed (D8)
@@ -334,7 +334,7 @@ def linuxize(src, variant):
     cur["daemon"].update(machine={"id": LINUX_MID, "name": "build-01", "os": "linux", "arch": "x86_64",
                                   "os_version": "Ubuntu 24.04.3 LTS", "kernel": "6.8.0-48-generic", "kind": kind, "cpus": 48,
                                   "virt": "none", "measures": ms}, all_procs=ms["all_procs"], user="oomphd")
-    json.dump(cur, open(cp, "w"))
+    topfixture.dump_current(cp, cur)
     # the Mac's jetsam reports become the OOM killer's kills; a kill at a container's limit, a limit stall
     ep = os.path.join(log, "events.jsonl")
     evs = [json.loads(x) for x in open(ep, "rb").read().splitlines()]
@@ -395,7 +395,7 @@ def linux(out, variant="server"):
     if variant == "stopped":  # the logger there stopped 15 minutes ago; the link is up
         cur = json.load(open(cj))
         cur["t"] = now - 900
-        json.dump(cur, open(cj, "w"))
+        topfixture.dump_current(cj, cur)
     elif variant in ("denied", "absent"):
         json.dump(dict(json.load(open(mj)), logs=variant), open(mj, "w"))
         os.remove(cj)

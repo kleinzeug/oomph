@@ -265,12 +265,7 @@ func chartVectors(_ path: String) -> Int32 {
         guard let s = sample(c["sample"]) else { return NSNull() }
         var waiting: [Resource: Int] = [:]
         for (k, n) in (c["waiting"] as? [String: Any]) ?? [:] { if let r = Resource(rawValue: k) { waiting[r] = (n as? NSNumber)?.intValue ?? 0 } }
-        let recent = ((c["recent"] as? [[Any]]) ?? []).map { r -> NetRecent in
-            let flows: Bool = r.count > 2 && (r[2] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } == true
-            let key: UInt8 = r.count > 3 ? UInt8(clamping: (r[3] as? NSNumber)?.intValue ?? 0) : 0
-            return (r.first.flatMap { ($0 as? NSNumber)?.doubleValue }, r.count > 1 ? (r[1] as? NSNumber)?.doubleValue : nil, flows, key)
-        }
-        let t = Tile.facts(s, Verdict.capsule(s), waiting: waiting, recent: recent, hint: (c["hint"] as? Bool) ?? false)
+        let t = Tile.facts(s, Verdict.capsule(s), waiting: waiting, hint: (c["hint"] as? Bool) ?? false)
         return Resource.allCases.map { r -> [Any] in
             let x = t[r]!
             func opt(_ s: String?) -> Any { s.map { $0 as Any } ?? NSNull() }

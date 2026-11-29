@@ -188,8 +188,7 @@ def write(d, ram=None, scenario="default", change=None):
                 cur["cpu"].update(v)
             else:
                 cur[k] = v
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(cur, f)
+        topfixture.dump_current(p, cur)
     return d
 
 

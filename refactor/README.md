@@ -189,7 +189,7 @@ Settled with the owner in an interview, after the review and before implementati
 These are to be settled during implementation and logged below:
 - **Machines without a logger.** With no root logger there is no `current.json`. Who supplies `reserved_gb`/`margin_gb` then: the CLI computing them on demand?
 - **The process file.** Its name, its retention against the 14-day window, and whether the report reads it lazily.
-- **The basic view.** The exact set of fields every logger since 1.14 provides.
+- **The basic view.** Settled 2026-11-30, see the Decision log (PARITY-1).
 - **1.15 MCP servers.** Between the 1.16.0 logger's start and their own self-upgrade, they read a ledger without `state`. Accepted under the hard cut. Verify that they degrade rather than crash.
 - **Unmeasured targets.** The share-server and MCP targets come from the review's prototype figures (MACHINES-2's stat gate, ARCH-1's 19 MB), not from an installed system. The first measurement may move them; log any change.
 - **CLI-B-1's open point.** Does the hook load `oomph_traffic` when the history holds a network grant? Check with `-X importtime`.
@@ -223,6 +223,10 @@ Each finding's commit names its id; `git log --grep <ID>` finds it.
 | 2026-11-29 | TESTS-1 | Not done: the tag trigger stays | The release flow tags a commit behind main's head (each wave's commits continue while the previous release waits to be installed), so without the tag's own run a release would have no CI run, and that run is the gate for the installer's password dialog |
 | 2026-11-29 | TOP-2 | Step 1 (the shared `sample_fields`) is not done | About 10 % of a day's parse; ARCH-10's slim day files (1.16.0) take the parse from 190 to 23 ms per day |
 | 2026-11-29 | toptest | The budget's 58 MB "from the checkout" is borderline before and after the refactor (58.8 MB measured at 1.15.9, 57.1 MB at 1.15.12 alone) | A pre-existing margin, not a regression; the 40 MB of an install is the design budget and holds |
+| 2026-11-30 | PARITY-1 | **The basic view** (a logger without the `view` block): the tile row stays, since it is the charts' selector. Memory and Disk show their figures (used of total, free) with a level from the pressure and the free disk alone; CPU, GPU and Network show "–". The capsule says that level's word. The verdict's other rules (swap, unowned memory, overcommit, kills, the metered cap) and every other tile word are the logger's only. The local tab's upgrade button reads "Logger 1.15 — upgrade" | The spec's "tiles hidden" would also hide the chart selector; "–" tiles keep the popup working and still show nothing the app would have to compute |
+| 2026-11-30 | PARITY-1 | The network's stale hint moves to the producers: the logger keeps its last three samples' network points, a mirror keeps the last three current samples it wrote (`Sync.put_current`), and the app reads `view.tiles.net.note`. The app's own part is the queue and "metered?" | Without the mirror's ring, a remote tab would have lost the hint the app used to compute from its history |
+| 2026-11-30 | PARITY-1 | `Point.netFlows`/`netKey` stay in the app for now | The chart row's vectors (`net_row`) carry them; they go with NETGPU-8's network-chart work in wave 5 |
+| 2026-11-30 | PARITY-1 | The capsule and tile vectors stay in `chart.json`, unchanged; the harness hands the app each sample with the view block `oomph_view.view_block` computes | The file holds the app to the logger's words plus its own queue and hint, with no 20,000-line diff |
 | 2026-11-29 | roottest | A relative `config.json` open is not a ledger open | The dry run failed 14 checks on any Mac with `/Library/Application Support/oomph/config.json` (this one); the file is read through its own folder's descriptor |
 
 ### Measured after

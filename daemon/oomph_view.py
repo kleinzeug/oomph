@@ -541,6 +541,15 @@ def net_key(nb):
     return 1 + zlib.crc32(k[:200].encode("utf-8", "replace")) % 127 if isinstance(k, str) and k else 0
 
 
+def net_point(s):
+    """(down, up, from flows, network mark) of a sample, as oomph top's points carry them: one of the `recent` that
+    view_block's stale hint reads (the logger keeps its last three). None without a net block."""
+    nb = s.get("net") if isinstance(s, dict) and isinstance(s.get("net"), dict) else None
+    if nb is None:
+        return None
+    return (net_rate(nb, "down_mbps"), net_rate(nb, "up_mbps"), nb.get("src") == "flows", net_key(nb))
+
+
 def res_agg(rows):
     """Point.aggregate: the mean of the rates, the GPU's of the newest kind only (a bucket never averages
     busy time with the figure at full speed, 02 §3.4.11), the most GPU memory, the least free disk."""

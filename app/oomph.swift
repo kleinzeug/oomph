@@ -248,9 +248,6 @@ struct RateProc: Decodable { var name: String?; var g: String?; var cpu: Double?
 /// tunnel, whether the figures told the LAN from the internet (`src` "flows"), the rates in Mbit/s of payload.
 struct NetBlock: Decodable { var `if`: Soft<String>?; var vpn: Soft<Bool>?; var src: Soft<String>?
                              var down_mbps: Soft<Double>?; var up_mbps: Soft<Double>?; var network: Soft<String>? }
-/// One of the network's last points for the stale hint (Tile.netStale): Mbit/s each way, whether it told the LAN from
-/// the internet, its network's mark (Point.netKey).
-typealias NetRecent = (down: Double?, up: Double?, flows: Bool, key: UInt8)
 /// One of net_names: the busiest names on the line, Mbit/s each way.
 struct NetName: Decodable { var name: Soft<String>?; var down: Soft<Double>?; var up: Soft<Double>?; var n: Soft<Double>? }
 struct Group: Decodable { var name: String; var mb: Int; var n: Int? }
@@ -308,6 +305,9 @@ struct Sample: Decodable {
     // the internet line (NET 12.5, 1.15): the Network tile's
     var net: Soft<NetBlock>?
     var net_names: Soft<[Soft<NetName>]>?
+    /// The logger's words for the capsule and the tiles (PARITY-1, 1.16.0: computed once, by oomph_view.view_block;
+    /// a mirror computes another machine's). Absent from a logger before 1.16: the basic view.
+    var view: Soft<ViewBlock>?
 
     var isAway: Bool {
         guard let a = away else { return false }
@@ -1135,38 +1135,26 @@ enum Verdict {
         return String(format: "%@: %.1f of %g GB left%@ (oomph net)", name, left, cap, until)
     }
 
+    /// The verdict (oomph.capsule): the logger's, from current.json's view block (PARITY-1, 1.16.0). A logger before
+    /// 1.16 writes none: the basic view, from the pressure and the free disk alone, until it is upgraded.
     static func capsule(_ s: Sample) -> Capsule {
-        let os = s.os?.v ?? "macos"
-        let mac = os == "macos", lin = os == "linux"
-        let ram = s.ram_gb
-        let free = (max(0, s.ram_gb - s.app_gb - s.wired_gb - s.compressed_gb) * 10).rounded() / 10
-        let disk = s.disk_free_gb
-        let swapFull = s.swap_total_gb > 0 && s.swap_used_gb >= 0.9 * s.swap_total_gb
-        var mem = 0, dsk = 0
-        if s.pressure >= 4 { mem = 2 } else if s.pressure >= 2 { mem = 1 }
-        if mac && disk < 5 { dsk = 2 } else if mac && disk < 20 { dsk = 1 }
-        if mac && swapFull && disk < 20 { mem = 2 }
-        if ram > 0 && free < 0.05 * ram && !lin { mem = max(mem, 1) }
-        // strict overcommit near its limit: allocations are about to fail (a finite, sane figure, as oomph._num)
-        if lin, s.linux?.v?.overcommit?.v == 2, let c = s.linux?.v?.commit_pct?.v, c.isFinite, c >= 95, c <= 1e15 {
-            mem = max(mem, 1)
+        if let c = s.view?.v?.capsule {
+            func lv(_ x: Int?) -> Int { min(2, max(0, x ?? 0)) }
+            return Capsule(text: c.text, level: lv(c.level), memory: lv(c.memory), disk: lv(c.disk),
+                           network: lv(c.network))
         }
-        if (s.jetsam_kills ?? 0) > 0 { mem = max(mem, 1) }
-        if let u = s.unowned_gb?.v, ram > 0, u >= max(16.0, 0.4 * ram) { mem = max(mem, 1) }
-        let left = quotaLeft(s)
-        let net = left == nil ? 0 : 1
-        let worst: Int = max(mem, dsk, net)
-        var text: String = "Normal"
-        if worst == 0 {
-            text = "Normal"
-        } else if mem == worst {
-            text = mem == 2 ? "Memory critical" : "Memory tight"
-        } else if dsk == worst {
-            text = dsk == 2 ? "Disk critical" : "Disk low"
-        } else {
-            text = String(format: "Network %.1f GB left", left ?? 0)
-        }
-        return Capsule(text: text, level: worst, memory: mem, disk: dsk, network: net)
+        return basic(s)
+    }
+
+    /// The basic view's verdict (a logger before 1.16): memory from the pressure, a Mac's disk from what is free.
+    static func basic(_ s: Sample) -> Capsule {
+        let mem: Int = s.pressure >= 4 ? 2 : s.pressure >= 2 ? 1 : 0
+        let mac = (s.os?.v ?? "macos") == "macos"
+        let dsk: Int = !mac ? 0 : s.disk_free_gb < 5 ? 2 : s.disk_free_gb < 20 ? 1 : 0
+        let worst = max(mem, dsk)
+        let text: String = worst == 0 ? "Normal" : mem == worst ? (mem == 2 ? "Memory critical" : "Memory tight")
+            : (dsk == 2 ? "Disk critical" : "Disk low")
+        return Capsule(text: text, level: worst, memory: mem, disk: dsk)
     }
 
     static func color(_ level: Int) -> Color { level >= 2 ? .red : level == 1 ? .yellow : .green }
@@ -1177,6 +1165,18 @@ enum Verdict {
 }
 
 /// What a tile says (02 §3.4.1; oomph_view.tiles, held together by tools/vectors/chart.json).
+/// current.json's `view` (PARITY-1): {"v", "capsule": {text, level, memory, disk, network}, "tiles": {resource: …}}.
+struct ViewBlock: Decodable {
+    struct Cap: Decodable { let text: String; let level: Int; let memory: Int; let disk: Int; let network: Int? }
+    struct T: Decodable {
+        let reading: String?; let short: String?; let flag: String?; let level: Int?; let top: String?
+        let meter: Double?; let note: String?; let full: Bool?
+    }
+    let v: Int
+    let capsule: Cap
+    let tiles: [String: T]
+}
+
 struct Tile {
     var reading = "–"
     var short: String?          // the reading where five tiles leave too little room (NET 12.15)
@@ -1212,20 +1212,6 @@ struct Tile {
         return (nil, nil, pools)
     }
 
-    static func busiest(_ rows: [RateProc]?, _ key: KeyPath<RateProc, Double?>) -> String? {
-        var tot: [String: Double] = [:], order: [String] = []
-        for x in rows ?? [] {
-            guard let v = x[keyPath: key] else { continue }
-            let name = (x.g?.isEmpty == false ? x.g : x.name) ?? ""
-            if name.isEmpty { continue }
-            if tot[name] == nil { order.append(name) }
-            tot[name, default: 0] += v
-        }
-        var best: String?
-        for k in order where best == nil || tot[k]! > tot[best!]! { best = k }
-        return best
-    }
-
     /// A name shortened in its middle to n characters (02 §3.4.2).
     static func midFit(_ t: String, _ n: Int) -> String {
         let c = Array(t)
@@ -1234,48 +1220,34 @@ struct Tile {
         return String(c[..<a]) + "…" + String(c[(c.count - (n - 1 - a))...])
     }
 
-    static func facts(_ s: Sample, _ cap: Verdict.Capsule, waiting: [Resource: Int] = [:],
-                      recent: [NetRecent] = [], hint: Bool = false) -> [Resource: Tile] {
+    /// What each tile says: the logger's words from current.json's view block (PARITY-1, 1.16.0; oomph_view.tiles),
+    /// with what only the app knows: the queue (`waiting`, the ledger's) and the network's "metered?" (`hint`, the
+    /// system's, this Mac's tab only). A logger before 1.16 writes no view: the basic view, memory and disk alone.
+    static func facts(_ s: Sample, _ cap: Verdict.Capsule, waiting: [Resource: Int] = [:], hint: Bool = false) -> [Resource: Tile] {
         var out: [Resource: Tile] = [:]
-        let used = s.app_gb + s.wired_gb + s.compressed_gb
-        out[.memory] = Tile(reading: String(format: "%.1f / %.0f GB", used, s.ram_gb), short: String(format: "%.1f/%.0f GB", used, s.ram_gb),
-                            flag: cap.memory == 2 ? "critical" : cap.memory == 1 ? "tight" : nil, level: cap.memory,
-                            top: s.groups?.first(where: { !$0.name.isEmpty })?.name, meter: s.ram_gb > 0 ? used / s.ram_gb : 0)
-        let c = s.cpu?.v
-        var t = Tile(top: busiest(s.top_cpu?.v, \.cpu))
-        if let n = c?.n, n > 0, let b = c?.busy {
-            // never Int(n): another machine's sample may say 1e300 cores (as Python's "%d", truncated)
-            t.reading = String(format: "%.1f / %.0f cores", b, n.rounded(.towardZero)); t.meter = b / n
-            t.short = String(format: "%.1f/%.0f", b, n.rounded(.towardZero))
-            if b >= 0.9 * n { t.flag = "busy" }
+        if let v = s.view?.v {
+            for r in Resource.allCases {
+                guard let x = v.tiles[r.rawValue] else { out[r] = Tile(); continue }
+                var t = Tile(reading: x.reading ?? "–", short: x.short, note: x.note, flag: x.flag,
+                             level: min(2, max(0, x.level ?? 0)), top: x.top)
+                if let m = x.meter, m.isFinite { t.meter = m }
+                t.full = x.full ?? false
+                out[r] = t
+            }
+            if hint, netPools(s).quota == nil, !(out[.net]?.note ?? "").hasPrefix("seen ") { out[.net]?.note = "metered?" }
+        } else {
+            for r in Resource.allCases { out[r] = Tile() }
+            let used = s.app_gb + s.wired_gb + s.compressed_gb
+            out[.memory] = Tile(reading: String(format: "%.1f / %.0f GB", used, s.ram_gb), short: String(format: "%.1f/%.0f GB", used, s.ram_gb),
+                                flag: cap.memory == 2 ? "critical" : cap.memory == 1 ? "tight" : nil, level: cap.memory,
+                                top: s.groups?.first(where: { !$0.name.isEmpty })?.name, meter: s.ram_gb > 0 ? min(1, used / s.ram_gb) : 0)
+            let d = pool(s.disks?.v).pool
+            let free = d?.free_gb ?? s.disk_free_gb
+            var t = Tile(reading: String(format: "%.0f GB free", free), short: String(format: "%.0f GB", free),
+                         flag: cap.disk == 2 ? "critical" : cap.disk == 1 ? "low" : nil, level: cap.disk)
+            if let tot = d?.total_gb, tot > 0 { t.meter = min(1, free / tot) }
+            out[.disk] = t
         }
-        if (c?.therm ?? 0) >= 2 { t.flag = "throttled" }
-        out[.cpu] = t
-        let g = s.gpu?.v?.first
-        t = Tile(top: busiest(s.top_gpu?.v, \.gpu))
-        t.full = g?.src == "ioreport"
-        if let u = g?.util {
-            t.reading = String(format: "%.0f %%", u) + (t.full ? "" : " busy") + (g?.mem_gb.map { String(format: " · %.1f GB", $0) } ?? "")
-            t.short = String(format: "%.0f %%", u)
-            t.meter = u / 100
-            if t.full && u >= 90 { t.flag = "busy" }
-        }
-        out[.gpu] = t
-        let (d, at, pools) = pool(s.disks?.v)
-        let free = d?.free_gb ?? s.disk_free_gb
-        t = Tile(level: cap.disk, top: busiest(s.top_io?.v, \.w))
-        t.flag = cap.disk == 2 ? "critical" : cap.disk == 1 ? "low" : nil
-        if t.flag == nil {
-            let others = pools.enumerated().filter { $0.offset != at && $0.element.watch == true }.map { $0.element.level }
-            let k = others.filter { $0 == "critical" }.count, l = others.filter { $0 == "low" }.count
-            if k > 0 { t.flag = "+\(k) critical"; t.level = 2 } else if l > 0 { t.flag = "+\(l) low"; t.level = 1 }
-        }
-        t.reading = String(format: "%.0f GB free", free)
-        t.short = String(format: "%.0f GB", free)
-        if let d, pools.count > 1 { t.reading += " · " + midFit((d.name?.isEmpty == false ? d.name : nil) ?? d.id ?? "?", 12) }
-        if let tot = d?.total_gb, tot > 0 { t.meter = min(1, free / tot) }
-        out[.disk] = t
-        out[.net] = Tile.net(s, recent: recent, hint: hint)
         for r in Resource.allCases { out[r]!.queue = waiting[r] ?? 0 }
         return out
     }
@@ -1310,23 +1282,6 @@ struct Tile {
         return out
     }
 
-    /// The stale-figure hint (D-N8): (direction, seen, figure) when the last three samples, all of which told the LAN
-    /// from the internet and were on one network (`key`: after a move from a fast line the old one's samples say
-    /// nothing about the new one's figure), average above 1.1 × the line's figure.
-    static func netStale(_ p: NetPools, _ recent: [NetRecent]) -> (String, Double, Double)? {
-        let rows = Array(recent.suffix(3))
-        guard rows.count == 3, rows.allSatisfy({ $0.flows }) else { return nil }
-        guard let k = rows.first?.key, k != netMixed, rows.allSatisfy({ $0.key == k }) else { return nil }
-        for (i, P) in [(0, p.down), (1, p.up)] {
-            let v: [Double] = rows.compactMap { rate(i == 0 ? $0.down : $0.up) }
-            if let P, v.count == 3 {
-                let mean: Double = v.reduce(0, +) / 3
-                if mean > 1.1 * P.cap { return (i == 0 ? "down" : "up", (mean * 10).rounded() / 10, P.cap) }
-            }
-        }
-        return nil
-    }
-
     /// A bucket's netKey when its samples were on more than one network.
     static let netMixed: UInt8 = 255
     /// A sample's network as a 7-bit mark, 1-127 (0: none named; oomph_view.net_key, by another hash: the marks are
@@ -1350,44 +1305,6 @@ struct Tile {
     }
 
     static func q(_ x: Double) -> String { x >= 10 ? String(format: "%.0f", x) : String(format: "%.1f", x) }
-
-    /// The Network tile: ↓ and ↑ now, "offline" without an interface; the meter the download against the line's figure;
-    /// the flag "metered · 12/20 GB", "1.8 GB left" (amber under 10 %), or busy; line 4 the stale hint, "metered?"
-    /// (`hint`: the system marks the network expensive, this Mac's tab only) or "line not tested".
-    static func net(_ s: Sample, recent: [NetRecent] = [], hint: Bool = false) -> Tile {
-        let nb = s.net?.v
-        let p = netPools(s)
-        let d = rate(nb?.down_mbps?.v), u = rate(nb?.up_mbps?.v)
-        var t = Tile()
-        if nb == nil {
-            t.reading = "–"
-        } else if (nb?.if?.v ?? "").isEmpty {
-            t.reading = "offline"
-        } else {
-            t.reading = "↓" + (d.map(mbps) ?? "–") + " ↑" + (u.map(mbps) ?? "–")
-        }
-        t.short = t.reading
-        if let down = p.down, let d { t.meter = min(1, d / down.cap) }
-        t.top = netTop(s.net_names?.v)
-        if let q = p.quota {
-            let left: Double = q.cap - q.used
-            if left < 0.1 * q.cap {
-                t.flag = String(format: "%.1f GB left", max(0, left)); t.level = 1
-            } else {
-                t.flag = "metered · " + Tile.q(q.used) + "/" + Tile.q(q.cap) + " GB"
-            }
-        } else if p.down?.busy == true || p.up?.busy == true {
-            t.flag = "busy"
-        }
-        if let st = netStale(p, recent) {
-            t.note = "seen " + (st.0 == "down" ? "" : "↑") + mbps(st.1) + " > " + mbps(st.2)
-        } else if hint && p.quota == nil {
-            t.note = "metered?"
-        } else if nb != nil, !(nb?.if?.v ?? "").isEmpty, p.down == nil, p.up == nil {
-            t.note = "line not tested"
-        }
-        return t
-    }
 
     /// The network chart's scale (12.15): 0 to the first 1, 2, 5 × 10ⁿ Mbit/s at or above top, at least 1.
     static func netScale(_ top: Double) -> Double {
@@ -5836,7 +5753,7 @@ struct PopoverView: View {
         let sel = store.selection(for: m)
         let live = m.current != nil && (m.isLocal ? m.daemonRunning : true)
         var facts: [Resource: Tile] = live ? Tile.facts(m.current!, Verdict.capsule(m.current!), waiting: m.waiting,
-                                                        recent: netRecent, hint: m.isLocal && store.netMetered) : [:]
+                                                        hint: m.isLocal && store.netMetered) : [:]
         if m.isLinux, let s = m.current, let t = facts[.memory] { facts[.memory] = LinuxTab.memoryTile(t, s, m.facts) }
         let avail = Resource.available(m.current)
         // equal tiles (02 §3.4.1; at 576 pt since 1.15.2: five of 104.8 pt, four of 132.5, three of 178.7): the panel's content width shared out
@@ -5864,13 +5781,6 @@ struct PopoverView: View {
 
     /// The tour names the network where its tile is shown (a 1.15 logger, NET 12.15).
     var tourNet: Bool { Resource.available(m.current).contains(.net) }
-
-    /// The network's last three points, for the stale hint (Tile.netStale).
-    var netRecent: [NetRecent] {
-        m.history.suffix(3).map { (p: Point) -> NetRecent in
-            (p.netDown.isNaN ? nil : Double(p.netDown), p.netUp.isNaN ? nil : Double(p.netUp), p.netFlows, p.netKey)
-        }
-    }
 
     /// One tile of the row, apart from it, its parts typed one by one: as one expression with the row
     /// the older Swift of CI (6.1) could not type-check it in time.
@@ -5926,7 +5836,7 @@ struct PopoverView: View {
         var what = tile.map { r.name + ": " + $0.reading + (r == .net && $0.reading.hasPrefix("↓") ? " Mbit/s" : "")
                               + ($0.flagText.isEmpty ? "" : " · " + $0.flagText)
                               + ($0.top.map { " · biggest: " + $0 } ?? "") } ?? r.name
-        if r == .net, let t = tile { what += PopoverView.netHelp(m.current, t, recent: netRecent, linux: m.isLinux, who: m.title) }
+        if r == .net, let t = tile { what += PopoverView.netHelp(m.current, t, linux: m.isLinux, who: m.title) }
         let click = role == .focus && alone ? "Click: biggest apps · ⌘-click another tile to add it"
             : "Click: \(r == .gpu ? "the GPU" : r.name) alone · ⌘-click to \(role == .plain ? "add" : "remove")"
         return what + "\n" + click
@@ -5935,7 +5845,7 @@ struct PopoverView: View {
     /// The Network tile's tooltip lines (NET 12.15): the line's figure each way and what agents can share, or how to
     /// get one; the stale hint; the system's "metered?" with the command for a cap. In the tab's words: `who` the
     /// machine ("This Mac"); a Linux machine has no speed test, its figure is set by hand (D-N7).
-    static func netHelp(_ s: Sample?, _ t: Tile, recent: [NetRecent] = [], linux: Bool = false, who: String = "This Mac") -> String {
+    static func netHelp(_ s: Sample?, _ t: Tile, linux: Bool = false, who: String = "This Mac") -> String {
         let p = Tile.netPools(s)
         var lines: [String] = []
         if s?.net?.v?.vpn?.v == true { lines.append("Through a VPN: the network underneath is counted.") }
@@ -5949,10 +5859,14 @@ struct PopoverView: View {
             lines.append("This network's line has no figure yet: "
                          + (linux ? "oomph net set DOWN/UP." : "oomph net test (or oomph net set DOWN/UP)."))
         }
-        if let st = Tile.netStale(p, recent) {
-            let dir: String = st.0 == "down" ? "" : " up"
-            lines.append(who + " alone moved " + Tile.mbps(st.1) + " Mbit/s" + dir + ", above the line's "
-                         + Tile.mbps(st.2) + ": the figure looks stale. " + (linux ? "oomph net set DOWN/UP" : "oomph net test"))
+        if let n = t.note, n.hasPrefix("seen ") {   // the logger's stale hint, "seen 940 > 500" (↑ for the upload)
+            let parts = n.dropFirst(5).components(separatedBy: " > ")
+            if parts.count == 2 {
+                let up = parts[0].hasPrefix("↑")
+                lines.append(who + " alone moved " + parts[0].replacingOccurrences(of: "↑", with: "") + " Mbit/s" + (up ? " up" : "")
+                             + ", above the line's " + parts[1] + ": the figure looks stale. "
+                             + (linux ? "oomph net set DOWN/UP" : "oomph net test"))
+            }
         }
         if t.note == "metered?" {
             lines.append("macOS marks this network as expensive (or Low Data Mode is on). If it has a data cap: "
@@ -6372,9 +6286,12 @@ struct PopoverView: View {
                 }))
                 .tourAnchor("picker")
                 if store.needsUpdate && m.isLocal {  // the logger is a different version than the one this app ships
-                    // a button that says what it does, apart from the ranges (a margin, 1.15.5); busy, it says so
+                    // a button that says what it does, apart from the ranges (a margin, 1.15.5); busy, it says so.
+                    // A logger before 1.16 writes no view block (PARITY-1): the popup shows the basic view, and says why
                     Button { store.runPrivileged("install.sh") { error = $0 } } label: {
-                        Text(store.busy ? "Upgrading…" : "Upgrade logger")
+                        Text(store.busy ? "Upgrading…" : m.current != nil && m.current?.view?.v == nil
+                             ? "Logger " + (store.installedVersion ?? "?").split(separator: ".").prefix(2).joined(separator: ".") + " — upgrade"
+                             : "Upgrade logger")
                     }
                     .buttonStyle(.borderedProminent).controlSize(.small).focusable(false).disabled(store.busy)
                     .padding(.leading, 8)

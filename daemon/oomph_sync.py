@@ -230,13 +230,14 @@ class Ingest:
 
 
 # ------------------------------------------------------------------ the mirror
-def with_view(cur):
+def with_view(cur, recent=None):
     """A mirrored current sample with the view block computed here from its validated figures (PARITY-1): a remote's
-    own block, if it sent one, never reaches the app's words."""
+    own block, if it sent one, never reaches the app's words. `recent`: the network points of its last samples, the
+    current one's last (oomph_view.net_point; the stale hint), as the logger keeps them."""
     cur = {k: v for k, v in cur.items() if k != "view"} if isinstance(cur, dict) else cur
     try:
         import oomph_view
-        cur["view"] = oomph_view.view_block(cur)
+        cur["view"] = oomph_view.view_block(cur, [x for x in recent or () if x])
     except Exception:  # noqa: B902  the view is a convenience: the sample is mirrored without it
         pass
     return cur
@@ -786,6 +787,16 @@ class Sync:
         self.pages = 0
         self.counts = {"samples": 0, "events": 0, "records": 0, "incidents": 0, "leases": 0}
         self.tz_s = _tz_seconds(machine.get("tz"))
+        self.net_ring, self.net_t = [], None     # the last current samples' network points: the view's stale hint
+
+    def put_current(self, cur):
+        """The remote's current sample (validated) into the mirror's current.json, with the view block computed here
+        from it and the network points of the two before it, as the logger there would (PARITY-1)."""
+        if isinstance(cur, dict) and cur.get("t") != self.net_t:
+            import oomph_view
+            self.net_ring = (self.net_ring + [oomph_view.net_point(cur)])[-3:]
+            self.net_t = cur.get("t")
+        self.m.put_json("log", "current.json", with_view(cur, self.net_ring))
 
     def call(self, method, params=None):
         self.pages += 1
@@ -828,7 +839,7 @@ class Sync:
         if isinstance(cur, dict):
             got = self.ing.row(net.dumps(cur), "samples")
             if got:
-                self.m.put_json("log", "current.json", with_view(got[1]))
+                self.put_current(got[1])
         self.state["current_skipped"] = bool(isinstance(r, dict) and r.get("current_skipped"))
 
     def ledger(self):
@@ -1683,7 +1694,7 @@ class Live(Sync):
         if isinstance(cur, dict):
             got = self.ing.row(net.dumps(cur), "samples")
             if got:
-                self.m.put_json("log", "current.json", with_view(got[1]))
+                self.put_current(got[1])
         self.changed("current", "samples")
 
     def follow(self, stop_fd):
@@ -1693,7 +1704,7 @@ class Live(Sync):
         if isinstance(cur, dict):
             got = self.ing.row(net.dumps(cur), "samples")
             if got:
-                self.m.put_json("log", "current.json", with_view(got[1]))
+                self.put_current(got[1])
         heard = beat = time.monotonic()
         self.status("live")
         self.changed("current")
