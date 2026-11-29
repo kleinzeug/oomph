@@ -904,7 +904,7 @@ try:
     class FakePlat(FakeNet):
         OS = "macos"
 
-        def collect_procs(self):
+        def collect_procs(self, only=None):
             return dict(tp)
 
         def group_key(self, path, name):

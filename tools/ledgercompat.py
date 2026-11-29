@@ -160,7 +160,7 @@ class Procs:
     RESERVES_CPU = True      # cores can be reserved here (B1)
 
     @staticmethod
-    def collect_procs():
+    def collect_procs(only=None):
         return copy.deepcopy(PROCS)
 
     @staticmethod

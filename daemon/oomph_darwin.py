@@ -270,9 +270,9 @@ def is_agent(p):
     return p["name"] == "claude"
 
 
-def collect_procs():
-    """Every process this caller may see. Where rusage answers (as root: every one; else one's own)
-    also the counters the logger turns into rates: `cpu_s` and `child_s`, CPU seconds of the process
+def collect_procs(only=None):
+    """Every process this caller may see (`only`: the contract's, ignored here: the whole table is cheap). Where
+    rusage answers (as root: every one; else one's own) also the counters the logger turns into rates: `cpu_s` and `child_s`, CPU seconds of the process
     and of the children it has reaped, and `rd` / `wr`, bytes read from and written to disk."""
     procs = {}
     for pid in list_pids():

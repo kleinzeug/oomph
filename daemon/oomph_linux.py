@@ -56,6 +56,12 @@ CG_ROOT = "/sys/fs/cgroup"
 LOGGER = False
 PF_KTHREAD = 0x00200000
 
+
+def configure(logger=False):
+    """What the process that loaded this backend is (LINUX-4: the logger set the module's flag from outside)."""
+    global LOGGER
+    LOGGER = bool(logger)
+
 P = {"some_warn": 10, "some_crit": 40, "full_warn": 5, "full_crit": 15,      # % of the last 10 s
      "upper_pct": 15, "upper_cap_gb": 8, "lower_pct": 10, "lower_cap_gb": 4,  # headroom bounds
      "swap_half": 0.5, "swap_gone": 0.10, "swap_none": 0.10,                  # swap under 10 % of RAM is none
@@ -2305,4 +2311,3 @@ def dump_syslog(d, predicate):
 
 
 ALERTS = True    # the logger writes alert records for /etc/oomph/alert.d (03 §5.13)
-WORDS = {"machine": "machine", "system": "Linux", "killer": "the OOM killer", "available": "available"}

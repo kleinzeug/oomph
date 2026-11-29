@@ -32,7 +32,7 @@ def away_state():
     return {"idle_s": None, "display_on": False, "locked": False, "user": None, "uid": None, "sleep_preventers": []}
 
 
-def collect_procs():
+def collect_procs(only=None):
     """Every process `ps` lists: pid, parent, owner, start time, resident size (as the footprint)."""
     out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,uid=,rss=,lstart=,comm="], capture_output=True, text=True,
                          env=dict(os.environ, LC_ALL="C"), timeout=30).stdout

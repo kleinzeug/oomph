@@ -2797,6 +2797,11 @@ LEVELS = ("ok", "tight", "critical")
 _oomphd = None
 _plat = None
 BACKENDS = {"darwin": "oomph_darwin", "linux": "oomph_linux"}  # sys.platform -> the module that measures it
+# What every backend has (LINUX-4: written out in two tests before). Optional members are probed where they are used:
+# Linux's configure, scope, boot_id, KillWatcher, PressureWatch, journal, statvfs_bounded, ss_path, gpu_cards,
+# card_sample, ALERTS; a Mac's gpu_registry, mounts, net_route; the flags RESERVES_CPU, RESERVES_DISK, NET_FLOWS.
+CONTRACT = ("OS", "machine", "system_memory", "away_state", "collect_procs", "proc_cwd", "group_key", "group_of",
+            "is_agent", "ownership", "uptime_s", "notify", "dump_syslog")
 
 
 class Unsupported(Exception):
@@ -3876,7 +3881,7 @@ ADVICE_STALE_S = 300         # and when the logger last rated them: advice older
 def disk_reservable():
     """Can disk space be reserved here? Only where this machine lists its volumes by pool id (`mounts`, the
     classes of 02 §4.4: roadmap §4.4, what a machine cannot measure cannot be reserved there) and its backend
-    says so on purpose (`RESERVES_DISK`): macOS. Linux opts in once its logger lists volumes (L2)."""
+    says so on purpose (`RESERVES_DISK`): macOS. Linux lists its volumes (L2, 1.13.0) but does not opt in."""
     try:
         return getattr(plat(), "RESERVES_DISK", False) is True and hasattr(plat(), "mounts")
     except Unsupported:
@@ -6393,7 +6398,7 @@ def _procs_around(pid):
     """The process table as far as finding `pid`'s session needs: its ancestors where the backend
     can read just those (Linux, 03 §4.4: a full scan costs ten times a Mac's), else all."""
     P = plat()
-    return P.collect_procs(only={pid}) if getattr(P, "OS", "") == "linux" else P.collect_procs()
+    return P.collect_procs(only={pid})   # (a Mac's table is cheap whole: it reads them all)
 
 
 def holder_for(pid=None, kind=None):

@@ -156,8 +156,7 @@ def part_fixtures():
 
     # the backend contract (oomph_darwin's names), and what a process is called and grouped under
     L = backend("ubuntu-server-idle")
-    contract = ("OS", "machine", "system_memory", "away_state", "collect_procs", "proc_cwd", "group_key", "is_agent",
-                "ownership", "uptime_s", "notify", "dump_syslog", "group_of", "scope", "boot_id")
+    contract = oomph.CONTRACT + ("scope", "boot_id", "configure")   # with what only Linux has
     check(all(hasattr(L, n) for n in contract) and L.OS == "linux", "backend contract: oomph_linux has every member")
     procs = L.collect_procs()
     names = {p["pid"]: (p["name"], L.group_of(p), L.is_agent(p), p["path"]) for p in procs.values()}
