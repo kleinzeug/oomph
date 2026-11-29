@@ -9221,10 +9221,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func tick() {
         store.local.refreshCurrent()
-        store.local.loadIncidents()
+        // while the popup is closed, This Mac's incidents are read again only when their folder changed (a new
+        // incident) or the logger names another open one (APP-B-11: listed and decoded every 10 s before); the
+        // opening rule still sees a new one, as the folder's stamp moves with it
+        let a = try? FileManager.default.attributesOfItem(atPath: logDir + "/incidents")
+        let stamp = "\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)/\(store.local.current?.daemon?.incident ?? "")"
+        if isShown || stamp != incidentsStamp {
+            incidentsStamp = stamp
+            store.local.loadIncidents()
+        }
         if isShown { store.machine.reloadPoints(); DispatchQueue.main.async { self.position(animated: true) } }
         updateIcon()
     }
+    private var incidentsStamp = ""
+    private var chipKey = ""
 
     @objc func toggle() {
         if isShown { close(); return }
@@ -9430,15 +9440,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             // a standing low disk stays on the capsule and the tile (D9)
             let cap = Verdict.capsule(c)
             let body: Pressure = cap.memory == 2 ? .critical : cap.memory == 1 ? .warn : .normal
-            item.button?.image = ChipIcon.make(running: true, pressure: body, label: label, mark: cap.disk == 2 ? 2 : 0)
+            // the chip is drawn again only when what it shows changed (APP-B-11), the appearance included
+            let key = "r/\(body.rawValue)/\(label ?? "")/\(cap.disk == 2 ? 2 : 0)/\(item.button?.effectiveAppearance.name.rawValue ?? "")"
+            if key != chipKey || item.button?.image == nil {
+                chipKey = key
+                item.button?.image = ChipIcon.make(running: true, pressure: body, label: label, mark: cap.disk == 2 ? 2 : 0)
+            }
             let t = Tile.facts(c, cap)
             item.button?.toolTip = "\(brand) — \(cap.text)\n\(label ?? "?") memory free · pressure \(p.label.lowercased())"
                 + "\nCPU \(t[.cpu]!.reading) · GPU \(t[.gpu]!.reading) · Disk \(t[.disk]!.reading)"
                 + (t[.net]!.reading.hasPrefix("↓") ? " · Network \(t[.net]!.reading) Mbit/s" : "")   // a 1.15 logger's
             return
         }
-        let img = ChipIcon.make(running: running, pressure: p, label: label)
-        item.button?.image = img
+        let key = "\(running)/\(p.rawValue)/\(label ?? "")/\(item.button?.effectiveAppearance.name.rawValue ?? "")"
+        if key != chipKey || item.button?.image == nil {
+            chipKey = key
+            item.button?.image = ChipIcon.make(running: running, pressure: p, label: label)
+        }
         item.button?.toolTip = running
             ? "\(brand) — \(label ?? "?") physical memory free · pressure \(p.label)"
             : "\(brand) — logging is OFF (click to activate)"
