@@ -39,7 +39,7 @@ fi
 rm -f "$PFX/Library/LaunchDaemons/local.oomph.daemon.plist" "$PFX/Library/LaunchDaemons/local.oomph.share.plist" \
       "$PFX/usr/local/bin/oomph" "$PFX"/usr/local/bin/.oomph.link.*
 rm -rf "$PFX/usr/local/libexec/oomph" "$PFX"/usr/local/libexec/oomph-* "$PFX"/usr/local/libexec/.oomph-new.* \
-       "$PFX"/usr/local/libexec/.oomph.link.*
+       "$PFX"/usr/local/libexec/.oomph.link.* "$PFX/usr/local/libexec/oomph_pyc"
 if [ "${1:-}" = "--purge" ]; then
   rm -rf "$PFX/Library/Logs/oomph" "$PFX/Library/Application Support/oomph"
   echo "oomph: removed (logs and settings purged)"

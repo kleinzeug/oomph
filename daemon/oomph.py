@@ -115,6 +115,16 @@ def version_of_describe(d):
     return d[1:] if d.startswith("v") else "0.0.0-g" + d
 
 
+def py_flags():
+    """The interpreter flags this process was started with that a child of ours must get too (CLI-A-1): -S, and the
+    bytecode prefix an installed entry point names on its command line. Never a path of its own: the bundle, a checkout
+    and the tests have no prefix, so their children get none."""
+    out = ["-S"] if sys.flags.no_site else []
+    if getattr(sys, "pycache_prefix", None):
+        out += ["-X", "pycache_prefix=%s" % sys.pycache_prefix]
+    return out
+
+
 def _checkout_version():
     """Running straight from a git checkout: derive the version like tools/version.sh. A worktree's .git is a
     file, not a folder (AI-UPGRADE-5: it read 0.0.0-nogit there)."""
@@ -7105,7 +7115,7 @@ def ledger_tick(s, procs, timeout=TICK_TIMEOUT_S, rates=None, writes=None, gpus=
                 x["gpu"] = round(g, 2)
     payload = json.dumps(dict({"s": s, "procs": rows}, **({"v": 2} if rates is not None else {}),
                               **({"net": net} if net else {})), default=str).encode()
-    rc, out, err = run_bounded([PY, "-I", "-B", os.path.realpath(__file__), "_ledger-refresh"], payload,
+    rc, out, err = run_bounded([PY, "-I", "-B"] + py_flags() + [os.path.realpath(__file__), "_ledger-refresh"], payload,
                                LIMITS["tick"], timeout, **_drop_to("nobody", "nobody"))
     d = loads_untrusted(out)
     if rc != 0 or not isinstance(d, dict):
@@ -8473,6 +8483,15 @@ def doctor():
         pyc = [n for n in os.listdir(os.path.join(lib, "__pycache__")) if n.startswith("oomph.") and n.endswith(".pyc")]
     except OSError:
         pyc = []
+    pre = os.path.join(os.path.dirname(PATHS_HERE["libexec"]), "oomph_pyc")   # install.sh's bytecode prefix (CLI-A-1)
+    try:
+        pst = os.lstat(pre) if mac else None
+    except OSError:
+        pst = None
+    if pst is not None and (pst.st_uid != 0 or pst.st_mode & 0o022 or not stat.S_ISDIR(pst.st_mode)):
+        add("bytecode", "warn", "%s, the bytecode every installed command runs, is not root's alone (owner %d, mode %o): "
+            "whoever can write it can change what oomph runs" % (pre, pst.st_uid, pst.st_mode & 0o7777),
+            "sudo rm -rf %s; sudo ./install.sh" % pre)
     if inst and os.path.isfile(os.path.join(lib, "oomph.py")) and not pyc:
         add("bytecode", "note", "the installed copy (%s) has no bytecode: every command compiles from source, "
             "slower and with more memory" % lib, "sudo ./install.sh again" if mac else "sudo linux/install.sh --system again")
@@ -8933,7 +8952,7 @@ def _main(argv):
             # import (of the bytecode install.sh made, or else of the source). (-I, and -B if given.)
             mod = os.path.splitext(os.path.basename(os.path.realpath(__file__)))[0]
             os.execv(sys.executable, [sys.executable, "-I"] + (["-B"] if sys.flags.dont_write_bytecode else []) +
-                     ["-c", "import importlib, sys; sys.path.insert(0, sys.argv[1]); "
+                     py_flags() + ["-c", "import importlib, sys; sys.path.insert(0, sys.argv[1]); "
                             "sys.exit(importlib.import_module(sys.argv[2]).main(sys.argv[3:]))", HERE, mod, "top"] + rest)
         # oomph_top imports oomph: let it have this module instead of compiling and holding a second copy
         # of it (run as a script, this module is __main__). A dashboard meant to stay small needs the 10 MB.

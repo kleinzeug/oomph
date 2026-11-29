@@ -79,6 +79,11 @@ jobs:
           # the install's bytecode (none of 14 installs on a real Mac had any before 1.15.9)
           ls -la /usr/local/libexec/oomph/__pycache__/
           ls /usr/local/libexec/oomph/__pycache__/oomph.cpython-*.pyc
+          # ... and the prefix every installed entry point names (CLI-A-1): oomph at its final path, the stdlib once
+          ls "/usr/local/libexec/oomph_pyc/usr/local/libexec/oomph-$VER/"oomph.cpython-*.pyc
+          test -f /usr/local/libexec/oomph_pyc/.stdlib
+          test "$(stat -f '%u %Lp' /usr/local/libexec/oomph_pyc)" = "0 755"
+          head -1 /usr/local/libexec/oomph/oomph.py | grep -q -- "-X pycache_prefix=/usr/local/libexec/oomph_pyc"
           # The budget of the terminal dashboard (roadmap 04 §4.9), on the tree install.sh produced: a minute at
           # 160 x 48 on 14 days of data with a sample every 10 s, in a pseudo-terminal: under 1 % of a core and
           # 40 MB peak resident; the numbers are in the log. A shared runner gets a margin: over 1 % warns, over

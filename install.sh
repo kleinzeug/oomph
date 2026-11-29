@@ -45,6 +45,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$HERE/daemon/oomphd.py" ]; then SRC="$HERE/daemon"; else SRC="$HERE"; fi
 LIBEXEC="$PFX/usr/local/libexec"
 LIB="$LIBEXEC/oomph"
+# The bytecode of every installed entry point, stdlib included (CLI-A-1): root's alone, named outside the oomph-*
+# pattern the pruning below uses, given to Python on the command line (the shebang, the plist): -X pycache_prefix
+PYC="$LIBEXEC/oomph_pyc"
 PLIST="$PFX/Library/LaunchDaemons/local.oomph.daemon.plist"
 KEEP_DAYS=7
 
@@ -78,6 +81,46 @@ version_of() {  # the VERSION stamped into an oomph.py, as a safe directory name
   local v
   v=$({ /usr/bin/sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$1" 2>/dev/null || true; } | head -n 1 | tr -d '\n' | tr -c 'A-Za-z0-9._+-' '_')
   echo "${v:-unknown}"
+}
+prefix_fill() {  # prefix_fill DIR...: their modules' bytecode in $PYC, at the paths Python will import them from
+  (umask 022; /usr/bin/python3 -I -S -X pycache_prefix="$PYC" -c 'import importlib.util, os, py_compile, sys
+bad = []
+for d in sys.argv[1:]:
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".py"):
+            p = os.path.join(d, f)
+            try:
+                py_compile.compile(p, cfile=importlib.util.cache_from_source(p), doraise=True)
+            except Exception as e:  # noqa: B902  said, not fatal
+                bad.append("%s (%s)" % (p, e))
+if bad:
+    print("oomph: warning: no bytecode in the prefix for " + ", ".join(bad), file=sys.stderr)' "$@") || true
+}
+stdlib_fill() {  # the interpreter's own library in $PYC, once per interpreter (Apple's ships none, and -I reads none)
+  (umask 022; /usr/bin/python3 -I -S -X pycache_prefix="$PYC" -c 'import importlib.util, os, py_compile, sys
+lib = os.path.dirname(os.path.realpath(os.__file__))
+mark = os.path.join(sys.pycache_prefix, ".stdlib")
+key = "%s %s\n" % (lib, sys.version.split()[0])
+try:
+    if open(mark).read() == key:
+        sys.exit(0)
+except OSError:
+    pass
+skip = {"test", "tests", "idlelib", "tkinter", "turtledemo", "lib2to3", "ensurepip", "site-packages", "__pycache__"}
+n = 0
+for root, dirs, files in os.walk(lib):
+    dirs[:] = [x for x in dirs if x not in skip]
+    for f in files:
+        if f.endswith(".py"):
+            p = os.path.join(root, f)
+            try:
+                py_compile.compile(p, cfile=importlib.util.cache_from_source(p), doraise=True)
+                n += 1
+            except Exception:  # noqa: B902  a module that does not compile here is not one oomph imports
+                pass
+with open(mark, "w") as f:
+    f.write(key)
+print("oomph: the interpreter'"'"'s library compiled once (%d modules)" % n)') || true
 }
 compile_into() {  # compile_into DIR: bytecode for DIR's modules in DIR/__pycache__, said out loud
   # Every command then imports instead of compiling, and oomph top starts on it (its 40 MB budget, roadmap 04
@@ -146,6 +189,8 @@ if [ -x "$HERE/tools/version.sh" ]; then
   /usr/bin/sed -i '' -e "s/^VERSION = \"dev\".*/VERSION = \"$VER\"/" -e "s/^COMMIT = \"\".*/COMMIT = \"$COMMIT\"/" "$NEW/oomph.py"
   /usr/bin/grep -q "^VERSION = \"$VER\"" "$NEW/oomph.py" || { echo "oomph: the version was not stamped into oomph.py" >&2; exit 1; }
 fi
+# /usr/local/bin/oomph runs this file: its shebang gives Python the prefix and -S (macOS passes every argument)
+/usr/bin/sed -i '' -e "1s|^#!/usr/bin/python3 -I.*|#!/usr/bin/python3 -I -S -X pycache_prefix=$PYC|" "$NEW/oomph.py"
 compile_into "$NEW"
 if [ -f "$HERE/skills/oomph/SKILL.md" ]; then
   inst -d -m 755 "$NEW/skills" "$NEW/skills/oomph"
@@ -190,10 +235,16 @@ if [ -n "$OLD" ] && [ "$OLD" != "$LIBEXEC/$NAME" ] && [ -d "$OLD" ]; then
   touch "$OLD"  # its time now says when it was replaced
 fi
 
-# 3. versions replaced more than KEEP_DAYS ago, and leftovers of interrupted installs
+# 2b. the prefix's bytecode, now that the folder has its final name (it is keyed by the absolute path, so compiled
+# before the rename it would miss), under both paths Python meets it by: the version folder and the link
+inst -d -m 755 "$PYC"
+prefix_fill "$LIBEXEC/$NAME" "$LIB"
+stdlib_fill
+
+# 3. versions replaced more than KEEP_DAYS ago, and leftovers of interrupted installs (with their bytecode)
 for d in "$LIBEXEC"/oomph-* "$LIBEXEC"/.oomph-new.*; do
   [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$LIBEXEC/$NAME" ] || continue
-  if [ -n "$(/usr/bin/find "$d" -prune -mtime +"$KEEP_DAYS")" ]; then rm -rf "$d"; fi
+  if [ -n "$(/usr/bin/find "$d" -prune -mtime +"$KEEP_DAYS")" ]; then rm -rf "$d" "$PYC$d"; fi
 done
 for l in "$LIBEXEC"/.oomph.link.* "$PFX"/usr/local/bin/.oomph.link.*; do
   [ ! -L "$l" ] || rm -f "$l"
