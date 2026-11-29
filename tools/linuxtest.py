@@ -173,6 +173,18 @@ def part_fixtures():
     check(not bad and 2 not in procs, "processes: names from comm and argv (never exe), groups by container, unit and "
                                       "app scope, agents by name and by node's argv; kernel threads left out%s"
                                       % (": %s" % bad if bad else ""))
+    # LOGGER-2: the ledger's child learns which process is an agent (an old npm session is a session root on Linux)
+    rows2 = [{k: p[k] for k in oomph.PROC_KEYS if k in p} for p in procs.values()]
+    check(any(x.get("agent") for x in rows2 if x["pid"] == 1700) and not any("path" in x for x in rows2),
+          "the ledger child's process table carries `agent` (node 1700 is a session root there too), not `path`")
+    # LINUX-3: the rate lists label a process by the same group as the memory lists (its container, not its program)
+    import oomphd as _d3  # noqa: E402
+    use3 = {2001: {"cpu": 1.5, "w": 2.0}, 900: {"cpu": 0.5}}
+    rl3 = _d3.rate_lists(procs, use3, {}, L.group_key, group_of=L.group_of)
+    g3 = {e["pid"]: e["g"] for e in rl3.get("top_cpu", [])}
+    check(g3 == {2001: "docker:a3f9c1a7 (nginx)", 900: "postgresql@16-main"} and
+          [e["g"] for e in rl3.get("top_io", [])] == ["docker:a3f9c1a7 (nginx)"],
+          "rate lists: a container's process is labelled by its container, as in the memory lists (%s)" % g3)
     p = procs[1610]
     check(p["fp"] == 5200 * 1024 * 1024 and p["rss"] == 5300 * 1024 * 1024 and p["start"] == 2610 and p["uid"] == 1000,
           "footprint is RssAnon + VmSwap, rss VmRSS, start in ticks since boot")

@@ -544,8 +544,9 @@ def by_name(per, procs, dt, n=NAMES_N):
             if s >= NAMES_MIN_MBPS]
 
 
-def top_net(per, procs, dt, session_of=None, group_key=None, n=TOP_NET_N):
-    """top_net (current.json, `oomph ps --net`): the busiest processes, Mbit/s down and up, with the owner's uid."""
+def top_net(per, procs, dt, session_of=None, group_key=None, n=TOP_NET_N, *, group_of=None):
+    """top_net (current.json, `oomph ps --net`): the busiest processes, Mbit/s down and up, with the owner's uid.
+    `group_of(p)` labels a row as the memory lists do (LINUX-3); else `group_key(path, name)`."""
     rows = sorted(((bi + bo, pid) for pid, (bi, bo) in per.items() if pid in procs), reverse=True)
     out = []
     for _, pid in rows[:n]:
@@ -2913,8 +2914,7 @@ def amend_net(L, r, kw, now):
                                                    if ask is not None else ""))
         if gb == 0:
             res = r.get("res") or {}
-            if not ("ram" in res or _cpu_of(r) or _disk_of(r) or _gpu_parts(r) or
-                    np_.get("net_up" if k == "net" else "net")):
+            if not _holds_besides(r, k):
                 return None, "%s holds nothing but this: release it instead (release_memory / `oomph release %s`)." % (
                     r["id"], r["id"])
             del res[k]

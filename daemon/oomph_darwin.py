@@ -242,6 +242,11 @@ def group_key(path, name):
     return name
 
 
+def group_of(p):
+    """The group a process counts under (the contract's, as Linux's): on a Mac its app, else its program."""
+    return group_key(p.get("path") or "", p.get("name"))
+
+
 def is_agent(p):
     """A Claude Code session's root process is called `claude`."""
     return p["name"] == "claude"

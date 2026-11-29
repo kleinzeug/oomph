@@ -64,6 +64,10 @@ def group_key(path, name):
     return os.path.basename(path[:i]) if i > 0 else name
 
 
+def group_of(p):
+    return group_key(p.get("path") or "", p.get("name"))
+
+
 def is_agent(p):
     return p["name"] == "claude"
 

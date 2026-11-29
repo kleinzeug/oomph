@@ -3434,7 +3434,7 @@ def resource_sample(measure=False, with_procs=False):
                 m = _daemon_module()
                 top, s["groups"], s["claude"], session_of = m._summarize(procs, use)
                 s["top"] = top
-                s.update(m.rate_lists(procs, use, session_of, plat().group_key))
+                s.update(m.rate_lists(procs, use, session_of, plat().group_key, group_of=plat().group_of))
     return s
 
 
@@ -3538,7 +3538,7 @@ def cmd_ps(args):
         if key != "top":
             blocks, use, procs = _daemon_module().measure(0.5)
             m = _daemon_module()
-            s.update(m.rate_lists(procs, use, m._summarize(procs, use)[3], plat().group_key, n))
+            s.update(m.rate_lists(procs, use, m._summarize(procs, use)[3], plat().group_key, n, group_of=plat().group_of))
         note = "%s: a live reading of %s" % ("the logger is older than 1.9.1" if older else "logging is off",
                                               "every user's processes (the GPU counts them all)" if key == "top_gpu"
                                               else "every process" if os.geteuid() == 0 else "your own processes")
@@ -7051,7 +7051,9 @@ def refresh_ledger(s, procs, rated=False, net=None):
         _evaluate(L, s, procs, time.time(), rated=rated, net=net)  # the logger's sample: never a reading as nobody
 
 
-PROC_KEYS = ("pid", "ppid", "uid", "name", "start", "fp", "rss", "path")  # what the ledger's child is told of a process
+# what the ledger's child is told of a process: `agent` marks an old npm session on Linux (is_agent), and nothing the
+# child runs reads `path`, which was half the payload (LOGGER-2)
+PROC_KEYS = ("pid", "ppid", "uid", "name", "start", "fp", "rss", "agent")
 
 
 def ledger_tick(s, procs, timeout=TICK_TIMEOUT_S, rates=None, writes=None, gpus=None, nets=None, net=None, answer=None):

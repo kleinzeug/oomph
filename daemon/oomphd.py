@@ -120,7 +120,7 @@ def _summarize(procs, use=None):
     plus session_of (pid -> the agent session it runs in)."""
     P = oomph.plat()
     is_claude = P.is_agent
-    group_of = getattr(P, "group_of", None) or (lambda p: P.group_key(p["path"], p["name"]))  # Linux: by cgroup
+    group_of = P.group_of  # Linux: by cgroup
     use = use or {}
     groups = {}
     for p in procs.values():
@@ -666,9 +666,10 @@ def cpu_names(procs, use, n=CPU_NAMES_N):
     return [{"name": k, "cpu": round(c, 2), "n": m} for c, k, m in rows if round(c, 2) > 0]
 
 
-def rate_lists(procs, use, session_of, group_key, n=None):
+def rate_lists(procs, use, session_of, group_key, n=None, *, group_of=None):
     """top_cpu (8), top_gpu (5), top_io (5): the biggest consumers of each, in cores, percent of the
-    GPU and MB/s written (`n` of each instead, for `oomph ps`)."""
+    GPU and MB/s written (`n` of each instead, for `oomph ps`). `group_of(p)`, when given, labels each row as the
+    memory lists do (Linux: the container or unit, LINUX-3); `group_key(path, name)` stays for older callers."""
     out = {}
     for key, (field, cap) in TOP_RATES.items():
         cap = n or cap
@@ -678,7 +679,8 @@ def rate_lists(procs, use, session_of, group_key, n=None):
             if round(v, 2) <= 0:
                 break
             p = procs[pid]
-            e = {"pid": pid, "name": p["name"], "g": group_key(p["path"], p["name"]), field: round(v, 2)}
+            e = {"pid": pid, "name": p["name"], "g": group_of(p) if group_of else group_key(p["path"], p["name"]),
+                 field: round(v, 2)}
             if pid in session_of:
                 e["s"] = session_of[pid]
             lst.append(e)
@@ -1569,7 +1571,7 @@ class Daemon:
         s["top"] = top
         s["groups"] = groups
         s["claude"] = sessions
-        s.update(rate_lists(procs, use, session_of, P.group_key))
+        s.update(rate_lists(procs, use, session_of, P.group_key, group_of=P.group_of))
         names = cpu_names(procs, use)
         if names:
             s["cpu_names"] = names
@@ -1624,7 +1626,7 @@ class Daemon:
         if pools:
             cur["pools"] = pools
         if net_dt and nets:  # who moves the most now (`oomph ps --net`): current.json only, like pools
-            tn = T.top_net(nets, procs, net_dt, session_of, P.group_key)
+            tn = T.top_net(nets, procs, net_dt, session_of, P.group_key, group_of=P.group_of)
             if tn:
                 cur["top_net"] = tn
         if self.machine is None:

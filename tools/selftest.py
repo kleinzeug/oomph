@@ -1431,7 +1431,7 @@ r = subprocess.run(top_cmd + ["--once", "--span", "2d"], capture_output=True, te
 check(r.returncode == 2 and "--span" in r.stderr, "top: a span it does not know is a usage error (exit 2)")
 
 # --- L0b: the portable core: one backend contract, the path table, `os` and `machine`, 80 columns, doctor
-CONTRACT = ("OS", "machine", "system_memory", "away_state", "collect_procs", "proc_cwd", "group_key", "is_agent",
+CONTRACT = ("OS", "machine", "system_memory", "away_state", "collect_procs", "proc_cwd", "group_key", "group_of", "is_agent",
             "ownership", "uptime_s", "notify", "dump_syslog")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import fixtureplat  # noqa: E402
