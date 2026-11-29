@@ -1178,7 +1178,8 @@ def ago(sec):
 
 
 def gfmt(v):
-    return "%dG" % v if abs(v - round(v)) < 0.05 else "%.1fG" % v
+    """Gigabytes in a label: whole when within 0.05 of a whole number, rounded to it (VIEW-9: 5.97 read "5G")."""
+    return "%dG" % int(round(v)) if abs(v - round(v)) < 0.05 else "%.1fG" % v
 
 
 def _gb(x):
@@ -1494,10 +1495,6 @@ def net_names_top(rows):
     return best
 
 
-def _q(x):
-    return "%.0f" % x if x >= 10 else "%.1f" % x
-
-
 def net_tile(s, recent=None, hint=False):
     """The Network tile (12.15): ↓ and ↑ now in Mbit/s (the unit is the tooltip's and the legend's), "offline" without
     an interface; the meter the download against the line's figure (no fill without one); the flag slot "metered ·
@@ -1521,7 +1518,7 @@ def net_tile(s, recent=None, hint=False):
         if left < NET_QUOTA_X * quota["cap"]:
             t["flag"], t["level"] = "%.1f GB left" % max(0.0, left), 1
         else:
-            t["flag"] = "metered · %s/%s GB" % (_q(quota["used"]), _q(quota["cap"]))
+            t["flag"] = "metered · %s/%s GB" % (mbps(quota["used"]), mbps(quota["cap"]))
     elif (down and down["busy"]) or (up and up["busy"]):
         t["flag"] = "busy"
     st = net_stale(down, up, recent)
