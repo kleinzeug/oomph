@@ -4050,8 +4050,8 @@ check(" CPU│" in txt3 and "Disk│" in txt3 and "over on CPU" in txt3 and "wai
 check("On other resources: 40 GB disk reserved · 1 waiting for CPU" in txt4 and " CPU│" not in txt4
       and "cargo build" not in txt4, "oomph top, Memory alone: no other band; what holds no memory is one line "
       "under the rows")
-check(" CPU│" not in txt5 and "6 cores" not in txt5 and "0.0G" in txt5,
-      "oomph top with the resources off: the strip and the list as before (a reservation without memory shows 0.0G)")
+check(txt5 == txt4, "oomph top's only view (1.16.0): a model given no selection draws the resources view with memory "
+      "alone, as a selection of memory does")
 
 # TESTS-4: the sub-suites that share nothing run side by side (each its own folders and ports), taken below in table
 # order with their lines printed whole; toptest, sharetest (deadlines) and this file's own timing checks stay alone

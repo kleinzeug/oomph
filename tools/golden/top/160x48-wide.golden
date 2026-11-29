@@ -1,7 +1,7 @@
 # oomph top golden frame v2 · 160x48 · scenario=default · span=24h glyphs=unicode color=256
 --- text
  oomph  studio                                                                                                                         3.3G free  Normal  13:27 
-╭─ Memory ─ ∞  24h  6h  1h ─────────────────────────── ■Wired ■App ■Compressed ■Swap ░away ╱no data ┃incident ─╮╭─ Now ─────────────────────────── macOS 27.2 ─╮
+╭─ Memory ─ ∞  24h  6h  1h ─────────────────────────── ■ Wired 7.2 ■ App 15.2 ■ Compressed 10.3 ■ Swap 0.0 GB ─╮╭─ Now ─────────────────────────── macOS 27.2 ─╮
 │    ┃               ┊      ╱╱╱╱╱╱             ┊   ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱                 ┃      ┊       48G││ █████████████████████████████████████████░░░ │
 │    ┃▅              ┊      ╱╱╱╱╱╱             ┊   ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱                 ┃      ┊          ││ ■ App memory                         15.2 GB │
 │    ┃█              ┊      ╱╱╱╱╱╱             ┊   ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱                 ┃      ┊          ││ ■ Compressed                         10.3 GB │
@@ -26,19 +26,19 @@
 │████┃██████████████████████╱╱╱╱╱╱█████████████████╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱█████████████████┃████████████     ││  12 Finder               1 ▅            0.2G │
 │████┃██████████████████████╱╱╱╱╱╱█████████████████╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱█████████████████┃████████████     │├─ Claude sessions ────────────── 7.1 GB in 3 ─┤
 │                  18:00                    Fri 20                     06:00                      12:00        ││   3.1G /srv/proj/atlas  14 procs   java 2.2G │
-├─ Reserved by agents ──────────────────────────────────────────────── 12.0 GB reserved · 39 in the last 24 h ─┤│   2.6G /srv/proj/ml-ev…  9 procs   python 1… │
+├─ Reserved by agents ───────────────────────────────────────────────────────── 12.0 GB · 39 in the last 24 h ─┤│   2.6G /srv/proj/ml-ev…  9 procs   python 1… │
 │                █   ┊                         ┊                         ┊                          ┊    ▒  24G││   1.4G /srv/proj/websh… 11 procs   node 0.8G │
 │                ██  ┊                         ┊                         ┊                       ▅ ▃┊    ▒     ││                                              │
 │▄▅▅           ▄▃██ ▅▄                         ┊                         ┊                       ▅ ▅▃    ▅     ││                                              │
 │▄▃▃  ▇▄ ▃    ▃████ ▄▅ ▃▃                      ┊                         ┊                    ▃  █ ▃▅  █ █     │├─ Events ─────────────────────────────────────┤
-│  □  8.0G  docker build api              atlas                                                   waiting 40 s ││ Fri 12:40 asleep 35 min                      │
-│  ■  6.0G  gradle assembleDebug          atlas                                          using 4.1G · 18m left ││     10:29 pressure warning → critical        │
-│  ■  4.0G  pytest -n 8                   ml-eval                                        using 1.3G · 26m left ││     10:21 pressure normal → warning          │
-│  ■  2.0G  pnpm check                    webshop                                        using 0.3G · 29m left ││     08:12 asleep 5 h 40 min                  │
-│  ■  6.0G  gradle assembleDebug          atlas                                     peak 2.8G · released 12:53 ││ Thu 14:22 14 killed by jetsam                │
-│  ■  4.0G  pytest -n 8                   ml-eval                                   peak 3.2G · released 12:11 ││     14:20 pressure warning → critical        │
-│  ■  4.0G  pytest -n 8                   ml-eval                                   peak 3.9G · released 12:10 ││     09:02 logger started (v1.8.7)            │
-│  ■  4.0G  pytest -n 8                   ml-eval                                   peak 4.0G · released 12:03 ││ Wed 13:14 asleep 46 min                      │
+│  □ 8G     docker build api              atlas                                      waiting 40 s · for memory ││ Fri 12:40 asleep 35 min                      │
+│  ■ 6G     gradle assembleDebug          atlas                                          using 4.1G · 18m left ││     10:29 pressure warning → critical        │
+│  ■ 4G     pytest -n 8                   ml-eval                                        using 1.3G · 26m left ││     10:21 pressure normal → warning          │
+│  ■ 2G     pnpm check                    webshop                                        using 0.3G · 29m left ││     08:12 asleep 5 h 40 min                  │
+│  ■ 6G     gradle assembleDebug          atlas                                     peak 2.8G · released 12:53 ││ Thu 14:22 14 killed by jetsam                │
+│  ■ 4G     pytest -n 8                   ml-eval                                   peak 3.2G · released 12:11 ││     14:20 pressure warning → critical        │
+│  ■ 4G     pytest -n 8                   ml-eval                                   peak 3.9G · released 12:10 ││     09:02 logger started (v1.8.7)            │
+│  ■ 4G     pytest -n 8                   ml-eval                                   peak 4.0G · released 12:03 ││ Wed 13:14 asleep 46 min                      │
 ├─ Incidents ─────────────────────────────────────────────────────────────────────────────────── 3 in 90 days ─┤│ Mon 16:45 17 GB unowned memory (leak?)       │
 │  ○ Fri 20 10:29  memory pressure critical                                                              7 min ││                                              │
 │  ○ Thu 19 14:22  14 processes killed for memory in 60 s                                    14 kills · 28 min ││                                              │
@@ -50,7 +50,7 @@
  q quit  ? help  a apps  ←→ span  ↑↓ select  s sessions  e events  i inspect                                                                 Logging every 30 s 
 --- fg
 .......ssssssss........................................................................................................................ddddddddd.kkkkkkkk.ddddd.
-ll........ldddsssssddddddddlllllllllllllllllllllllllll.wddddd.addd.cdddddddddd.pdddd.ddddd.hddddddd.idddddddd.llll.....lllllllllllllllllllllllllllddddddddddddll
+ll........ldddsssssddddddddlllllllllllllllllllllllllll.wdddddddddd.addddddddd.cdddddddddddddddd.pddddddddd.dd.llll.....lllllllllllllllllllllllllllddddddddddddll
 l....i...............g......hhhhhh.............g...hhhhhhhhhhhhhhhhhhhhhhhhh.................i......g.......dddll.wwwwwwwwwaaaaaaaaaaaaaaaaaaacccccccccccccggg.l
 l....ip..............g......hhhhhh.............g...hhhhhhhhhhhhhhhhhhhhhhhhh.................i......g..........ll.a.dddddddddd.................................l
 l....ip..............g......hhhhhh.............g...hhhhhhhhhhhhhhhhhhhhhhhhh.................i......g..........ll.c.dddddddddd.................................l
@@ -75,19 +75,19 @@ lwwwwiwwwwwwwwwwwwwwwwwwwwwwhhhhhhwwwwwwwwwwwwwwwwwhhhhhhhhhhhhhhhhhhhhhhhhhwwww
 lwwwwiwwwwwwwwwwwwwwwwwwwwwwhhhhhhwwwwwwwwwwwwwwwwwhhhhhhhhhhhhhhhhhhhhhhhhhwwwwwwwwwwwwwwwwwiwwwwwwwwwwww.....ll..ff....................fff.a.................l
 lwwwwiwwwwwwwwwwwwwwwwwwwwwwhhhhhhwwwwwwwwwwwwwwwwwhhhhhhhhhhhhhhhhhhhhhhhhhwwwwwwwwwwwwwwwwwiwwwwwwwwwwww.....lll.................lllllllllllllldddddddddddddll
 l..................ddddd....................dddddd.....................ddddd......................ddddd........ll.........................ffffffff...ddddddddd.l
-ll....................llllllllllllllllllllllllllllllllllllllllllllllllddddddddddddddddddddddddddddddddddddddddlll.........................ffffffff...ddddddddd.l
-l................1...g.........................g.........................g..........................g....3..fffll.........................ffffffff...ddddddddd.l
-l................11..g.........................g.........................g.......................1.2g....3.....ll..............................................l
-l622...........3311.20.........................g.........................g.......................2.22....2.....ll..............................................l
-l000..66.0....03311.02.00......................g.........................g....................0..1.02..1.1.....lll........llllllllllllllllllllllllllllllllllllll
-l..3......................................ddddd...................................................xxxxxxxxxxxx.ll.fff.ddddd....................................l
-l..1......................................ddddd..........................................ddddddddddddddddddddd.ll.fff.ddddd....................................l
-l..2......................................ddddddd........................................ddddddddddddddddddddd.ll.fff.ddddd....................................l
-l..0......................................ddddddd........................................ddddddddddddddddddddd.ll.fff.ddddd....................................l
-l..1.ddddd..dddddddddddddddddddd..........ddddd.....................................ffffffffffffffffffffffffff.ll.fff.ddddd.iiiiiiiiiiiiiiiiiii................l
-l..2.ddddd..ddddddddddd...................ddddddd...................................ffffffffffffffffffffffffff.ll.fff.ddddd....................................l
-l..2.ddddd..ddddddddddd...................ddddddd...................................ffffffffffffffffffffffffff.ll.fff.ddddd....................................l
-l..2.ddddd..ddddddddddd...................ddddddd...................................ffffffffffffffffffffffffff.ll.fff.ddddd....................................l
+ll....................llllllllllllllllllllllllllllllllllllllllllllllllllllllllldddddddddddddddddddddddddddddddlll.........................ffffffff...ddddddddd.l
+l................n...g.........................g.........................g..........................g....n..fffll.........................ffffffff...ddddddddd.l
+l................nn..g.........................g.........................g.......................n.ng....n.....ll..............................................l
+lnnn...........nnnn.nn.........................g.........................g.......................n.nn....n.....ll..............................................l
+lnnn..nn.n....nnnnn.nn.nn......................g.........................g....................n..n.nn..n.n.....lll........llllllllllllllllllllllllllllllllllllll
+l..n......................................ddddd......................................xxxxxxxxxxxxxxxxxxxxxxxxx.ll.fff.ddddd....................................l
+l..n......................................ddddd..........................................ddddddddddddddddddddd.ll.fff.ddddd....................................l
+l..n......................................ddddddd........................................ddddddddddddddddddddd.ll.fff.ddddd....................................l
+l..n......................................ddddddd........................................ddddddddddddddddddddd.ll.fff.ddddd....................................l
+l..n.dd.....dddddddddddddddddddd..........ddddd.....................................ffffffffffffffffffffffffff.ll.fff.ddddd.iiiiiiiiiiiiiiiiiii................l
+l..n.dd.....ddddddddddd...................ddddddd...................................ffffffffffffffffffffffffff.ll.fff.ddddd....................................l
+l..n.dd.....ddddddddddd...................ddddddd...................................ffffffffffffffffffffffffff.ll.fff.ddddd....................................l
+l..n.dd.....ddddddddddd...................ddddddd...................................ffffffffffffffffffffffffff.ll.fff.ddddd....................................l
 ll...........lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllddddddddddddddlll.fff.ddddd.iiiiiiiiiiiiiiiiiiiiiiiiiiii.......l
 l..f...............dddddddddddddddddddddddd..............................................................ddddd.ll..............................................l
 l..f...............dddddddddddddddddddddddddddddddddddddd....................................iiiiiiiiiiidddddd.ll..............................................l
@@ -127,8 +127,8 @@ BBBBBBBSSSSSSSSBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 ................................................................................................................................................................
 ................................................................................................................................................................
 ................................................................................................................................................................
-...............0.................................................................................1.2.....0......................................................
-.622................00.............................................................................22...........................................................
+...............n.................................................................................n.n.....n......................................................
+.nnn................nn.............................................................................nn...........................................................
 ................................................................................................................................................................
 ................................................................................................................................................................
 ................................................................................................................................................................
@@ -178,10 +178,10 @@ BBBBBBBSSSSSSSSBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 ................................................................................................................................................................
 ................................................................................................................................................................
 ..................................................................................................................11111111......................................
-.....11111......................................................................................................................................................
-.....11111......................................................................................................................................................
-.....11111......................................................................................................................................................
-.....11111......................................................................................................................................................
+.....11.........................................................................................................................................................
+.....11.........................................................................................................................................................
+.....11.........................................................................................................................................................
+.....11.........................................................................................................................................................
 ................................................................................................................................................................
 ................................................................................................................................................................
 ................................................................................................................................................................
@@ -196,4 +196,4 @@ BBBBBBBSSSSSSSSBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 ................................................................................................................................................................
 .1.......1.......1.......11.......11.........1...........1.........1............................................................................................
 --- roles
-. = primary text (fg plane) / not painted (bg plane)  a=app  y=away  B=bar  c=comp  d=dim  f=faint  g=grid  h=hatch  i=incident  l=line  o=ok  k=onblock  0=r0  1=r1  2=r2  3=r3  6=r6  S=sel  s=selfg  p=swap  T=trough  x=warntx  w=wired
+. = primary text (fg plane) / not painted (bg plane)  a=app  y=away  B=bar  c=comp  d=dim  f=faint  g=grid  n=gx  h=hatch  i=incident  l=line  o=ok  k=onblock  S=sel  s=selfg  p=swap  T=trough  x=warntx  w=wired

@@ -506,10 +506,11 @@ def machine_model(mdir, mid, span, now=NOW):
     import oomph_top
     M = oomph_top.Machines(mdir, oomph_sync)
     M.refresh(now - 30)                     # opened half a minute ago: no grace on any tab
-    src = oomph_top.Source(oomph.LOG_DIR, lambda m: None, clock=lambda: now, machines=M)
+    src = oomph_top.Source(oomph.LOG_DIR, lambda m: None, clock=lambda: now, machines=M, res=True)
     src.span, src.mid = span, mid
     src.step()
     m = src.model(now, now, mid)
+    m["rv"] = dict(oomph_top.RES_DEFAULT)   # as the program sets it (1.16.0: the only view)
     t0 = m["tabs"][0]
     t0.update(label=HOST, version="1.10.0", system=OS)
     if mid == "local":
@@ -682,8 +683,7 @@ def frames(base, which=None):
         log, led = dirs[scen]
         oomph.LEDGER_DIR = led
         model = oomph_top.load_model(span, NOW, log_dir=log, live=False,
-                                     rv={"sel": ["memory"], "focus": "memory"} if scen in ("resources", "network")
-                                     else None)
+                                     rv={"sel": ["memory"], "focus": "memory"})   # (1.16.0: the only view)
         model.update(host=HOST if scen != "hostile" else "st\x1b[2Judio\u202e", os=OS if not scen.startswith("linux") else
                      "Linux 6.8.0")
         caps = view.Caps(color, glyphs, theme)

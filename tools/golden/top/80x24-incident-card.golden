@@ -1,9 +1,9 @@
 # oomph top golden frame v2 · 80x24 · scenario=default · span=24h glyphs=unicode color=256 · keys=up down enter
 --- text
  oomph  studio                                         3.3G free  Normal  13:27 
- 15.2 GB     10.3 GB     7.2 GB   36 GB      0.0 / 0 GB   63 GB      0 s        
- App memory  Compressed  Wired    RAM total  Swap / size  Free disk  Idle       
-╭─ ∞  24h  6h  1h ──── ■Wired ■App ■Compressed ■Swap ░away ╱no data ┃incident ─╮
+  Memory  1 waiting CPU                GPU                Disk                  
+ 32.7 / 36 GB       –                  –                  63 GB free            
+╭─ ∞  24h  6h  1h ──── ■ Wired 7.2 ■ App 15.2 ■ Compressed 10.3 ■ Swap 0.0 GB ─╮
 │  ┃▆▁         ┊    ╱╱╱╱         ┊  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱           ┃     ┊     48G│
 │_╭─ Incident 20261119-142210 ───────────────────────────────────────────────╮G│
 │▅│                                                                          │ │
@@ -26,9 +26,9 @@
  esc close                                                   Logging every 30 s 
 --- fg
 .......ssssssss........................................ddddddddd.kkkkkkkk.ddddd.
+.ssssssss.ddddddddd.ddd................ddd................dddd..................
 ................................................................................
-.dddddddddd..dddddddddd..ddddd....ddddddddd..ddddddddddd..ddddddddd..dddd.......
-lldddsssssddddddddllll.wddddd.addd.cdddddddddd.pdddd.ddddd.hddddddd.idddddddd.ll
+lldddsssssddddddddllll.wdddddddddd.addddddddd.cdddddddddddddddd.pddddddddd.dd.ll
 l..ipp.........g....hhhh.........g..hhhhhhhhhhhhhhhhh...........i.....g.....dddl
 lddd..........................dddddddddddddddddddddddddddddddddddddddddddddddd.l
 lcd..........................................................................d.l
@@ -39,7 +39,7 @@ lwd..dddd....................................................................d.l
 l.d..dddddd..................................................................d.l
 lld..ddddddddd...............................................................dll
 l.d..dddddd..................................................................dfl
-l0d..dddddddd................................................................d.l
+lnd..dddddddd................................................................d.l
 l.d..dddd....................................................................d.l
 l.d..........................................................................d.l
 l.d......ddddd....ddddddddddddddd....ddddddddddddd...........................d.l
@@ -51,7 +51,7 @@ llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll
 .....ddddd...................................................ffffffffffffffffff.
 --- bg
 BBBBBBBSSSSSSSSBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBooooooooBBBBBBB
-................................................................................
+.SSSSSSSS.......................................................................
 ................................................................................
 ..TTTSSSSSTTTTTTTT..............................................................
 ...p...........................yyyyyyyyyyyyyyyyyyyyyyyyyyy...........yyy........
@@ -64,7 +64,7 @@ BBBBBBBSSSSSSSSBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBooooooooBBBBBBB
 ..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
 ..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
 ..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
-.6BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
+.nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
 ..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
 ..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
 ..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..
@@ -76,8 +76,8 @@ BBBBBBBSSSSSSSSBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBooooooooBBBBBBB
 ................................................................................
 --- attr (1 bold, 2 reverse, 4 underline, 8 dim; hex sum)
 .11111.11111111..................................................11111111.......
-.1111111.....1111111.....111111...11111......1111111111...11111......111........
-................................................................................
+.11111111.......................................................................
+.111111111111.......1..................1..................1111111111............
 .....11111......................................................................
 ................................................................................
 ....11111111111111111111111111..................................................
@@ -125,4 +125,4 @@ oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
 oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
 oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
 --- roles
-. = primary text (fg plane) / not painted (bg plane)  A=accent  a=app  y=away  B=bar  c=comp  d=dim  f=faint  g=grid  h=hatch  i=incident  l=line  o=ok  k=onblock  0=r0  6=r6  R=rowsel  S=sel  s=selfg  p=swap  T=trough  w=wired
+. = primary text (fg plane) / not painted (bg plane)  A=accent  a=app  y=away  B=bar  c=comp  d=dim  f=faint  g=grid  n=gx  h=hatch  i=incident  l=line  o=ok  k=onblock  R=rowsel  S=sel  s=selfg  p=swap  T=trough  w=wired
