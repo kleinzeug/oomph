@@ -4874,9 +4874,15 @@ def draw_footer(fr, y, g, status, keys, status_role="faint", must=("a",)):
             out.append((k, d))
             x += tw(k) + len(d) + 3
         return out
-    limit = fr.w - (tw(status) + 3 if status else 1)
     want = [k for k, _ in keys if k in must]
-    if status and any(k not in [s[0] for s in shown(limit)] for k in want):
+    # a status that would displace a must-hint gives way, first to its head ("Logging is off: sudo …" says
+    # "Logging is off": a long install path dropped the whole note at 80 columns), then entirely
+    for st in ((status, status.split(":", 1)[0]) if status and ":" in status else (status,)):
+        limit = fr.w - (tw(st) + 3 if st else 1)
+        if not st or not any(k not in [s[0] for s in shown(limit)] for k in want):
+            status = st
+            break
+    else:
         status, limit = None, fr.w - 1
     x = 1
     for k, d in shown(limit):
