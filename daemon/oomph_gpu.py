@@ -5,13 +5,23 @@ card, the one it names or the least committed, and the grant says which (jobs ar
 does it). Shipped switched off (gpu_reservations); everything else always runs.
 
 A part of oomph.py, kept apart so that what never meets a GPU part (oomph top, the hook) does not compile or hold
-it: oomph._G() imports it and it reads oomph's names as its own (bound once, below). Standard library only."""
+it: oomph._G() imports it, and it takes oomph's names by name (below). Standard library only."""
+import json
+import math
+import os
+import re
 import sys
 
-globals().update((k, v) for k, v in vars(sys.modules["oomph_gpu_host"]).items() if not k.startswith("__"))
+# The host (oomph) by name (ARCH-5): what it never rebinds, imported once (a missing name fails here, at import);
+# what it or a test rebinds after import (LOG_DIR, LEDGER_DIR, _lock_wait, BRAND, ...), read through _H each time.
+_H = sys.modules["oomph_gpu_host"]
+from oomph_gpu_host import (  # noqa: E402
+    ADVICE_FIELDS, CONFIG_FILE, GPU_PCT_MAX, NO_MEM_GB, ToolArgError, UsageError, VRAM_MAX_GB, VRAM_MIN_GB, _GPU_DEV,
+    _GPU_UUID, _blocks, _cn, _gb, _holds_besides, _int, _num, _parse_gb, _pid, _rated, _retire, _str, _t, cores_text,
+    lease_need, ledger_version, plat, term_text, tree_pids, weighable, wrap)
 
 VRAM_MARGIN = 0.05           # of what the driver leaves usable on a card (total − its own part), kept back: 1.2 GB of a 4090
-GPU_GONE_S = VOLUME_GONE_S   # a reserved card missing this long from a list of every card: its reservations end (gpu_gone)
+GPU_GONE_S = _H.VOLUME_GONE_S   # a reserved card missing this long from a list of every card: its reservations end (gpu_gone)
 GPU_ELSEWHERE_GB = 0.5       # a grant's processes holding this much on another card, more than on its own: `elsewhere`
 GPU_OVER_GB = 0.05           # GPU memory used beyond what was granted before a grant reads `over`
 _GPU_MEASURED = ("used", "peak", "missing", "mseen", "else_gb", "else_dev", "base") + ADVICE_FIELDS  # a part's figures, not its ask
@@ -27,7 +37,7 @@ def gpu_switch_text(plain=None):
     `plain`: the lead of its first line in a terminal; the text is then wrapped, and what is to be pasted (the
     command, or the file's path) stands on a line of its own, never broken inside its quoted path."""
     head = ("GPU reservations are switched off on this machine (%s 1.14 ships them off until they have been measured "
-            "with real model runs). To switch them on for everyone" % BRAND)
+            "with real model runs). To switch them on for everyone" % _H.BRAND)
     tail = "For one command: `OOMPH_GPU_RESERVATIONS=1 oomph reserve …`. Memory, cores and disk can be reserved as usual."
     if os.path.lexists(CONFIG_FILE):
         how, lead, paste = "add \"gpu_reservations\": true to %s (with sudo)" % CONFIG_FILE, \
@@ -490,10 +500,10 @@ def _gpu_request(s, vram, device, gpu=0):
     cards = gpu_cards_of(s)
     if cards is None:
         return None, ("Can't reserve a GPU now: %s could not read %s. Try again in a moment." % (
-            BRAND, "this Mac's GPU" if not hasattr(plat(), "gpu_cards") else
+            _H.BRAND, "this Mac's GPU" if not hasattr(plat(), "gpu_cards") else
             "this machine's GPUs (nvidia-smi did not answer)")), None
     if not cards:
-        return None, "Can't reserve a GPU here: this machine has none that %s can see." % BRAND, None
+        return None, "Can't reserve a GPU here: this machine has none that %s can see." % _H.BRAND, None
     nv = any(c["nvidia"] for c in cards.values())
     if nv:
         card = None
@@ -516,12 +526,12 @@ def _gpu_request(s, vram, device, gpu=0):
     if device is not None and str(device).strip().lower() not in ("0", "gpu0"):
         return None, "Can't reserve on %s: on a Mac only its GPU (gpu0) can be reserved." % term_text(str(device))[:40], None
     if card is None:
-        return None, "Can't reserve a GPU here: this Mac has none that %s can see." % BRAND, None
+        return None, "Can't reserve a GPU here: this Mac has none that %s can see." % _H.BRAND, None
     note = None
     if vram is not None:
         if not card["unified"]:
             return None, ("Can't reserve GPU memory on this Mac: its GPU has memory of its own, which %s does not "
-                          "measure. Reserve its share (--gpu) and memory alone." % BRAND), None
+                          "measure. Reserve its share (--gpu) and memory alone." % _H.BRAND), None
         lim = card.get("limit")
         if lim and vram > lim + 1e-9 and not card["limit_est"]:
             return None, _mac_too_big(vram, lim), None
@@ -539,7 +549,7 @@ def _vram_too_big(vram, ok, card=None):
             "%s GB back). Ask for less, or split the model across two reservations, one per card (`--gpu-mem NG@0`, "
             "`--gpu-mem NG@1`)." % (
                 _gpu_gb(vram), _gpu_name(card) if card else "a card here", _gpu_gb(max(0.0, most)),
-                _gpu_gb(max(c["total"] for c in ok)), _gpu_gb(min(c["reserved"] for c in ok)), BRAND,
+                _gpu_gb(max(c["total"] for c in ok)), _gpu_gb(min(c["reserved"] for c in ok)), _H.BRAND,
                 _gpu_gb(min(c["margin"] for c in ok))))
 
 
@@ -834,8 +844,8 @@ def _gpu_opts(o, zero=False):
     """--gpu's share and --gpu-mem's GB, and the card either names: (share, GB, card), each None when not given;
     UsageError when one is not a share or an amount, or the two name different cards (one card per reservation)."""
     try:
-        gpu, c1 = _G().parse_gpu(o["--gpu"], zero) if "--gpu" in o else (None, None)
-        vram, c2 = _G().parse_gpu_mem(o["--gpu-mem"], zero) if "--gpu-mem" in o else (None, None)
+        gpu, c1 = parse_gpu(o["--gpu"], zero) if "--gpu" in o else (None, None)
+        vram, c2 = parse_gpu_mem(o["--gpu-mem"], zero) if "--gpu-mem" in o else (None, None)
     except ValueError as e:
         raise UsageError(str(e))
     if c1 and c2 and c1 != c2:
@@ -845,8 +855,8 @@ def _gpu_opts(o, zero=False):
 
 def _gpu_off(o, as_json):
     """A command with a GPU flag while gpu_reservations is off (02 §6.5.1): refused before anything is written, exit 75."""
-    st = {"status": "refused", "advice": _G().gpu_switch_text(), "switch": "gpu_reservations"}
-    print(json.dumps(st) if as_json else _G().gpu_switch_text("oomph: REFUSED — "))
+    st = {"status": "refused", "advice": gpu_switch_text(), "switch": "gpu_reservations"}
+    print(json.dumps(st) if as_json else gpu_switch_text("oomph: REFUSED — "))
     return 75
 
 

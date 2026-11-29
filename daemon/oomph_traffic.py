@@ -17,14 +17,29 @@ parts (admission, a network that changes under a grant, what grants use, over, i
 in current.json, the flags of reserve, run and amend, the MCP arguments and what `oomph run` hands a job.
 
 A part of oomph.py, kept apart so that what never meets the network (oomph top, the hook) does not compile or hold
-it: oomph._T() imports it and it reads oomph's names as its own (bound once, below). Standard library only."""
+it: oomph._T() imports it, and it takes oomph's names by name (below). Standard library only."""
+import datetime
 import hashlib
 import ipaddress
+import json
+import math
+import os
+import pwd
+import re
+import stat
 import sys
+import time
 import unicodedata
 
-globals().update((k, v) for k, v in vars(sys.modules["oomph_traffic_host"]).items() if not k.startswith("__"))
-_H = sys.modules["oomph_traffic_host"]   # for the host's names that change after import (_lock_wait)
+# The host (oomph) by name (ARCH-5): what it never rebinds, imported once (a missing name fails here, at import);
+# what it or a test rebinds after import (LOG_DIR, LEDGER_DIR, _lock_wait, BRAND, ...), read through _H each time.
+_H = sys.modules["oomph_traffic_host"]
+from oomph_traffic_host import (  # noqa: E402
+    ADVICE_FIELDS, CONFIG_FILE, LIMITS, LedgerError, POOLS_MAX_AGE_S, ToolArgError, Unsupported, UsageError,
+    _children, _cn, _cores, _daemon_sample, _holds_besides, _int, _ledger_dir, _lock, _num, _rate_flag, _rated,
+    _replace, _str, _strict, _t, _unprivileged, _usage_error, _whoami, cores_text, cut_end, cut_middle, elastic_min,
+    lease_need, ledger_version, loads_untrusted, net_reservations_on, plat, read_bounded, term_text, term_width,
+    tree_pids, weighable, window, wrap)
 
 WIRE_X = 1.08            # wire bytes per byte of payload at saturation (probe mac-3: 211.6 against 195.6 Mbit/s)
 ACK_X = 0.03             # wire bytes of ACKs the other way per byte of TCP payload (a 66-byte ACK per two 1448-byte
@@ -796,7 +811,7 @@ def networks_edit(op, key, fields=None):
             ver = raw[0].get("v") if isinstance(raw[0], dict) else None
             if isinstance(ver, int) and not isinstance(ver, bool) and ver > 1:   # a later oomph's: never rewritten
                 return {"error": "%s was written by a newer %s (v%d): change it with that one, or remove the file to "
-                                 "start over" % (path, BRAND, ver), "code": 1}
+                                 "start over" % (path, _H.BRAND, ver), "code": 1}
             if not (ver == 1 and isinstance(raw[0].get("networks"), dict)) and _regular(dfd, "networks.json"):
                 # too big, broken JSON, beyond loads_untrusted's limits, not shared (0666): never replaced unread,
                 # which would lose every other user's entries without a word
@@ -1884,7 +1899,7 @@ def _net_test(nets, opts):
     if not js:
         print("testing the line with networkQuality (about 30 s)…", file=sys.stderr)
     try:
-        rc, out, err = run_bounded([nq] + NQ_ARGS, b"", 1 << 20, NQ_TIMEOUT_S, **kw)
+        rc, out, err = _H.run_bounded([nq] + NQ_ARGS, b"", 1 << 20, NQ_TIMEOUT_S, **kw)
     except LedgerError as x:
         print("oomph net test: networkQuality %s" % x, file=sys.stderr)
         return 1
@@ -2045,7 +2060,7 @@ def net_switch_text(plain=None):
     """The refusal of a network part while the switch is off (12.11): why, and how to switch it on (for everyone, for
     one command); `plain` as gpu_switch_text's."""
     head = ("Network reservations are switched off on this machine (%s 1.15 ships them off until they have been tried "
-            "on real lines). To switch them on for everyone" % BRAND)
+            "on real lines). To switch them on for everyone" % _H.BRAND)
     tail = "For one command: `OOMPH_NET_RESERVATIONS=1 oomph reserve …`. Memory, cores and disk can be reserved as usual."
     if os.path.lexists(CONFIG_FILE):
         how, lead, paste = "add \"net_reservations\": true to %s (with sudo)" % CONFIG_FILE, \

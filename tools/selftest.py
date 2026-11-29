@@ -1309,6 +1309,25 @@ for where, got, left_out in MOD_LISTS:
     check(got == want, "the module list in %s names every shipped module (missing %s, unknown %s)" % (
         where, sorted(want - got) or "none", sorted(got - want) or "none"))
 
+# ARCH-5: the parts take the host's names by name; a name of the host defined again in a part means something else
+# there, so a new one must be a decision (these are the facades the host keeps and the part implements)
+def _top_defs(path):
+    out = set()
+    for n in ast.parse(open(path, encoding="utf-8").read()).body:
+        if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+            out.add(n.name)
+        elif isinstance(n, ast.Assign):
+            out |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+    return out
+
+
+_host_defs = _top_defs(os.path.join(ROOT, "daemon", "oomph.py"))
+for _part, _facades in (("oomph_traffic.py", {"_when", "network_info", "public_sample", "quota_low", "run_argv", "run_env"}),
+                        ("oomph_gpu.py", {"_gpu_parts"})):
+    _shadow = (_top_defs(os.path.join(ROOT, "daemon", _part)) & _host_defs) - _facades - {"_H"}
+    check(not _shadow, "%s defines none of oomph's names again beyond its known facades (new: %s)"
+          % (_part, sorted(_shadow) or "none"))
+
 # CLI-B-3 (1.16.0): the history log is appended to in place; a line planted in it is skipped by the readers and goes
 # at the next rewrite; a hard link at its name, or a record older than HISTORY_DAYS at its head, makes that rewrite
 hist = os.path.join(os.environ["OOMPH_LEDGER_DIR"], oomph.HISTORY_FILE)
