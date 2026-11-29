@@ -333,6 +333,14 @@ struct ChartSample: Decodable {
     var jetsam_kills: Int?
     var away: Away?
     var psi: Soft<PSIBlock>?
+    // the resource blocks (Point.take), in the same decode (APP-A-4, 1.16.0: a second decode of every line before);
+    // each one Soft, so a malformed resource field never costs the memory point or another block
+    var cpu: Soft<CPUBlock>?
+    var gpu: Soft<[GPUBlock]>?
+    var disks: Soft<[DiskPool]>?
+    var disk_free_gb: Soft<Double>?
+    var net: Soft<NetBlock>?
+    var net_names: Soft<[Soft<NetName>]>?
 }
 
 /// One line of events.jsonl, reduced to what the chart's hover tooltip shows.
@@ -434,8 +442,8 @@ struct Point: Identifiable {
 
     var used: Double { wired + app + comp }
 
-    /// One sample's resource blocks into this point (ChartSampleR).
-    mutating func take(_ r: ChartSampleR) {
+    /// One sample's resource blocks into this point.
+    mutating func take(_ r: ChartSample) {
         if let c = r.cpu?.v {
             if let b = c.busy { cpu = Float(b); cpuPeak = Float(b) }
             if let x = c.sys { cpuSys = Float(x) }
@@ -446,7 +454,7 @@ struct Point: Identifiable {
             if let a = g.active { gpuBusy = Float(a) }
             if let m = g.mem_gb { gpuMem = Float(m) }
         }
-        if let d = Tile.pool(r.disks?.v).pool?.free_gb { disk = Float(d) } else if let d = r.disk_free_gb { disk = Float(d) }
+        if let d = Tile.pool(r.disks?.v).pool?.free_gb { disk = Float(d) } else if let d = r.disk_free_gb?.v { disk = Float(d) }
         if let n = r.net?.v {
             if let x = Tile.rate(n.down_mbps?.v) { netDown = Float(x); netDownPeak = Float(x) }
             if let x = Tile.rate(n.up_mbps?.v) { netUp = Float(x); netUpPeak = Float(x) }
@@ -485,16 +493,6 @@ struct Point: Identifiable {
         netKey = slice.allSatisfy { $0.netKey == k } ? k : Tile.netMixed
         netTop = slice.last { $0.netTop != nil }?.netTop
     }
-}
-
-/// What a history line carries besides memory, decoded only with the resources on.
-struct ChartSampleR: Decodable {
-    var cpu: Soft<CPUBlock>?
-    var gpu: Soft<[GPUBlock]>?
-    var disks: Soft<[DiskPool]>?
-    var disk_free_gb: Double?
-    var net: Soft<NetBlock>?
-    var net_names: Soft<[Soft<NetName>]>?
 }
 
 /// One reservation of the agents' memory ledger: live (ledger.json) or finished (reservations.jsonl).
@@ -2130,10 +2128,8 @@ final class MachineStore: ObservableObject {
                 if let x = q.mem_full { p.stallFull = Float(x) }
                 if let x = q.limit?.v?.some { p.stallLimit = Float(x) }
             }
-            if let r = try? loadDecoder.decode(ChartSampleR.self, from: d) {
-                p.take(r)
-                if let n = p.netTop { if let k = names[n] { p.netTop = k } else if names.count < 4096 { names[n] = n } }
-            }
+            p.take(s)
+            if let n = p.netTop { if let k = names[n] { p.netTop = k } else if names.count < 4096 { names[n] = n } }
             out.append(p)
         }
         return out

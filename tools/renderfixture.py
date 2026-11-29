@@ -402,6 +402,20 @@ def check(exe):
         ok(pics[0] is not None and pics[0] == pics[1] and len({pics[i] for i in (1, 2, 3) if pics[i]}) == 3,
            "the four resources (the only popup, 1.16.0): no selection is Memory alone; Memory alone, all four on the GPU "
            "and a compact level differ")
+        # one decode per line (APP-A-4, 1.16.0): a malformed resource field costs neither the memory point nor another
+        # block (today's lines with `disks` and `disk_free_gb` broken draw Memory and CPU as the clean ones do)
+        fxb = write(os.path.join(base, "fxb"), scenario="resources")
+        log_b = os.path.join(fxb, "log")
+        for n in os.listdir(log_b):
+            if n.startswith("samples-") and n.endswith(".jsonl"):
+                with open(os.path.join(log_b, n), encoding="utf-8") as f:
+                    rows = [json.loads(x) for x in f if x.strip()]
+                with open(os.path.join(log_b, n), "w", encoding="utf-8") as f:
+                    f.writelines(json.dumps(dict(r, disks="broken", disk_free_gb="x")) + "\n" for r in rows)
+        clean = render(exe, fxr, os.path.join(base, "b-clean.png"), "", sel("cpu", "memory", "cpu"))
+        broken = render(exe, fxb, os.path.join(base, "b-broken.png"), "", sel("cpu", "memory", "cpu"))
+        ok(clean[1] is not None and clean[1] == broken[1], "a day whose lines have a malformed disks and disk_free_gb "
+           "draws Memory and CPU as the clean day does (one decode per line, every resource field soft: APP-A-4)")
         # the network (NET N4, 1.15): its states drawn twice the same; the tile, its chart and "metered?" each show
         fxn = write(os.path.join(base, "fxn"), scenario="network")
         npics = {}
