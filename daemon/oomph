@@ -1,0 +1,13 @@
+#!/usr/bin/python3 -I
+"""The oomph command (ARCH-1): imports oomph.py, from its bytecode, and runs it. Run as a script, oomph.py would be
+compiled on every start (Python never caches a script's bytecode): about 45 ms and 30 MB for every hook, check, MCP
+server and the logger's ledger child. install.sh, linux/install.sh and build-app.sh stamp the version below as they
+stamp oomph.py's: a running MCP server reads it here to see that a newer oomph was installed."""
+VERSION = "dev"
+import os  # noqa: E402
+import sys  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import oomph  # noqa: E402
+
+sys.exit(oomph.main(sys.argv[1:]) or 0)

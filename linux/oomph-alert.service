@@ -12,7 +12,7 @@ Documentation=https://github.com/kleinzeug/oomph
 
 [Service]
 Type=oneshot
-ExecStart=@PY@ -I -B /usr/local/libexec/oomph/oomph.py alert --run-hooks
+ExecStart=@PY@ -I -B /usr/local/libexec/oomph/oomph alert --run-hooks
 DynamicUser=yes
 StateDirectory=oomph-alert
 LoadCredential=alert:/etc/oomph/alert.secret

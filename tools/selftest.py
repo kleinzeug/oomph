@@ -1788,7 +1788,7 @@ if MAC:  # install.sh needs macOS (BSD tools, launchd)
         d = os.path.join(inst, name)
         os.makedirs(os.path.join(d, "skills", "oomph"))
         for f in sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and
-                        n.endswith(".py")) + ["local.oomph.daemon.plist"]:   # every module (ARCH-9)
+                        n.endswith(".py")) + ["oomph", "local.oomph.daemon.plist"]:   # every module, the launcher
             shutil.copy(os.path.join(ROOT, "daemon", f), d)
         for f in ("install.sh", "uninstall.sh"):
             shutil.copy(os.path.join(ROOT, f), d)
@@ -2072,6 +2072,7 @@ if MAC:
           shipped == sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and
                             n.endswith(".py")) and
           os.path.isfile(os.path.join(appd, "Resources", "skills", "oomph", "SKILL.md")) and
+          ('VERSION = "%s"' % want_v) in open(os.path.join(appd, "Resources", "oomph")).read() and
           all(os.path.isfile(os.path.join(appd, "Resources", n)) for n in ("install.sh", "uninstall.sh",
                                                                            "local.oomph.daemon.plist")),
           "build-app.sh keeps its contract: DEST/oomph.app, \"==> \" steps, no pkill under OOMPH_NO_KILL, the version "

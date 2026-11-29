@@ -2088,7 +2088,7 @@ class App:
         self.wake_r, self.wake_w = os.pipe()
         for fd in (self.wake_r, self.wake_w):
             fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_NONBLOCK)
-        self.me = [sys.executable or "/usr/bin/python3", "-I", "-B", os.path.realpath(oomph.__file__)]
+        self.me = oomph.self_argv()
         self.src = Source(log_dir, self.post, clock=self.now, root=os.geteuid() == 0, machines=machines, res=rv is not None)
         self.src.span = span
         self.M = machines                    # None: no machine tabs (oomph_sync missing, root, read-only)

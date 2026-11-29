@@ -181,8 +181,10 @@ inst -d -m 755 "$LIBEXEC" "$PFX/usr/local/bin" "$PFX/Library/Logs/oomph"
 # 1. the new version, complete, in a directory of its own
 NEW=$(mktemp -d "$LIBEXEC/.oomph-new.XXXXXX")
 trap 'rm -rf "$NEW"' EXIT
-# every module (ARCH-9: one glob, not a list kept by hand in eight places); the bundle has them flat beside this script
+# every module (ARCH-9: one glob, not a list kept by hand in eight places); the bundle has them flat beside this script.
+# And the launcher (ARCH-1), the command itself: it imports oomph.py from bytecode instead of compiling it as a script
 inst -m 755 "$SRC"/oomph*.py "$NEW/"
+[ ! -f "$SRC/oomph" ] || inst -m 755 "$SRC/oomph" "$NEW/"
 # from a git checkout: stamp the version like build-app.sh does (the app bundle is stamped already)
 if [ -x "$HERE/tools/version.sh" ]; then
   VER=$(gitver); COMMIT=$(gitver --commit)
@@ -191,6 +193,10 @@ if [ -x "$HERE/tools/version.sh" ]; then
 fi
 # /usr/local/bin/oomph runs this file: its shebang gives Python the prefix and -S (macOS passes every argument)
 /usr/bin/sed -i '' -e "1s|^#!/usr/bin/python3 -I.*|#!/usr/bin/python3 -I -S -X pycache_prefix=$PYC|" "$NEW/oomph.py"
+if [ -f "$NEW/oomph" ]; then   # the launcher: the same shebang, and oomph.py's version (a running MCP server reads it)
+  /usr/bin/sed -i '' -e "1s|^#!/usr/bin/python3 -I.*|#!/usr/bin/python3 -I -S -X pycache_prefix=$PYC|" \
+    -e "s/^VERSION = \".*\"/VERSION = \"$(version_of "$NEW/oomph.py")\"/" "$NEW/oomph"
+fi
 compile_into "$NEW"
 if [ -f "$HERE/skills/oomph/SKILL.md" ]; then
   inst -d -m 755 "$NEW/skills" "$NEW/skills/oomph"
@@ -251,7 +257,9 @@ for l in "$LIBEXEC"/.oomph.link.* "$PFX"/usr/local/bin/.oomph.link.*; do
 done
 
 inst -m 644 "$SRC/local.oomph.daemon.plist" "$PLIST"
-[ "$(readlink "$PFX/usr/local/bin/oomph" 2>/dev/null)" = "$LIB/oomph.py" ] || relink "$LIB/oomph.py" "$PFX/usr/local/bin/oomph"
+CMDFILE="$LIB/oomph.py"
+[ ! -f "$LIBEXEC/$NAME/oomph" ] || CMDFILE="$LIB/oomph"   # the launcher, where this version has one (ARCH-1)
+[ "$(readlink "$PFX/usr/local/bin/oomph" 2>/dev/null)" = "$CMDFILE" ] || relink "$CMDFILE" "$PFX/usr/local/bin/oomph"
 if [ -n "$PFX" ]; then
   echo "oomph: installed $NAME into $PFX"; exit 0
 fi

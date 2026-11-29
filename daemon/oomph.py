@@ -127,6 +127,17 @@ def py_flags():
     return out
 
 
+def self_argv(*args, py=None):
+    """How this oomph starts itself again (ARCH-1): the interpreter (`py`, or this process's), -I -B, this process's
+    own flags (py_flags) and the launcher beside this file, which imports oomph.py from bytecode; oomph.py itself
+    where there is no launcher (a copy of the modules alone)."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    me = os.path.join(here, CMD)
+    if not os.path.isfile(me):
+        me = os.path.realpath(__file__)
+    return [py or sys.executable or "/usr/bin/python3", "-I", "-B"] + py_flags() + [me] + list(args)
+
+
 def _checkout_version():
     """Running straight from a git checkout: derive the version like tools/version.sh. A worktree's .git is a
     file, not a folder (AI-UPGRADE-5: it read 0.0.0-nogit there)."""
@@ -2587,8 +2598,8 @@ def _alert_test_as_runner(hooks):
     run = shutil.which("systemd-run", path="/usr/bin:/bin")
     if os.geteuid() != 0 or os.environ.get("OOMPH_ALERT_INNER") == "1" or not run or not os.path.isdir("/run/systemd/system"):
         return None
-    me = os.path.join(PATHS_HERE["libexec"], "oomph.py")
-    me = me if os.path.isfile(me) else os.path.realpath(__file__)
+    me = next((x for x in (os.path.join(PATHS_HERE["libexec"], CMD), os.path.join(PATHS_HERE["libexec"], "oomph.py"))
+               if os.path.isfile(x)), os.path.realpath(__file__))   # the launcher where installed (ARCH-1)
     cmd = [run, "--quiet", "--wait", "--pipe", "--collect"]
     for prop in _alert_unit_sandbox():
         cmd += ["-p", prop]
@@ -6159,7 +6170,7 @@ def _call_as_user(name, args, kw, inputs):
             raise LedgerError("the machine's ledger %s is kept to group %s, and root without sudo reaches it as "
                               "nobody, who is not in it: reserve with sudo from the account of a member (sudo %s ...)"
                               % (LEDGER_DIR, _group_name(g), CMD))
-    rc, out, err = run_bounded([PY, "-I", "-B", os.path.realpath(__file__), "_ledger-call", name],
+    rc, out, err = run_bounded(self_argv("_ledger-call", name, py=PY),
                                json.dumps(d, default=str).encode(), LIMITS["child"], CHILD_TIMEOUT_S,
                                **_drop_to(user, group))
     res = loads_untrusted(out)
@@ -7116,7 +7127,7 @@ def ledger_tick(s, procs, timeout=TICK_TIMEOUT_S, rates=None, writes=None, gpus=
                 x["gpu"] = round(g, 2)
     payload = json.dumps(dict({"s": s, "procs": rows}, **({"v": 2} if rates is not None else {}),
                               **({"net": net} if net else {})), default=str).encode()
-    rc, out, err = run_bounded([PY, "-I", "-B"] + py_flags() + [os.path.realpath(__file__), "_ledger-refresh"], payload,
+    rc, out, err = run_bounded(self_argv("_ledger-refresh", py=PY), payload,
                                LIMITS["tick"], timeout, **_drop_to("nobody", "nobody"))
     d = loads_untrusted(out)
     if rc != 0 or not isinstance(d, dict):
@@ -8229,7 +8240,7 @@ class _SelfReplace:
             return None
         self.got = got
         try:
-            r = subprocess.run([sys.executable or "/usr/bin/python3", "-I", "-B", real, "mcp", "--selfcheck"],
+            r = subprocess.run([sys.executable or "/usr/bin/python3", "-I", "-B"] + py_flags() + [real, "mcp", "--selfcheck"],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                timeout=self.deadline)
             ok = r.returncode == 0 and r.stdout.startswith(b"ok")
@@ -8257,7 +8268,7 @@ class _SelfReplace:
             os.lseek(fd, 0, os.SEEK_SET)
             os.set_inheritable(fd, True)
             sys.stdout.flush()
-            os.execv(py, [py, "-I", "-B", real, "mcp", "--resume-fd", str(fd), "--watch", self.watch])
+            os.execv(py, [py, "-I", "-B"] + py_flags() + [real, "mcp", "--resume-fd", str(fd), "--watch", self.watch])
         except OSError:
             self.failed = self.got
             try:
@@ -8272,7 +8283,10 @@ def _mcp_resumed(args):
     def arg(name):
         return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else None
     watch = arg("--watch")
-    watch = watch if watch and os.path.isabs(watch) else os.path.abspath(__file__)
+    # the file the server was started by: the command's own path (/usr/local/bin/oomph, a link an install swaps), not
+    # the module's, which sits in the version's own folder under the launcher and is never swapped (ARCH-1)
+    started = sys.argv[0] if sys.argv and os.path.isfile(sys.argv[0]) else __file__
+    watch = watch if watch and os.path.isabs(watch) else os.path.abspath(started)
     fd = arg("--resume-fd")
     if not (fd and fd.isdigit() and 2 < int(fd) < 65536):
         return b"", watch
@@ -8812,10 +8826,11 @@ def _registered_path():
     this oomph, else this script itself. A link that stays put survives updates."""
     import shutil
     mine = os.path.realpath(__file__)
+    ours = {mine, os.path.join(os.path.dirname(mine), CMD)}   # oomph.py, or the launcher beside it (ARCH-1)
     user_bin = os.path.expanduser(PATHS_HERE.get("user_bin") or "") or None
     for c in ("/usr/local/bin/oomph", "/usr/bin/oomph", user_bin, shutil.which(CMD)):
         if c and os.path.exists(c) and (c == "/usr/local/bin/oomph" and sys.platform == "darwin"
-                                        or os.path.realpath(c) == mine):
+                                        or os.path.realpath(c) in ours):
             return c
     return mine
 
@@ -8913,6 +8928,14 @@ def _main(argv):
     if m:  # another machine's mirror, read only (roadmap 01 §9)
         return _rmod().cmd_machine(*m)
     c, rest = argv[0], argv[1:]
+    if __name__ == "__main__" and c in ("mcp", "serve", "remote") and sys.executable and \
+            os.path.isfile(os.path.join(HERE, CMD)):
+        # a long-lived command started by oomph.py's own name (an older registration, an old share plist): start
+        # again through the launcher, as an import of the bytecode, not a compiled script whose memory stays for the
+        # server's life (ARCH-1); an MCP server keeps watching the file it was started by
+        more = ["--watch", os.path.abspath(sys.argv[0])] if c == "mcp" and "--watch" not in rest else []
+        sys.stdout.flush()
+        os.execv(sys.executable, self_argv(*(argv + more)))
     if c == "status":
         return cmd_status_json() if "--json" in rest else cmd_status()
     if c == "check":

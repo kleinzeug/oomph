@@ -912,6 +912,7 @@ provider only if its owner allowed it there (`sudo oomph share ai on`; off by de
 ## Layout
 
 ```
+daemon/oomph                      the command: imports oomph.py from its bytecode (installed as /usr/local/bin/oomph)
 daemon/oomphd.py                  the sampler daemon (root)
 daemon/oomph.py                   CLI, summaries and HTML reports (shared with the daemon), the path table
 daemon/oomph_darwin.py            everything that measures a Mac (the backend the daemon and CLI call)

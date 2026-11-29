@@ -2293,7 +2293,7 @@ def serve_listen(spec, now=None):
             c, _ = s.accept()
         except OSError:
             continue
-        argv = [sys.executable, "-I", "-B", os.path.abspath(oomph.__file__), "serve", "--inetd"]
+        argv = oomph.self_argv("serve", "--inetd")
         pid = os.fork()
         if pid == 0:
             try:
@@ -2562,11 +2562,17 @@ def ensure_dirs(sh, uid, gid):
 
 
 def share_plist(port):
+    """The share service's LaunchDaemon: the installed launcher (ARCH-1) with the bytecode prefix of the install
+    (CLI-A-1), through the link every install swaps; oomph.py itself with no launcher (an install before 1.15.11)."""
     import plistlib
+    lib = oomph.PATHS_HERE["libexec"]
+    me = os.path.join(lib, oomph.CMD)
+    pyc = os.path.join(os.path.dirname(lib), "oomph_pyc")
+    flags = ["-S", "-X", "pycache_prefix=%s" % pyc] if os.path.isdir(pyc) else []
     return plistlib.dumps({
         "Label": LABEL, "UserName": ROLE, "GroupName": ROLE,
-        "ProgramArguments": [oomph.PY, "-I", "-B", os.path.join(oomph.PATHS_HERE["libexec"], "oomph.py"),
-                             "serve", "--inetd"],
+        "ProgramArguments": [oomph.PY, "-I", "-B"] + flags +
+                            [me if os.path.isfile(me) else os.path.join(lib, "oomph.py"), "serve", "--inetd"],
         "Sockets": {"Listeners": {"SockServiceName": str(port)}},
         "inetdCompatibility": {"Wait": False, "Instances": 12},
         "StandardErrorPath": "/dev/null", "Nice": 5, "LowPriorityIO": True})
