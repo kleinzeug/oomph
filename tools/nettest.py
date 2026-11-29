@@ -692,6 +692,28 @@ r3 = subprocess.run([PY, "-I", "-B", OOMPH, "serve"], capture_output=True, text=
 check(r.returncode == r2.returncode == r3.returncode == 2 and "without --once" in r.stderr and "--bogus" in r2.stderr,
       "remote sync --into without --once, an unknown option, serve without a mode: exit 2 with the usage")
 
+# MACHINES-2: the live stream's mark is read incrementally (stat-gated, only appended bytes) and must equal a
+# fresh server's full tail read after every append, a half-written line included; newest() is kept while unchanged
+md2 = os.path.join(TMP, "marks2")
+os.makedirs(md2)
+day2 = os.path.join(md2, "samples-2026-11-20.jsonl")
+rows2 = [json.dumps({"t": 1795100000.0 + 30 * i, "ram_gb": 16, "pad": "x" * 3000}).encode() + b"\n" for i in range(800)]
+with open(day2, "wb") as f:
+    f.writelines(rows2[:700])
+srv2, diffs2 = net.Server(log_dir=md2), []
+for i, row in enumerate(rows2[700:]):
+    parts = (row[:len(row) // 2], row[len(row) // 2:]) if i % 9 == 4 else (row,)
+    for part in parts:
+        with open(day2, "ab") as f:
+            f.write(part)
+        a, b = srv2.marks().get("samples"), net.Server(log_dir=md2).marks().get("samples")
+        if a != b:
+            diffs2.append((i, a and a[2:], b and b[2:]))
+n2a, n2b = srv2.newest(), srv2.newest()
+check(not diffs2 and srv2.marks()["samples"][3] == 1795100000.0 + 30 * 799 and n2a == n2b and n2a[0] == srv2._newest[1][0],
+      "share server: the live mark read from appended bytes only equals a full tail read after each append, "
+      "a half-written line too; newest() is kept while the files are unchanged (%s)" % diffs2[:2])
+
 shutil.rmtree(TMP, ignore_errors=True) if not os.environ.get("NETTEST_KEEP") else print("kept", TMP)
 print("\n%s" % ("FAILED (%d)" % len(failures) if failures else "all protocol checks passed"))
 sys.exit(1 if failures else 0)

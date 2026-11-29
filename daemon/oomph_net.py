@@ -842,11 +842,20 @@ class Server:
         return None
 
     def newest(self):
-        """(t, interval) of the newest sample on disk, (None, 30) when there is none."""
+        """(t, interval) of the newest sample on disk, (None, 30) when there is none. Kept while the two newest
+        files are unchanged (MACHINES-2: every ping, page and subscribe parsed 2 MB of samples again)."""
         files = self.day_files()
         cur, _ = self.current()
         iv = ((cur or {}).get("daemon") or {}).get("interval")
         iv = iv if oomph._num(iv, 1, 3600) else 30
+        key = (iv, tuple((path, _stamp(path)) for _, path in files[-2:]))
+        if getattr(self, "_newest", None) and self._newest[0] == key:
+            return self._newest[1]
+        got = self._newest_read(files, iv)
+        self._newest = (key, got)
+        return got
+
+    def _newest_read(self, files, iv):
         for _, path in reversed(files[-2:]):
             t = None
             if path.endswith(".gz"):
@@ -911,30 +920,55 @@ class Server:
         out = {}
         files = self.day_files()
         if files and not files[-1][1].endswith(".gz"):
-            path = files[-1][1]
-            f = _open_regular(path)
-            try:
-                if f is None:
-                    raise OSError("not a regular file")
-                with f:
-                    st = os.fstat(f.fileno())
-                    size = st.st_size
-                    f.seek(max(0, size - 4 * ITEM["sample_raw"]))
-                    chunk = f.read(4 * ITEM["sample_raw"])
-                end = chunk.rfind(b"\n") + 1
-                last = None
-                for line in chunk[:end].split(b"\n"):
-                    s = _untrusted(line) if line else None
-                    if isinstance(s, dict) and oomph._t(s.get("t")):
-                        last = s["t"]
-                out["samples"] = (path, st.st_ino, size - (len(chunk) - end), last)
-            except OSError:
-                pass
+            m = self._samples_mark(files[-1][1])
+            if m is not None:
+                out["samples"] = m
         for name in ("events.jsonl", "incidents"):
             out[name] = _stamp(self.path(name))
         out["ledger"] = (_stamp(os.path.join(self.ledger_dir, "ledger.json")),
                          _stamp(os.path.join(self.ledger_dir, oomph.HISTORY_FILE)))
         return out
+
+    def _samples_mark(self, path):
+        """(path, inode, the length up to its last complete line, that line's t) of the newest day file, gated on
+        stat (MACHINES-2): the same file at the same size is not read again, a grown one only from where the
+        last mark ended; a new file, a shorter one or the first call reads its last 2 MB."""
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return None
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        c = getattr(self, "_mark", None)   # (path, inode, size seen, mark)
+        if c and c[0] == path and c[1] == st.st_ino and c[2] == st.st_size:
+            return c[3]
+        grown = c and c[0] == path and c[1] == st.st_ino and st.st_size > c[3][2]
+        start = c[3][2] if grown else max(0, st.st_size - 4 * ITEM["sample_raw"])
+        f = _open_regular(path)
+        if f is None:
+            return None
+        try:
+            with f:
+                fst = os.fstat(f.fileno())
+                if fst.st_ino != st.st_ino:      # replaced between the stat and the open: read it next second
+                    return None
+                f.seek(start)
+                chunk = f.read(min(fst.st_size - start, 4 * ITEM["sample_raw"]) if grown else 4 * ITEM["sample_raw"])
+                size = start + len(chunk)
+        except OSError:
+            return None
+        if grown and size - start > 4 * ITEM["sample_raw"] - 1:
+            self._mark = None              # (more appended than one read holds: start over from the tail)
+            return self._samples_mark(path)
+        end = chunk.rfind(b"\n") + 1
+        last = c[3][3] if grown else None
+        for line in chunk[:end].split(b"\n"):
+            s = _untrusted(line) if line else None
+            if isinstance(s, dict) and oomph._t(s.get("t")):
+                last = s["t"]
+        mark = (path, st.st_ino, start + end if end else (c[3][2] if grown else start), last)
+        self._mark = (path, st.st_ino, size, mark)
+        return mark
 
     def poll(self):
         """The notifications a subscription has due now (roadmap 01 §5.4): complete lines
