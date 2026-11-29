@@ -3604,7 +3604,7 @@ def cmd_resources(args):
         return 2
     s = resource_sample(measure=True)
     try:
-        c = coordination(holder_for()["pid"], s)
+        c = coordination(holder_for()["pid"], s, net=True)
     except Exception:  # the ledger is a bonus here too
         c = None
     r = _resources(s, c)
@@ -6886,12 +6886,13 @@ def set_watch(rid, pid):
 
 
 @_unprivileged(inputs=True)
-def coordination(mine=None, s=None):
+def coordination(mine=None, s=None, net=False):
     """Current reservations (refreshed), seen from session `mine`: what others hold or wait for. Asked without a
     sample (`oomph reservations`, MCP, `oomph run`'s refresh), without the logger's list of disks and with disk
     space reserved, every pool is read live (what is left on each); with an NVIDIA card reserved and no logger, the
     cards are (nvidia-smi). Never for `check` or the hook, which hand in their sample: their cost stays what it was
-    (02 §7.4: the hook never touches a volume)."""
+    (02 §7.4: the hook never touches a volume). `net`: the line's pools with a given sample too (`oomph resources`;
+    until 1.15.5 it called the line not reservable while no network grant was held)."""
     given = s is not None
     s, procs, now = _decide_inputs(s)
     if not given and disk_reservable() and not (isinstance(s.get("disks"), list) and not s.get("disks_partial")) \
@@ -6918,7 +6919,7 @@ def coordination(mine=None, s=None):
                     "reserved": round(d["reserved"], 1), "available": round(max(0.0, d["left"]), 1)}
                 for k, d in disk_view(s, L["leases"])[0].items()} if disk_reservable() else {}
         net = _T().coord_net(L["leases"], s, now) if any(_net_parts(r) for r in L["leases"]) or (
-            not given and net_reservations_on()) else None  # the line (NET 12.13); check and the hook: grants only
+            (not given or net) and net_reservations_on()) else None  # the line (NET 12.13); check and the hook: grants only
         return {
             "free_gb": st["free_gb"], "margin_gb": st["margin_gb"], "reserved_gb": st["reserved_gb"],
             "available_gb": st["available_gb"], "grantable_gb": st["available_gb"], "ledger": ledger_info(),

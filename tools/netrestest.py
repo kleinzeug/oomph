@@ -138,7 +138,7 @@ try:
         rc = oomph.cmd_reserve(["--net", "40G", "--for", "x", "--json"])
         rc_run = oomph.cmd_run(["--net-rate", "100M", "--", "/usr/bin/true"])
     plain = T.net_switch_text("oomph: REFUSED — ")
-    paste = [x.strip() for x in plain.splitlines() if "net_reservations" in x and ("sudo" in x or x.strip() == oomph.CONFIG_FILE)]
+    paste = [x.strip() for x in plain.splitlines() if x.strip().startswith("sudo ") or x.strip() == oomph.CONFIG_FILE]
     check(off["status"] == "refused" and off.get("switch") == "net_reservations" and "switched off" in off["advice"]
           and oomph.CONFIG_FILE in off["advice"] and "OOMPH_NET_RESERVATIONS=1" in off["advice"]
           and rc == 75 and json.loads(out.getvalue())["switch"] == "net_reservations" and rc_run == 75
@@ -558,6 +558,10 @@ try:
           and "left to reserve" in T.resources_tail({"network": chk["network"]}),
           "the network object and `oomph resources` say the line is reservable, or that the switch is off")
     oomph.release(mc["id"])
+    idle = oomph.network_info(sample(), oomph.coordination(H[0]["pid"], sample(), net=True))
+    check(idle["reservable"] is True and bool(idle["room"]) and idle["room"][0] > 0,
+          "`oomph resources` (a given sample) calls the line reservable with no network grant held (until 1.15.5 only "
+          "a grant made it count the pools) (%s)" % [idle.get("reservable"), idle.get("room")])
     hist = oomph._mcp_call("reservation_history", {"resource": "net"})
     check(hist["reservations"] and all(set(x["res"]) & {"net", "net_gb", "net_up"} for x in hist["reservations"])
           and C[5:] not in json.dumps(hist) and all(str(x["res"].get("net_network") or "net-").startswith("net-")
