@@ -2830,11 +2830,17 @@ final class Store: ObservableObject {
     // privileges), so they always match the app's version, even before Update.
     var cliPath: String {
         // the launcher (ARCH-1), which imports oomph.py from the bundle's bytecode (ARCH-2); oomph.py where a bundle
-        // has none
+        // has none. The installed CLI only where the bundle has neither, and only of this app's minor (1.16.0: a
+        // minor is a format line; another one's flags and files are not this app's): else the bundle's path, and
+        // the run fails rather than ask another format
         let res = Bundle.main.resourcePath ?? ""
-        for p in [res + "/oomph", res + "/oomph.py", "/usr/local/libexec/oomph/oomph"]
-        where FileManager.default.fileExists(atPath: p) { return p }
-        return "/usr/local/libexec/oomph/oomph.py"
+        let fm = FileManager.default
+        for p in [res + "/oomph", res + "/oomph.py"] where fm.fileExists(atPath: p) { return p }
+        func minor(_ v: String?) -> String? { v.map { $0.split(separator: ".").prefix(2).joined(separator: ".") } }
+        if let mine = minor(bundledVersion), minor(installedVersion) == mine {
+            for p in ["/usr/local/libexec/oomph/oomph", "/usr/local/libexec/oomph/oomph.py"] where fm.fileExists(atPath: p) { return p }
+        }
+        return res + "/oomph"
     }
 
     func runCLI(_ args: [String]) {
