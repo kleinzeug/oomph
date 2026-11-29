@@ -203,6 +203,7 @@ Each finding's commit names its id; `git log --grep <ID>` finds it.
 | 1.15.9 (wave 0) | LOGGER-9 (bytecode compiled visibly, CI asserts it, the logger stopped last), TESTS-3 (`tools/testkit.py`), ARCH-9 step 1 (the module-list guard), AI-UPGRADE-1 (the build contract, `app/*.swift`), plus `tools/measure.py` for the gates |
 | 1.15.10 (wave 1) | Bugs: NETGPU-3, LINUX-3, PARITY-4 (1-3, `limit_stall` removed), APP-B-10, LOGGER-2 (1), PARITY-3 (1), VIEW-4 (1), VIEW-5, VIEW-9, AI-UPGRADE-2, AI-UPGRADE-9, AI-UPGRADE-5 (1-2), TOP-1 (the `--once --machine` window). Cheap performance: MACHINES-2, LOGGER-3, LOGGER-1 (a), LOGGER-11 (1-2, plus `daemon.sample_ms`), AI-UPGRADE-4, TESTS-8, TESTS-9. Hygiene: CLI-B-7, ARCH-6 (1), NETGPU-9, VIEW-10, TOP-9, LINUX-4, PARITY-6 (1), PARITY-8 (1-2). And an oomph top status that gives way to its head |
 | 1.15.11 (wave 2) | ARCH-9 step 2 (the installers on a glob), CLI-A-1 (the root-owned bytecode prefix with `-S` on every installed command line, the stdlib compiled once), ARCH-3 (one module copy), ARCH-1 (the launcher `daemon/oomph`, `self_argv`), ARCH-2 (bytecode in the bundle, the app runs its CLI through the bundled launcher), CLI-B-10 (`_sibling`) |
+| 1.15.12 (wave 3) | CLI-B-5 (a) (the phase split), CLI-B-3 (a, d) (one history write per session, writer-only numbering), MACHINES-1 (the mirror appends), MACHINES-3 (the samples page's time probe), MACHINES-4 (ledger notes), APP-A-5 (the history merge kept by stamp), APP-A-4 (c) (only the shown tab reloads), APP-B-11 (the closed popup's tick), TOP-3 (column aggregation), TESTS-2 (two macOS jobs), TESTS-4 (pooled sub-suites), TESTS-6 (settled keys) |
 
 ### Decision log
 
@@ -218,6 +219,9 @@ Each finding's commit names its id; `git log --grep <ID>` finds it.
 | 2026-11-29 | VIEW-10 | Aligning Swift's `Tile.waiting` with Python's queue rule is left to PARITY-1 | The logger computes the tiles in 1.16.0; one rule then |
 | 2026-11-29 | TOP-9 | The ui/overlay keys' comment block is not written | Documentation only; the named tuple and the initialised fields carry the value |
 | 2026-11-29 | PARITY-8 | `axis_start` moves to oomph_view but oomph top keeps deriving the start from `mirror_gaps` | Its docstring already says the two agree; wiring it into the feed is TOP-1's model unification (wave 4) |
+| 2026-11-29 | TESTS-1 | Not done: the tag trigger stays | The release flow tags a commit behind main's head (each wave's commits continue while the previous release waits to be installed), so without the tag's own run a release would have no CI run, and that run is the gate for the installer's password dialog |
+| 2026-11-29 | TOP-2 | Step 1 (the shared `sample_fields`) is not done | About 10 % of a day's parse; ARCH-10's slim day files (1.16.0) take the parse from 190 to 23 ms per day |
+| 2026-11-29 | toptest | The budget's 58 MB "from the checkout" is borderline before and after the refactor (58.8 MB measured at 1.15.9, 57.1 MB at 1.15.12 alone) | A pre-existing margin, not a regression; the 40 MB of an install is the design budget and holds |
 | 2026-11-29 | roottest | A relative `config.json` open is not a ledger open | The dry run failed 14 checks on any Mac with `/Library/Application Support/oomph/config.json` (this one); the file is read through its own folder's descriptor |
 
 ### Measured after
