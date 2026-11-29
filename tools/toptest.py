@@ -557,6 +557,28 @@ def test_inspect_mouse():
           "inspects that column; motion and the right button do nothing; a row is selected, clicked again it opens; "
           "the wheel over a list scrolls it; a caption moves into its list (%s)" % [acts, c_click, c_after, first, again,
                                                                                     in_inc, wheel, u2.get("focus")])
+    # VIEW-4: with another resource in the chart (its word, not " Memory ", in the edge) a span click lands on the
+    # span drawn under it, at every focus
+    base4 = tempfile.mkdtemp(prefix="oomph-toptest-span-")
+    try:
+        log4, led4 = topfixture.write_fixture(os.path.join(base4, "d"), "network")
+        oomph.LEDGER_DIR = led4
+        bad4 = []
+        for focus in ("memory", "cpu", "gpu", "disk", "net"):
+            m4 = T.load_model("6h", NOW, log_dir=log4, live=False, rv={"sel": ["memory", focus], "focus": focus})
+            m4.update(host="studio", os="macOS 27.2")
+            P4 = V.layout(m4, 160, 40)
+            row = V.render(m4, 160, 40, caps, {"span": "6h"}).text().split("\n")[P4["box_y"]]
+            for key in ("inf", "24h", "6h", "1h"):
+                hit = [h for h in V.span_hits(P4, {"span": "6h"}, g, title=V.chart_title(m4)) if h[0] == key]
+                want = g["inf"] if key == "inf" else key
+                got = row[hit[0][1]:hit[0][2] + 1].strip() if hit else None
+                act = V.mouse({"span": "6h"}, m4, P4, g, 0, hit[0][1] + 1, P4["box_y"]) if hit else None
+                if got != want or act != ("span", key):
+                    bad4.append((focus, key, got, act))
+    finally:
+        shutil.rmtree(base4, ignore_errors=True)
+    check(not bad4, "mouse: a span click lands on the span drawn there whatever resource has the chart (%s)" % bad4[:3])
     evs = []
     d = T.Decoder(evs.append, mouse=lambda: True)
     d.feed(b"\x1b[<0;12;8M\x1b[<0;12;8m\x1b[<65;3;4M", 0.0)

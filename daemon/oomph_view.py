@@ -4662,12 +4662,18 @@ def draw_inspect(fr, model, ui, P, caps, g):
 
 
 # ------------------------------------------------------------------ the mouse (04 §3.10): buttons and the wheel, no motion
-def span_hits(P, ui, g, w=None):
-    """[(span key, first column, last column)] of the span selector in the chart's top edge."""
+def chart_title(model):
+    """The title draw_body puts in the chart's top edge: the focused resource's word, else Memory."""
+    return RES_WORDS[rv_shown(model)[1]] if model.get("rv") else "Memory"
+
+
+def span_hits(P, ui, g, w=None, title="Memory"):
+    """[(span key, first column, last column)] of the span selector in the chart's top edge, after `title` as
+    draw_chart_head draws it (VIEW-4: " CPU " is 3 cells narrower than " Memory ")."""
     x, w = 0, P["lw"] if w is None else w
     cx = x + 2
-    if w >= 100:
-        cx += tw(" Memory ") + 1
+    if title and w >= 100:
+        cx += tw(" %s " % title) + 1
     labels = [(k, " %s " % (g["inf"] if k == "inf" else k)) for k in SPAN_ORDER]
     if cx + sum(len(lab) for _, lab in labels) > x + w - 2:
         labels = [(k, "%s%s%s" % (g["more_l"], lab.strip(), g["more_r"])) for k, lab in labels if k == ui["span"]]
@@ -4715,7 +4721,7 @@ def mouse(ui, model, P, g, button, x, y):
     if button & 3 != 0:                              # the middle and right buttons do nothing
         return None
     if y == P["box_y"]:
-        for key, a, b in span_hits(P, ui, g):
+        for key, a, b in span_hits(P, ui, g, title=chart_title(model)):
             if a <= x <= b:
                 return ("span", key)
         return None
