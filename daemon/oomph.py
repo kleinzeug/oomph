@@ -8397,6 +8397,14 @@ def doctor():
             VERSION, " and the logger" if fresh else ""))
     else:
         add("versions", "note", "this is %s (%s); nothing installed" % (VERSION, HERE))
+    lib = os.path.realpath(PATHS_HERE["libexec"])
+    try:
+        pyc = [n for n in os.listdir(os.path.join(lib, "__pycache__")) if n.startswith("oomph.") and n.endswith(".pyc")]
+    except OSError:
+        pyc = []
+    if inst and os.path.isfile(os.path.join(lib, "oomph.py")) and not pyc:
+        add("bytecode", "warn", "the installed copy (%s) has no bytecode: every command compiles from source, "
+            "slower and with more memory" % lib, "sudo ./install.sh again" if mac else "sudo linux/install.sh --system again")
 
     add(*_doctor_ledger(root))
 

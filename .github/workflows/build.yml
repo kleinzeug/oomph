@@ -51,13 +51,6 @@ jobs:
         # the full-screen program in a pseudo-terminal (tools/toptest.py).
         run: /usr/bin/python3 -I -B tools/selftest.py
 
-      - name: oomph top for a minute
-        # The budget of the terminal dashboard (roadmap 04 §4.9): installed as install.sh installs it
-        # (compiled), a minute at 160 x 48 on 14 days of data with a sample every 10 s, in a
-        # pseudo-terminal: under 1 % of a core and 40 MB peak resident; the numbers are in the log. A shared
-        # runner gets a margin: over 1 % warns, over 1.5 % fails (three times the logger's rate, so still strict).
-        run: /usr/bin/python3 -I -B tools/toptest.py --minute
-
       - name: Root test (H0)
         # As real root (the runner has passwordless sudo): neither the daemon nor
         # `sudo oomph reserve` opens anything in the world-writable ledger directory,
@@ -83,6 +76,14 @@ jobs:
           sudo ./install.sh
           ls -la /usr/local/libexec
           test "$(readlink /usr/local/libexec/oomph)" = "oomph-$VER"
+          # the install's bytecode (none of 14 installs on a real Mac had any before 1.15.9)
+          ls -la /usr/local/libexec/oomph/__pycache__/
+          ls /usr/local/libexec/oomph/__pycache__/oomph.cpython-*.pyc
+          # The budget of the terminal dashboard (roadmap 04 §4.9), on the tree install.sh produced: a minute at
+          # 160 x 48 on 14 days of data with a sample every 10 s, in a pseudo-terminal: under 1 % of a core and
+          # 40 MB peak resident; the numbers are in the log. A shared runner gets a margin: over 1 % warns, over
+          # 1.5 % fails (three times the logger's rate, so still strict).
+          /usr/bin/python3 -I -B tools/toptest.py --minute --installed /usr/local/libexec/oomph
           test -f "/usr/local/libexec/oomph-$OLDV/oomphd.py"
           test "$(/usr/local/bin/oomph version)" = "$VER"
           sudo launchctl print system/local.oomph.daemon | grep -q "state = running"

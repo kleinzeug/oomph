@@ -123,8 +123,14 @@ s = re.sub(r"\A#![^\n]*", "#!%s -I" % py, s, count=1)
 s = re.sub(r"(?m)^VERSION = \"dev\".*$", "VERSION = \"%s\"" % ver, s, count=1)
 s = re.sub(r"(?m)^COMMIT = \"\".*$", "COMMIT = \"%s\"" % commit, s, count=1)
 open(p, "w").write(s)' "$NEW/oomph.py" "$VER" "$COMMIT" "$PY"
-# bytecode, once: every command imports instead of compiling, and oomph top starts again on it
-(umask 022; "$PY" -I -m compileall -q "$NEW" >/dev/null 2>&1) || true
+# bytecode, once: every command imports instead of compiling, and oomph top starts again on it. Said out loud,
+# not fatal: a cache that fails to build costs speed and memory, not function.
+(umask 022; "$PY" -I -m compileall -q "$NEW" >/dev/null) || true
+if ls "$NEW"/__pycache__/oomph.*.pyc >/dev/null 2>&1; then
+  echo "oomph: bytecode compiled ($(ls "$NEW"/__pycache__/*.pyc | wc -l | tr -d ' ') modules)"
+else
+  echo "oomph: warning: no bytecode: every command compiles from source (slower, more memory)" >&2
+fi
 chmod 755 "$NEW" "$NEW/oomph.py" "$NEW/oomphd.py"
 [ "$SYSTEM" = 0 ] || chmod -R go-w,a+rX "$NEW"   # root's code: nobody else may change what the service runs
 NAME="oomph-$(printf '%s' "$VER" | tr -c 'A-Za-z0-9._+-' '_')"
