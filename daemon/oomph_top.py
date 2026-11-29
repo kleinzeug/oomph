@@ -14,7 +14,6 @@ import base64
 import collections
 import errno
 import fcntl
-import gzip
 import json
 import math
 import os
@@ -951,6 +950,7 @@ class Feed:
         self.events, self.cevents = [], []
         self.live, self.live_pts, self.live_at = None, [], -1e9
         self.loaded_all = False
+        self.pts_v, self.last_t = 0, None   # the points' version (a frame's cache key), the newest sample's time
 
     def _sig(self, path):
         try:
@@ -982,7 +982,7 @@ class Feed:
             sp = view.SPANS.get(span)
             cols, older = self.history.series(now, now - (sp or 400 * 86400))
             self.pts, self.gaps = multires_cols(cols, now), gaps_cols(cols[0])
-            self.pts_v = getattr(self, "pts_v", 0) + 1
+            self.pts_v += 1
             T = cols[0]
             self.first = T[0] if len(T) else None
             if older and len(T):
@@ -1031,7 +1031,7 @@ class Feed:
     def model(self, now):
         """The model for render(), as load_model builds it for --once."""
         s, logger, logger_t, interval = self.cur, "ok", None, 30
-        pts, gaps, first, pv = self.pts or [], list(self.gaps or []), self.first, getattr(self, "pts_v", None)
+        pts, gaps, first, pv = self.pts or [], list(self.gaps or []), self.first, self.pts_v
         if s is None and not self.remote:
             logger = "off"
             s = self.live
@@ -1047,7 +1047,7 @@ class Feed:
                 logger, logger_t = "silent", s["t"]
         cur = readings(s) if s else None
         m = dict(now=now, brand=oomph.BRAND, host=host_name(), os=os_name(), ram=cur["ram"] if cur else None, pts=pts,
-                 first=first, gaps=gaps, last_t=getattr(self, "last_t", None), res=self.res,
+                 first=first, gaps=gaps, last_t=self.last_t, res=self.res,
                  blocks=self.blocks, incidents=self.incidents, incidents_90d=self.n90, cur=cur,
                  events=self.events, cevents=self.cevents, logger=logger, logger_t=logger_t, interval=interval,
                  ledger_state=self.lstate, log_dir=self.log_dir,
@@ -2064,6 +2064,11 @@ def detected_text(c, auto, size):
         dot, c.glyphs, dot, c.theme, " (auto)" if auto.get("theme") else "", dot, size[0], size[1])
 
 
+# a child the dashboard started and still reads (copy, the connect and the remote's commands): its process, what it
+# is, what it carries, and when a copy is given up (TOP-9: it was an anonymous 4-tuple)
+Child = collections.namedtuple("Child", "p kind data deadline")
+
+
 class App:
     """The full-screen dashboard (04 §4.9): one thread that answers keys and draws, and the worker
     (Source) that reads. A key redraws at once; data at most twice a second; the clock and the ages
@@ -2241,7 +2246,7 @@ class App:
             nowm = time.monotonic()
             due = [self.next_tick, self.resize_at if "resize" in self.flags else None,
                    self.note_until if self.ui.get("note") else None, self.decoder.next_timeout(),
-                   nowm + (0.1 if any(c[3] for c in self.children) else 0.5) if self.children else None,
+                   nowm + (0.1 if any(c.deadline for c in self.children) else 0.5) if self.children else None,
                    self.data_at + 0.5 if not self.models.empty() else None]
             wait = max(0.0, min([d for d in due if d is not None]) - nowm)
             kids = [self.add.fileno()] if self.add is not None and self.add.fileno() is not None else []
@@ -2956,7 +2961,7 @@ class App:
             return
         if kind == "ask":
             if k in ("up", "down"):
-                ov["sel"] = 1 - ov.get("sel", 0) if k in ("up", "down") else ov.get("sel", 0)
+                ov["sel"] = 1 - ov.get("sel", 0)
             elif k == "enter" and self.add is not None:
                 back = ov.get("back") or {"kind": "connect", "text": ""}
                 self.add.answer("new" if ov.get("sel", 0) == 0 else "replace:" + ov["mid"])
@@ -3157,7 +3162,7 @@ class App:
                 p.stdin.close()
             except OSError:
                 pass
-        self.children.append((p, kind, data, time.monotonic() + 3.0 if kind == "copy" else None))
+        self.children.append(Child(p, kind, data, time.monotonic() + 3.0 if kind == "copy" else None))
         return True
 
     def reap(self, nowm):
@@ -3165,7 +3170,7 @@ class App:
         for p, kind, data, deadline in self.children:
             rc = p.poll()
             if rc is None and (deadline is None or nowm < deadline):
-                keep.append((p, kind, data, deadline))
+                keep.append(Child(p, kind, data, deadline))
                 continue
             if rc is None:
                 try:
