@@ -124,20 +124,10 @@ if MAC:
         del spawned[:]
         db.sample()
         steady = [x for x in spawned if x != "diskutil"]   # (asked once per disk, one a sample, until each answered)
-        idle_reg = {"name": "Apple M", "now": 0, "mem": 0, "alloc": 0, "usage": True, "clients": {1: (os.getpid(), 5000)}}
-        real_reg, regs = P.gpu_registry, []
-        P.gpu_registry = lambda: regs.append(1) or [dict(idle_reg, clients=dict(idle_reg["clients"]))]
-        try:
-            for _ in range(3):
-                g_idle = db.sample().get("gpu")
-        finally:
-            P.gpu_registry = real_reg
     finally:
         subprocess.Popen.__init__ = real_popen
     FORK_BUDGET = 5   # vm_stat, ioreg (idle time), ioreg (GPU registry, while it works), route, nice (nettop)
-    check(len(steady) <= FORK_BUDGET and len(regs) == 1 and g_idle and g_idle[0].get("util") == 0.0,
-          "a steady sample forks at most %d children (%s); an idle GPU's registry is read once, its block held "
-          "(%d reads in 3 samples)" % (FORK_BUDGET, steady, len(regs)))
+    check(len(steady) <= FORK_BUDGET, "a steady sample forks at most %d children (%s)" % (FORK_BUDGET, steady))
 
 # --- jetsam exits via `log show` polling: parsed, deduplicated across overlapping windows
 real_run = oomphd.run
@@ -2211,6 +2201,20 @@ if MAC:
           % (g0.get("util"), g1.get("util")))
     sp.gpu_registry = lambda: None
     check("gpu" not in m.read({})[0], "gpu: a registry that cannot be read costs the block, nothing else")
+    # LOGGER-11: while the clients say the GPU idles, the registry is read at most once a minute, its block held
+    sp, regs = StubPlat(), []
+    idle_reg = json.loads(json.dumps(greg["accelerator"], default=list))
+    idle_reg[0]["clients"] = {int(k): tuple(v) for k, v in idle_reg[0]["clients"].items()}
+    sp.gpu_registry = lambda: regs.append(1) or [dict(idle_reg[0], clients=dict(idle_reg[0]["clients"]))]
+    m = oomphd.Meter(sp)
+    utils = []
+    for _ in range(9):
+        g = (m.read({}, ram_gb=36)[0].get("gpu") or [{}])[0]
+        utils.append((g.get("src"), g.get("util")))
+        sp.up += 10.0
+    check(len(regs) == 3 and utils[1] == ("clients", 0.0) and utils[2] == utils[1],
+          "gpu: an idle GPU's registry is read twice to know it idles, then once a minute, its block held between "
+          "(%d reads in 9 samples 10 s apart: %s)" % (len(regs), utils[:3]))
     # the safety net: the clients' figure 30 points from the driver's for five minutes, and the device reads rung 3
     sp, n_calls = StubPlat(), [0]
 
