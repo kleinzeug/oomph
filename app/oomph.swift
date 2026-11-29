@@ -1366,154 +1366,9 @@ enum LinuxTab {
         }
     }
 
-    /// One tile: its figure, a small grey figure after it, its label, a line under it (the group tile's name),
-    /// its tooltip, and whether the figure is red.
-    struct Cell: Equatable {
-        var label: String
-        var value: String
-        var small: String? = nil
-        var sub: String? = nil
-        var help = ""
-        var red = false
-    }
-
     static func gb(_ x: Double) -> String { String(format: "%.1f GB", x) }
     /// A stall figure: one decimal under 10 %, whole numbers above.
     static func pct(_ x: Double) -> String { x < 9.95 ? String(format: "%.1f %%", x) : String(format: "%.0f %%", x) }
-
-    /// Does the stall pair fit the 96 pt column (03 §3.9 state 3)? Measured in the tile's own fonts.
-    static func fits(_ value: String, _ small: String) -> Bool {
-        let a = NSAttributedString(string: value, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)])
-        let b = NSAttributedString(string: small, attributes: [.font: NSFont.systemFont(ofSize: 9.5)])
-        let w: CGFloat = a.size().width + 4 + b.size().width
-        return w <= statColumn
-    }
-
-    /// A Linux group's name as a tile shows it (03 §3.9 state 7): a container's program first and its runtime
-    /// after it ("nginx · docker"), shortened in the middle beyond 22 characters; the full name is the tooltip's.
-    static func groupName(_ n: String) -> String {
-        var out = n
-        let re = try! NSRegularExpression(pattern: #"^(docker|podman|pod):[^ ]+ \((.+)\)$"#)
-        if let m = re.firstMatch(in: n, range: NSRange(n.startIndex..., in: n)),
-           let kind = Range(m.range(at: 1), in: n), let prog = Range(m.range(at: 2), in: n) {
-            out = String(n[prog]) + " · " + String(n[kind])
-        }
-        return Tile.midFit(out, 22)
-    }
-
-    /// The eight tiles of a Linux tab, in the Mac's places: App, the second (Available, or Compressed where
-    /// memory is compressed), Kernel, RAM (or the cgroup's limit); swap (or zram), free disk, the seventh (stall
-    /// time on a server, Idle on a desktop, what is available where PSI is off), the biggest group.
-    static func tiles(_ s: Sample, _ f: Facts, name: String) -> [Cell] {
-        let avail = max(0, s.ram_gb - s.app_gb - s.wired_gb - s.compressed_gb)
-        let scope = s.scope?.v
-        let cg = scope?.kind == "cgroup"
-        var out: [Cell] = [Cell(label: "App memory", value: gb(s.app_gb))]
-        if f.compressed {
-            out.append(Cell(label: "Compressed", value: gb(s.compressed_gb),
-                            help: "Compressed: RAM that holds compressed pages (zram, zswap)."))
-        } else {
-            var h = "Available: what processes can still get without swapping."
-            if let c = s.cached_gb?.v, let u = s.free_gb?.v {
-                h += String(format: " Of it %.1f GB is file cache that the kernel gives back on demand; %.1f GB is unused.", c, u)
-            }
-            out.append(Cell(label: "Available", value: gb(avail), help: h))
-        }
-        out.append(Cell(label: "Kernel", value: gb(s.wired_gb),
-                        help: "Kernel: slab, page tables, drivers and reserves; what is neither app memory nor available."))
-        // the RAM tile carries at most one small figure, by precedence: "N available" where the second tile is
-        // Compressed, else the host's RAM in a cgroup's scope (then with both the host moves into the label)
-        var ram = Cell(label: cg ? "Memory limit" : "RAM total", value: gb(s.ram_gb))
-        let host = scope?.host_ram_gb
-        if f.compressed {
-            ram.small = String(format: "%.1f available", avail)
-            if cg, let h = host { ram.label += String(format: " · host %.1f GB", h) }
-        } else if cg, let h = host {
-            ram.small = String(format: "host %.1f", h)
-        }
-        if cg {
-            ram.help = String(format: "This logger runs inside a container: every figure is about the container's %.1f GB limit.", s.ram_gb)
-                + (scope?.host_avail_gb.map { String(format: " The host has %.1f GB available.", $0) } ?? "")
-        }
-        out.append(ram)
-        // swap, or zram where it is the machine's only swap: there zram's fullness drives the level
-        let lx = s.linux?.v
-        if f.zram && !f.zswap && (s.swapfiles ?? 0) == 0 && s.swap_total_gb < 0.05 {
-            let help = "zram: swap kept compressed in RAM, this machine's only swap. How full it is counts towards the level."
-            if let size = lx?.zram_disk_gb?.v, let tot = lx?.kswap_total_gb?.v, let free = lx?.kswap_free_gb?.v {
-                let used = max(0, tot - free - s.swap_used_gb)
-                out.append(Cell(label: "zram used / size", value: String(format: "%.1f / %.1f GB", used, size), help: help))
-            } else {  // a logger before 1.13.3 does not send zram's figures: none rather than "0.0 / 0.0 GB"
-                out.append(Cell(label: "zram used / size", value: "—",
-                                help: help + " The \(brand) on this machine is too old to report zram's figures; a newer one does."))
-            }
-        } else {
-            out.append(Cell(label: "Swap used / size", value: String(format: "%.1f / %.0f GB", s.swap_used_gb, s.swap_total_gb)))
-        }
-        out.append(Cell(label: "Free disk", value: String(format: "%.0f GB", s.disk_free_gb), red: s.disk_free_gb < 20))
-        out.append(seventh(s, f, avail: avail))
-        out.append(group(s, f, name: name))
-        return out
-    }
-
-    /// The Memory tile of the four-resource row (layout C, 02 §3.7) on a Linux tab (gap G3, settled in 1.13.3):
-    /// layout C keeps its four tiles; the eight tiles' words move into Memory's. The RAM (or the cgroup's limit)
-    /// with its decimal, the biggest group by its Linux name (none where the logger sees only its own
-    /// processes), and "stalled" in the flag slot where tasks wait for memory as the stall tile turns red and no
-    /// graver flag is there. Kernel is the chart's legend's and hover's word already.
-    static func memoryTile(_ t: Tile, _ s: Sample, _ f: Facts) -> Tile {
-        var t = t
-        t.reading = String(format: "%.1f / %.1f GB", s.app_gb + s.wired_gb + s.compressed_gb, s.ram_gb)
-        t.top = f.allProcs == false ? nil : s.groups?.first(where: { !$0.name.isEmpty }).map { groupName($0.name) }
-        if t.flag == nil, !f.desktop, f.psi != false, let p = s.psi?.v, let some = p.mem_some, some >= 10 || (p.mem_full ?? 0) >= 5 {
-            t.flag = "stalled"
-        }
-        return t
-    }
-
-    /// The seventh tile: Idle on a desktop ("—" where it reports no idle time), stall time on a server in its
-    /// three forms, or what is available where stall time is not measured (03 §3.9 states 1 to 4).
-    static func seventh(_ s: Sample, _ f: Facts, avail: Double) -> Cell {
-        if f.desktop {
-            guard let idle = s.away?.idle_s else {
-                return Cell(label: "Idle", value: "—",
-                            help: "This desktop does not report idle time. A locked screen or a display that is off still counts as away.")
-            }
-            return Cell(label: "Idle", value: idle >= 120 ? "\(idle / 60) min" : "\(idle) s")
-        }
-        let p = s.psi?.v
-        guard f.psi != false, let some = p?.mem_some else {
-            let share = s.free_pct.map(Double.init) ?? (s.ram_gb > 0 ? 100 * avail / s.ram_gb : 0)
-            return Cell(label: "of RAM available", value: String(format: "%.0f %%", share),
-                        help: "Stall time is not measured on this kernel (PSI is off: boot with psi=1). The level comes from what is available, and stops at Warning.")
-        }
-        let full = p?.mem_full ?? 0
-        var c = Cell(label: "Stalled on memory", value: pct(some), red: some >= 10 || full >= 5)
-        c.help = "Tasks waited for memory " + pct(some) + " of the last 10 s" + (full >= 0.05 ? "; all of them at once (fully stalled) " + pct(full) : "") + "."
-        if let lim = p?.limit?.v, let more = lim.some, more >= 0.05 {
-            // stall time taken out for containers at their own limit: a quiet addition, never red (state 4)
-            let who = lim.cgroups?.first.map { $0 } ?? "a container"
-            c.small = "+" + pct(more) + " ▣"
-            c.help += " " + pct(more) + " more inside \(who), which is at its own limit. That is the container's stall time, not this machine's."
-        } else if full >= 0.05 {
-            let tail = "· fully " + pct(full)
-            c.small = fits(c.value, tail) ? tail : "●"   // the long form: the second figure is read in the tooltip
-        }
-        return c
-    }
-
-    /// The biggest group (a systemd unit, a container or a program with all its processes); "—" over "not
-    /// visible" where the logger sees only its own processes (state D).
-    static func group(_ s: Sample, _ f: Facts, name: String) -> Cell {
-        if f.allProcs == false {
-            return Cell(label: "biggest group", value: "—", sub: "not visible",
-                        help: "The logger on \(name) sees only its own processes (/proc is mounted with hidepid). Groups, sessions and what a reservation uses are not known. `oomph doctor` there names the two ways to change that.")
-        }
-        guard let g = s.groups?.first(where: { !$0.name.isEmpty }) else { return Cell(label: "biggest group", value: "–", sub: "#1 –") }
-        let size = Double(g.mb) / 1024
-        return Cell(label: "biggest group", value: gb(size), sub: "#1 " + groupName(g.name),
-                    help: "Biggest group: \(g.name) — " + gb(size) + (g.n.map { " in \($0) processes" } ?? "") + " · click for the biggest groups")
-    }
 
     /// An oom_kill event (03 §5.5): "3 killed by the OOM killer: java ×2, node", by systemd-oomd or earlyoom when
     /// they did it, "(names not known)" where kills are only counted, and kills at a cgroup's own limit said so:
@@ -5754,7 +5609,6 @@ struct PopoverView: View {
         let live = m.current != nil && (m.isLocal ? m.daemonRunning : true)
         var facts: [Resource: Tile] = live ? Tile.facts(m.current!, Verdict.capsule(m.current!), waiting: m.waiting,
                                                         hint: m.isLocal && store.netMetered) : [:]
-        if m.isLinux, let s = m.current, let t = facts[.memory] { facts[.memory] = LinuxTab.memoryTile(t, s, m.facts) }
         let avail = Resource.available(m.current)
         // equal tiles (02 §3.4.1; at 576 pt since 1.15.2: five of 104.8 pt, four of 132.5, three of 178.7): the panel's content width shared out
         let n = CGFloat(avail.count)

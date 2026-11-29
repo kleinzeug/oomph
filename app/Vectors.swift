@@ -66,12 +66,10 @@ func linuxVectors(_ path: String) -> Int32 {
     }
     func opt(_ x: String?) -> Any { x.map { $0 as Any } ?? NSNull() }
     var out: [String: Any] = [:]
-    out["tiles"] = cases("tiles").map { c -> Any in
-        guard let s = json(c["sample"], Sample.self) else { return NSNull() }
-        let f = LinuxTab.Facts(s, info: json(c["machine"], MachineInfo.self))
-        return LinuxTab.tiles(s, f, name: (c["name"] as? String) ?? "build-01").map { x -> [Any] in
-            [x.label, x.value, opt(x.small), opt(x.sub), x.help, x.red]
-        }
+    // a Linux machine's Memory tile (the eight tiles' words, gap G3), as the logger's view block says it (PARITY-6)
+    out["memory"] = cases("tiles").map { c -> Any in
+        guard let s = json(c["sample"], Sample.self), let t = Tile.facts(s, Verdict.capsule(s))[.memory] else { return NSNull() }
+        return [t.reading, opt(t.flag), opt(t.top)] as [Any]
     }
     out["event"] = cases("event").map { c -> Any in
         guard let e = ChartEvent((c["e"] as? [String: Any]) ?? [:]) else { return NSNull() }
@@ -128,7 +126,6 @@ func linuxVectors(_ path: String) -> Int32 {
         return [LinuxTab.killText(m).0, m["kills"] ?? NSNull(), m["cgroup"] ?? NSNull()]
     }
     out["words"] = [LinuxTab.calloutTitle, LinuxTab.calloutFoot] + LinuxTab.tourNotes
-    out["group_name"] = cases("group_name").map { LinuxTab.groupName(($0["name"] as? String) ?? "") }
     out["labeled"] = cases("labeled").map { c -> Bool in (c["os"] as? String).map { MachineEntry.labeled.contains($0) } ?? true }
     guard let j = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
     FileHandle.standardOutput.write(j)

@@ -1345,6 +1345,25 @@ def view_block(s, recent=None):
     return {"v": 1, "capsule": cap, "tiles": {r: {k: x[k] for k in VIEW_TILE if k in x} for r, x in t.items()}}
 
 
+def linux_memory(s, t, used, ram, groups):
+    """A Linux machine's Memory tile (gap G3, 1.13.3; in the view block since PARITY-6, 1.16.0): the eight tiles'
+    words move into it. The RAM (or the cgroup's limit) with its decimal, the biggest group by its Linux name (none
+    where the logger sees only its own processes), and "stalled" in the flag slot where tasks wait for memory as the
+    stall tile turns red (linux_tiles) and no graver flag is there."""
+    d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
+    m = d.get("machine") if isinstance(d.get("machine"), dict) else {}
+    ms = m.get("measures") if isinstance(m.get("measures"), dict) else {}
+    t["reading"] = "%.1f / %.1f GB" % (used, ram)
+    seen = d.get("all_procs") is not False and ms.get("all_procs") is not False
+    name = next((str(x.get("name")) for x in groups if isinstance(x, dict) and x.get("name")), None)
+    t["top"] = linux_group(name) if seen and name else None
+    p = s.get("psi") if isinstance(s.get("psi"), dict) else {}
+    some, full = _n(p.get("mem_some")), _n(p.get("mem_full")) or 0.0
+    if t["flag"] is None and m.get("kind") not in ("desktop", "laptop") and ms.get("psi") is not False \
+            and some is not None and (some >= 10 or full >= 5):
+        t["flag"] = "stalled"
+
+
 def tiles(s, cap, waiting=None, recent=None, hint=False):
     """Tile.facts (02 §3.4.1): what each tile says for a sample. `cap`: oomph.capsule of it (the
     memory and disk levels); `waiting`: waiting_on of the ledger; `recent` and `hint`: the network's (net_tile).
@@ -1364,6 +1383,8 @@ def tiles(s, cap, waiting=None, recent=None, hint=False):
                      "meter": used / ram if ram else 0.0,
                      "flag": "critical" if lv == 2 else "tight" if lv == 1 else None, "level": lv,
                      "top": next((str(x.get("name")) for x in groups if isinstance(x, dict) and x.get("name")), None)}
+    if s.get("os") == "linux":
+        linux_memory(s, out["memory"], used, ram, groups)
     c = s.get("cpu") if isinstance(s.get("cpu"), dict) else {}
     n, busy = _n(c.get("n")), _n(c.get("busy"))
     flag = "throttled" if (_n(c.get("therm")) or 0) >= 2 else "busy" if n and busy is not None and busy >= 0.9 * n \
