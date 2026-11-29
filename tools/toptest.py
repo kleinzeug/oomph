@@ -1695,6 +1695,18 @@ def test_pty_machines(base):
           "no machine named nope" in r2.stderr,
           "machines: --once --machine NAME prints that tab's frame; an unknown name is refused (exit 64, as every "
           "--machine command) (%s %s)" % (r1.returncode, r1.stderr[-200:] + r2.stderr[-200:]))
+    saved_md = os.environ.get("OOMPH_MACHINES_DIR")
+    os.environ["OOMPH_MACHINES_DIR"] = mdir
+    try:
+        om = T.once_machine("build-box", "inf", NOW)
+    finally:
+        if saved_md is None:
+            os.environ.pop("OOMPH_MACHINES_DIR")
+        else:
+            os.environ["OOMPH_MACHINES_DIR"] = saved_md
+    check(isinstance(om, dict) and om.get("first") and NOW - om["first"] > 5 * 86400,
+          "machines: --once --machine NAME --span inf draws all its days, not the two newest (TOP-1: %.1f days)"
+          % ((NOW - om["first"]) / 86400 if isinstance(om, dict) and om.get("first") else -1))
     p3 = Pty(top("--machine", "nope"), env)
     try:
         rc3 = p3.wait(20)

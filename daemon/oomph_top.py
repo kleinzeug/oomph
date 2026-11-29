@@ -3662,5 +3662,6 @@ def once_machine(asked, span, now=None):
     got = []
     src = Source(oomph.LOG_DIR, got.append, clock=lambda: wall, machines=M)
     src.span, src.mid = span, mid
-    src.step()
+    src.step()      # a feed's first step reads the two newest days (the live first frame), its second the rest:
+    src.step()      # one step drew only two days at --span inf (TOP-1)
     return at(got[-1], wall)
