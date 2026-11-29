@@ -248,6 +248,10 @@ jobs:
             test -f "$APP/Contents/Resources/$f" || { echo "::error::$f missing from bundle"; exit 1; }
           done
           test -x "$APP/Contents/Resources/install.sh" || { echo "::error::install.sh not executable"; exit 1; }
+          # the bundle's bytecode, for the interpreter the app runs (ARCH-2), and the launcher it runs it through
+          tag=$(/usr/bin/python3 -c 'import sys; print(sys.implementation.cache_tag)')
+          test -f "$APP/Contents/Resources/__pycache__/oomph.$tag.pyc" || { echo "::error::no $tag bytecode in the bundle"; exit 1; }
+          test -x "$APP/Contents/Resources/oomph" || { echo "::error::the launcher is missing from the bundle"; exit 1; }
           test -f "$APP/Contents/Resources/skills/oomph/SKILL.md" || { echo "::error::Claude skill missing from bundle"; exit 1; }
 
           lipo -info "$APP/Contents/MacOS/oomph"

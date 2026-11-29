@@ -2073,6 +2073,8 @@ if MAC:
                             n.endswith(".py")) and
           os.path.isfile(os.path.join(appd, "Resources", "skills", "oomph", "SKILL.md")) and
           ('VERSION = "%s"' % want_v) in open(os.path.join(appd, "Resources", "oomph")).read() and
+          os.path.isfile(os.path.join(appd, "Resources", "__pycache__", "oomph.%s.pyc" % sys.implementation.cache_tag))
+          and
           all(os.path.isfile(os.path.join(appd, "Resources", n)) for n in ("install.sh", "uninstall.sh",
                                                                            "local.oomph.daemon.plist")),
           "build-app.sh keeps its contract: DEST/oomph.app, \"==> \" steps, no pkill under OOMPH_NO_KILL, the version "

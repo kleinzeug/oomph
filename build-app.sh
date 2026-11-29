@@ -56,6 +56,10 @@ grep -q "^VERSION = \"$VER\"" "$R/oomph.py" || { echo "build-app.sh: the version
 grep -q "^VERSION = \"$VER\"" "$R/oomph" || { echo "build-app.sh: the version was not stamped into the launcher" >&2; exit 1; }
 mkdir -p "$R/skills/oomph" && cp skills/oomph/SKILL.md "$R/skills/oomph/"
 chmod 755 "$R/"*.sh "$R/"*.py "$R/oomph"
+# the bundle's own bytecode (ARCH-2): the app's spawns (engine, links, reports, AI, upgrade) import instead of
+# compiling; relative and checked by hash, so it survives the move into /Applications and an in-app upgrade's.
+# Before codesign, so it is signed with the rest
+/usr/bin/python3 -I -m compileall -q --invalidation-mode checked-hash "$R" >/dev/null
 
 echo "==> Signing (ad hoc)"
 "${CODESIGN:-codesign}" --force --sign - "$APP" >/dev/null
