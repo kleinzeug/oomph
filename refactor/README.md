@@ -194,11 +194,23 @@ These are to be settled during implementation and logged below:
 - **Unmeasured targets.** The share-server and MCP targets come from the review's prototype figures (MACHINES-2's stat gate, ARCH-1's 19 MB), not from an installed system. The first measurement may move them; log any change.
 - **CLI-B-1's open point.** Does the hook load `oomph_traffic` when the history holds a network grant? Check with `-X importtime`.
 
+### Progress
+
+Each finding's commit names its id; `git log --grep <ID>` finds it.
+
+| Release | Findings |
+|---|---|
+| 1.15.9 (wave 0) | LOGGER-9 (bytecode compiled visibly, CI asserts it, the logger stopped last), TESTS-3 (`tools/testkit.py`), ARCH-9 step 1 (the module-list guard), AI-UPGRADE-1 (the build contract, `app/*.swift`), plus `tools/measure.py` for the gates |
+
 ### Decision log
 
 | Date | Finding | Decision | Why |
 |---|---|---|---|
-| | | | |
+| 2026-11-29 | LOGGER-9 | The cause of the missing bytecode is not settled locally: as a user, `-I -m compileall` writes `__pycache__` (tested); only root's run, which needs the owner's password, can show it. `install.sh` now compiles each file to an explicit `__pycache__` path (which bypasses any prefix the interpreter has) and prints the interpreter's prefix if it has one. The next real install settles it | No sudo here; the explicit path works whatever the cause |
+| 2026-11-29 | LOGGER-9 (5) | The shared `tools/install-common.sh` is not done | `install.sh` also runs flat from the app bundle's Resources, so a sourced helper would need its own bundle entry; two copies of a 10-line guard, pinned by roottest's messages, do not pay for that |
+| 2026-11-29 | TESTS-3 | Each suite keeps its own environment rule (passed to `run_suite` as `drop=`) instead of one uniform rule | The finding asks to diff each suite's environment before switching; keeping the rules exactly is the no-diff choice. Streaming, timeouts and timing are all in |
+| 2026-11-29 | doctor | The new "no bytecode" check is a note, not a warning | A warning turns doctor's exit to 1; the missing cache costs speed, not function, and linuxtest pins exit 0 |
+| 2026-11-29 | roottest | A relative `config.json` open is not a ledger open | The dry run failed 14 checks on any Mac with `/Library/Application Support/oomph/config.json` (this one); the file is read through its own folder's descriptor |
 
 ### Measured after
 
