@@ -64,6 +64,8 @@ INCIDENT_CLOSE_AFTER = 180
 INCIDENT_MAX_S = 2 * 3600  # a longer incident is closed and, while triggers last, continued in a new one
 INCIDENT_LOOKBACK = 15 * 60
 KERNEL_LINES_PER_MIN = 60
+GPU_REGISTRY_IDLE_S = 60  # s between reads of the GPU registry while the GPU idles (LOGGER-11); every sample else
+GPU_IDLE_PCT = 2.0        # ... "idles": its last figure under this
 JETSAM_POLL = 60          # s between `log show` queries for launchd's jetsam exits
 JETSAM_POLL_HOT = 10      # ... while memory is critical, or the stream saw a jetsam kill in the last minute
 STALL_TRIGGER_S = 60      # the daemon not running this long while the Mac is awake = starved
@@ -212,6 +214,8 @@ class Meter:
         self.scaled = 0.0    # cores the last clamp took off the per-process sum
         self.gpu_apart = {}  # device index -> uptime since when the clients rung and `now` disagree
         self.gpu_off = set() # devices whose clients rung was given up for this run (rung 3 instead)
+        self.gpu_busy = None # the GPU's last figure (% busy), which decides whether the registry is read (LOGGER-11)
+        self.gpu_last = None # the last registry reading's block, held while the registry is not read
 
     def _get(self, name, *a):
         fn = getattr(self.P, name, None)
@@ -295,14 +299,29 @@ class Meter:
             self._cards(out, use, procs)
             self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": [], "disk": disk}
             return out, use
-        devs = self._get("gpu_registry")
         fig = None
         if self.full is not None:
             try:
                 fig = self.full.figure(dt if prev else None)
             except Exception as e:  # costs the full-speed figure, never the block
                 self.errors.append(("ioreport", repr(e)[:300]))
+        # LOGGER-11: the registry (a 175 KB dump, a child and a parse) every sample only while the GPU works, judged
+        # by IOReport's figure where it runs, else by the registry's last reading; while it idles at most every
+        # GPU_REGISTRY_IDLE_S, its figures held meanwhile. The clients' times are cumulative, so a longer interval
+        # between two reads gives the same shares: busy divides by the registry's own interval, not the sample's.
+        busy_now = fig[0] if fig else self.gpu_busy
+        if prev and self.gpu_last is not None and prev.get("gpu_t") is not None and \
+                t - prev["gpu_t"] < GPU_REGISTRY_IDLE_S and busy_now is not None and busy_now < GPU_IDLE_PCT:
+            out["gpu"] = [dict(g) for g in self.gpu_last]
+            if fig and out["gpu"] and out["gpu"][0].get("unified"):
+                out["gpu"][0].update(util=round(fig[0], 1), active=round(fig[1], 1), src="ioreport")
+            self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": prev["gpu"], "gpu_t": prev["gpu_t"],
+                         "disk": disk}
+            return out, use
+        devs = self._get("gpu_registry")
+        rdt = t - prev["gpu_t"] if prev and prev.get("gpu_t") is not None else dt
         gstate = [{cid: c for cid, c in d["clients"].items()} for d in devs] if devs else []
+        self.gpu_busy = None
         if devs:
             lim = self._get("gpu_mem_limit_gb", ram_gb) if ram_gb else None
             out["gpu"] = []
@@ -327,13 +346,13 @@ class Meter:
                         delta = ns - old[1] if old and old[0] == pid else ns
                         if delta > 0:
                             per[pid] = per.get(pid, 0) + delta
-                    busy = min(100.0, sum(per.values()) / (dt * 1e9) * 100)
+                    busy = min(100.0, sum(per.values()) / (rdt * 1e9) * 100)
                     g.update(util=round(busy, 1), active=round(busy, 1), src="clients")
                     self._gpu_check(i, busy, g.get("now"), up)
                     tot = sum(per.values())
                     for pid, ns in per.items():  # at full speed: its share of the busy time × util (02 §5.1)
                         x = use.setdefault(pid, {})
-                        x["gpu"] = min(100.0, x.get("gpu", 0.0) + (ns / tot * full[0] if full else ns / (dt * 1e9) * 100))
+                        x["gpu"] = min(100.0, x.get("gpu", 0.0) + (ns / tot * full[0] if full else ns / (rdt * 1e9) * 100))
                 elif g.get("now") is not None:
                     g.update(util=float(g["now"]), src="ioreg")
                 if full:
@@ -341,7 +360,11 @@ class Meter:
                 out["gpu"].append(g)
         elif devs == []:
             out["gpu"] = []
-        self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": gstate, "disk": disk}
+        self.gpu_last = [dict(g) for g in out["gpu"]] if devs is not None and "gpu" in out else None
+        utils = [g["util"] for g in out.get("gpu") or () if isinstance(g.get("util"), (int, float))]
+        self.gpu_busy = max(utils) if utils else (0.0 if devs == [] else None)
+        self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": gstate, "gpu_t": t if devs is not None else None,
+                     "disk": disk}
         return out, use
 
     def _cards(self, out, use, procs):
@@ -1654,6 +1677,8 @@ class Daemon:
                          "interval": HOT_INTERVAL if self.hot else INTERVAL,
                          "incident": self.incident["id"] if self.incident else None,
                          "root": os.geteuid() == 0, "machine": self.machine}
+        if getattr(self, "sample_ms", None) is not None:   # the last sample's own wall time (the refactor's gates)
+            cur["daemon"]["sample_ms"] = self.sample_ms
         if P.OS != "macos":
             cur["daemon"].update(user=oomph._whoami(), all_procs=bool((self.machine.get("measures") or {}).get("all_procs")))
             if self.quiet:
@@ -1923,7 +1948,9 @@ class Daemon:
                 if t0 - self.last_maint > 3600:
                     self.last_maint = t0
                     self.maintenance()
+                c0 = time.perf_counter()
                 s = self.sample()
+                self.sample_ms = round((time.perf_counter() - c0) * 1000, 1)   # current.json's next daemon block
                 self.evaluate(s)
             except Exception as e:
                 self.event("daemon_error", where="loop", error=repr(e))

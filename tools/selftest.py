@@ -108,6 +108,37 @@ inc = json.load(open(os.path.join(inc_dir, "incident.json"))) if iid else {}
 check(inc.get("summary", {}).get("jetsam_kills") == 12, "incident.json summary counts the kills")
 check(os.path.exists(os.path.join(LOG, "current.json")), "current.json written")
 
+# LOGGER-11: the children of one steady sample have a budget (a new reading must raise it in its commit), and the GPU
+# registry, a 175 KB dump, is read every sample only while the GPU works
+if MAC:
+    real_popen, spawned = subprocess.Popen.__init__, []
+
+    def _counting(self, args, *a, **k):
+        spawned.append(os.path.basename(str(args[0] if isinstance(args, (list, tuple)) else args)))
+        return real_popen(self, args, *a, **k)
+    db = oomphd.Daemon()
+    subprocess.Popen.__init__ = _counting
+    try:
+        for _ in range(3):      # (the first ones also ask diskutil once per disk and read the slow away parts)
+            db.sample()
+        del spawned[:]
+        db.sample()
+        steady = list(spawned)
+        idle_reg = {"name": "Apple M", "now": 0, "mem": 0, "alloc": 0, "usage": True, "clients": {1: (os.getpid(), 5000)}}
+        real_reg, regs = P.gpu_registry, []
+        P.gpu_registry = lambda: regs.append(1) or [dict(idle_reg, clients=dict(idle_reg["clients"]))]
+        try:
+            for _ in range(3):
+                g_idle = db.sample().get("gpu")
+        finally:
+            P.gpu_registry = real_reg
+    finally:
+        subprocess.Popen.__init__ = real_popen
+    FORK_BUDGET = 5   # vm_stat, ioreg (idle time), ioreg (GPU registry, while it works), route, nice (nettop)
+    check(len(steady) <= FORK_BUDGET and len(regs) == 1 and g_idle and g_idle[0].get("util") == 0.0,
+          "a steady sample forks at most %d children (%s); an idle GPU's registry is read once, its block held "
+          "(%d reads in 3 samples)" % (FORK_BUDGET, steady, len(regs)))
+
 # --- jetsam exits via `log show` polling: parsed, deduplicated across overlapping windows
 real_run = oomphd.run
 line = lambda i: json.dumps({"timestamp": "2026-11-19 03:52:57.%06d+0100" % i, "machTimestamp": 1000 + i,
