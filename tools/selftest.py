@@ -1939,6 +1939,11 @@ if MAC:  # upgrades need macOS (xcrun git, the app build)
     os.environ.update(OOMPH_REPO=repo, OOMPH_UPGRADE_DIR=os.path.join(up, "support"))
     import importlib  # noqa: E402
     importlib.reload(oomph_upgrade)
+    check([oomph.version_of_describe(d) for d in ("v1.5.0", "v1.5.0-3-gabc1234-dirty", "abc1234", "")] ==
+          ["1.5.0", "1.5.0-3-gabc1234-dirty", "0.0.0-gabc1234", "0.0.0-nogit"] and
+          os.path.exists(os.path.join(ROOT, ".git")) and oomph._checkout_version()[0] != "0.0.0-nogit",
+          "version: one rule from git describe (tools/version.sh's), and a checkout whose .git is a file (a worktree) "
+          "is a checkout (AI-UPGRADE-5)")
     check(oomph_upgrade.parse_version("1.5.0-3-gabc1234-dirty") == (1, 5, 0, 3) and
           oomph_upgrade.parse_version("2.0.0") > oomph_upgrade.parse_version("1.9.9-12-gabc"), "upgrade: version ordering")
     saved = (oomph.VERSION, oomph.COMMIT)

@@ -145,6 +145,7 @@ inst -m 755 "$SRC/oomphd.py" "$SRC/oomph.py" "$SRC/oomph_darwin.py" "$SRC/oomph_
 if [ -x "$HERE/tools/version.sh" ]; then
   VER=$(gitver); COMMIT=$(gitver --commit)
   /usr/bin/sed -i '' -e "s/^VERSION = \"dev\".*/VERSION = \"$VER\"/" -e "s/^COMMIT = \"\".*/COMMIT = \"$COMMIT\"/" "$NEW/oomph.py"
+  /usr/bin/grep -q "^VERSION = \"$VER\"" "$NEW/oomph.py" || { echo "oomph: the version was not stamped into oomph.py" >&2; exit 1; }
 fi
 compile_into "$NEW"
 if [ -f "$HERE/skills/oomph/SKILL.md" ]; then

@@ -78,10 +78,8 @@ def parse_version(v):
 
 
 def describe(rev):
-    d = git("describe", "--tags", "--match", "v*", "--always", "--first-parent", rev, check=False)
-    if not d:
-        return "0.0.0-nogit"
-    return d[1:] if d.startswith("v") else "0.0.0-g" + d
+    return oomph.version_of_describe(git("describe", "--tags", "--match", "v*", "--always", "--first-parent", rev,
+                                         check=False))
 
 
 def sync():

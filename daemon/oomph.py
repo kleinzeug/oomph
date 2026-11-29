@@ -107,10 +107,19 @@ HARDENING = 1    # H0 (1.8.4): root never opens the shared ledger directory; `oo
 SHARING = 1      # R1a (1.10.0): this code serves `serve --inetd` with TLS, pairing and the peer gate
 
 
+def version_of_describe(d):
+    """`git describe --tags --match 'v*' --always` output as a version, tools/version.sh's rule: v1.5.0-3-gabc →
+    1.5.0-3-gabc, a bare commit → 0.0.0-g<commit>, nothing → 0.0.0-nogit."""
+    if not d:
+        return "0.0.0-nogit"
+    return d[1:] if d.startswith("v") else "0.0.0-g" + d
+
+
 def _checkout_version():
-    """Running straight from a git checkout: derive the version like tools/version.sh."""
+    """Running straight from a git checkout: derive the version like tools/version.sh. A worktree's .git is a
+    file, not a folder (AI-UPGRADE-5: it read 0.0.0-nogit there)."""
     root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    if not os.path.isdir(os.path.join(root, ".git")):
+    if not os.path.exists(os.path.join(root, ".git")):
         return "0.0.0-nogit", ""
     try:
         d = subprocess.run(["git", "-C", root, "describe", "--tags", "--match", "v*", "--always", "--dirty",
@@ -118,9 +127,7 @@ def _checkout_version():
         c = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip()
     except Exception:
         return "0.0.0-nogit", ""
-    if not d:
-        return "0.0.0-nogit", c
-    return (d[1:] if d.startswith("v") else "0.0.0-g" + d), c
+    return version_of_describe(d), c
 
 
 STAMPED = VERSION != "dev"  # an installed or bundled copy; a checkout derives its version from git
