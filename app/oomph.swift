@@ -1921,6 +1921,9 @@ final class MachineStore: ObservableObject {
     @Published var reservations: [ResBlock] = []
     var liveReservations: [Reservation] { Reservation.listOrder(reservations.map(\.res).filter(\.live), flagsFirst: resourcesUIOn) }
     private var eventsStamp = ""
+    // the history log merged, and the stamp it was read at (APP-A-5; on loadQueue, as the cache)
+    private var historyStamp = ""
+    private var historyMerged: (byKey: [String: Reservation], events: [String: String])?
     @Published var incidents: [Incident] = []
     /// A Linux machine's quiet incidents (containers at their own limit, 03 §5.6), newest first: one folded grey
     /// row, never unseen, never on the tab's badge.
@@ -2203,11 +2206,20 @@ final class MachineStore: ObservableObject {
     /// logger retires leases itself, and while it is not connected the blocks end where knowledge
     /// ends instead of running on to now.
     private func loadReservations(now: Double) -> [ResBlock] {
-        let records = readShared(ledgerDir + "/reservations.jsonl", cap: historyCap, tail: true)
+        // the history log is read and merged again only when its stamp changed (APP-A-5); the ledger, the clock and
+        // the holders' liveness are applied every time, so a dead holder's lease still ends at once
+        let hp = ledgerDir + "/reservations.jsonl"
+        let a = try? FileManager.default.attributesOfItem(atPath: hp)
+        let stamp = "\(a?[.size] ?? 0)/\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)/\(a?[.systemFileNumber] ?? 0)"
+        if stamp != historyStamp || historyMerged == nil {
+            historyMerged = Store.mergeHistory(readShared(hp, cap: historyCap, tail: true))
+            historyStamp = stamp
+        }
         let ledger = readShared(ledgerDir + "/ledger.json", cap: ledgerCap)
             .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
         let local = isLocal
-        let rs = Store.mergeReservations(records: records, ledger: ledger, now: now,
+        let rs = Store.mergeReservations(history: historyMerged?.byKey ?? [:], events: historyMerged?.events ?? [:],
+                                         ledger: ledger, now: now,
                                          holderGone: { pid in local && !noLiveness && kill(pid, 0) != 0 && errno == ESRCH })
         if resourcesUIOn {
             waitingLoaded = Tile.waiting((ledger["leases"] as? [[String: Any]]) ?? [])
@@ -2906,6 +2918,13 @@ final class Store: ObservableObject {
     /// `oomph top` does the same (oomph_view.merge_reservations; tools/vectors/chart.json).
     static func mergeReservations(records: Data?, ledger: [String: Any], now: Double,
                                   holderGone: (Int32) -> Bool) -> [Reservation] {
+        let h = mergeHistory(records)
+        return mergeReservations(history: h.byKey, events: h.events, ledger: ledger, now: now, holderGone: holderGone)
+    }
+
+    /// The history log's records merged per reservation (APP-A-5: what depends only on the file, kept while its
+    /// stamp is the same; the ledger, the clock and the holders' liveness are applied to it each time).
+    static func mergeHistory(_ records: Data?) -> (byKey: [String: Reservation], events: [String: String]) {
         var byKey: [String: Reservation] = [:]
         var events: [String: String] = [:]
         if let d = records {
@@ -2927,6 +2946,12 @@ final class Store: ObservableObject {
             }
             for k in order { if let o = merged[k], let r = Reservation(o) { byKey[k] = r } }
         }
+        return (byKey, events)
+    }
+
+    static func mergeReservations(history: [String: Reservation], events: [String: String], ledger: [String: Any],
+                                  now: Double, holderGone: (Int32) -> Bool) -> [Reservation] {
+        var byKey = history
         for h in (ledger["history"] as? [[String: Any]]) ?? [] {
             if let r = Reservation(h), byKey[r.id] == nil { byKey[r.id] = r }
         }
