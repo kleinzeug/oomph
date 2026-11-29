@@ -411,9 +411,6 @@ struct ChartEvent {
             let k = LinuxTab.killText(e)
             text = k.0; calm = k.1; kills = k.2; top = k.3
             raw = e.filter { ["kills", "cgroup", "by", "top"].contains($0.key) }
-        case "limit_stall":
-            let who = ["cgroup", "name"].lazy.compactMap { e[$0] as? String }.first { !$0.isEmpty } ?? "a container"
-            text = String(who.prefix(64)) + " stalled at its limit"
         case "incident_open", "incident_close": return nil   // shown from the incidents themselves
         default: text = kind.replacingOccurrences(of: "_", with: " ")
         }

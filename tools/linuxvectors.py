@@ -132,7 +132,6 @@ def cases():
          "top": {"a": 2, "b": 1, "c": 1, "d": 1, "e": 1}, "victims": []},
         {"t": 1795180000.0, "kind": "oom_kill", "kills": 1, "cgroup": 2, "ooms": 3, "by": {"systemd-oomd": 1, "cgroup": 2},
          "top": {"node": 3}, "victims": []},
-        {"t": 1795180000.0, "kind": "limit_stall", "cgroup": "docker:9d02c41b (node)"},
         {"t": 1795180000.0, "kind": "jetsam", "kills": 2, "top": {"Safari": 2}},
     ]
     inc = lambda i, t, **k: dict({"id": i, "start": t, "reasons": [{"kind": "x", "desc": "d"}]}, **k)  # noqa: E731
@@ -199,6 +198,7 @@ def merged_rules(inp, exp):
 def check_rules(v):
     """The expected answers against the gate and against the logger's own figures. A list of failures."""
     import oomph
+    import oomph_top
     bad = []
     inp, exp = v["inputs"], v["expected"]
     for c, cells in zip(inp["tiles"], exp["tiles"]):
@@ -259,8 +259,11 @@ def check_rules(v):
             if e.get("kills") and e.get("cgroup") and not (a[0].startswith("%d killed by " % e["kills"])
                                                            and "(+%d at their limit)" % e["cgroup"] in a[0]):
                 bad.append("event %r: the machine's kills and those at a limit apart: %r" % (e, a[0]))
-        elif e["kind"] == "limit_stall" and (a[1] or e["cgroup"] not in a[0]):
-            bad.append("event %r: %r" % (e, a))
+        # oomph top says what the app says (PARITY-4: it summed kills at a limit into the machine's before 1.15.10)
+        ct = oomph_top.chart_event(e)
+        if (ct.text if ct else None) != a[0] or (ct and ct.alarming != a[1]):
+            bad.append("event %r: oomph top says %r (alarming %r), the app %r" % (
+                e, ct.text if ct else None, ct.alarming if ct else None, a))
     for c, a in zip(inp["rows"], exp["rows"]):
         q = [r for r in a if r[0] == "quiet"]
         if len(q) != (1 if c["quiet"] else 0) or (q and q[0][2] != len(c["quiet"]) - 1):

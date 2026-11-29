@@ -43,10 +43,6 @@
     true
    ],
    [
-    "docker:9d02c41b (node) stalled at its limit",
-    false
-   ],
-   [
     "2 killed by jetsam",
     true
    ]
@@ -1508,13 +1504,6 @@
       "node": 3
      },
      "victims": []
-    }
-   },
-   {
-    "e": {
-     "cgroup": "docker:9d02c41b (node)",
-     "kind": "limit_stall",
-     "t": 1795180000.0
     }
    },
    {

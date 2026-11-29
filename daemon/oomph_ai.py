@@ -445,8 +445,8 @@ TOOLS = [
     ("process_history", "Footprint over time of processes matching a name substring or a pid: parent, app, "
                         "Claude session, first/peak/last MB, series.",
      {"name": "str", "pid": "int", "since": "str", "until": "str"}),
-    ("events", "Logged events (pressure changes, flapping, kills for memory (jetsam, oom_kill), a container stalled at "
-               "its own limit (limit_stall), stalls, sleep gaps, unowned memory, "
+    ("events", "Logged events (pressure changes, flapping, kills for memory (jetsam, oom_kill), stalls, sleep gaps, "
+               "unowned memory, "
                "incidents, daemon restarts; the cores saturated, the thermal level, a disk low or filling, a disk "
                "mounted or gone), optionally filtered by kind or text.",
      {"since": "str", "until": "str", "kind": "str", "contains": "str", "limit": "int"}),
@@ -463,7 +463,7 @@ TOOLS = [
 ARG_DOC = {"since": "start, ISO local time (2026-11-19T03:40) or relative (-6h); default: report start",
            "until": "end, ISO or relative; default: report end", "step_minutes": "step size, default 10",
            "time": "ISO local time or relative", "name": "case-insensitive substring of the process name",
-           "pid": "process id", "kind": "event kind, e.g. jetsam, oom_kill, limit_stall, stall, pressure_flapping, incident_open, "
+           "pid": "process id", "kind": "event kind, e.g. jetsam, oom_kill, stall, pressure_flapping, incident_open, "
                                         "cpu_saturated, thermal, disk_low, disk_filling, volume",
            "by": "memory (default), cpu, gpu or writes",
            "contains": "text to search for", "limit": "max rows", "id": "incident id like 20261119-035310"}
@@ -478,14 +478,14 @@ LINUX_TOOLS = {
                 "available and the stall time, swap, free disk, kills, away, stalls, top group; where recorded also "
                 "the peak of the step's cores busy, GPU (at full speed or busy time, named as such), GPU memory, MB/s "
                 "written and the least free space per watched disk.",
-    "events": "Logged events (pressure changes, flapping, kills for memory (oom_kill), a container stalled at its own "
-              "limit (limit_stall), stalls, sleep gaps, incidents, logger restarts; the cores saturated, the thermal "
-              "level, a disk low or filling, a disk mounted or gone), optionally filtered by kind or text.",
+    "events": "Logged events (pressure changes, flapping, kills for memory (oom_kill), stalls, sleep gaps, incidents, "
+              "logger restarts; the cores saturated, the thermal level, a disk low or filling, a disk mounted or "
+              "gone), optionally filtered by kind or text.",
     "syslog": "The kernel-log excerpt saved when an incident opened: the kernel's OOM reports and the kills of the OOM "
               "killer, systemd-oomd and earlyoom (each victim once; those at a container's own limit apart), "
               "matching lines.",
 }
-LINUX_ARG_DOC = {"kind": "event kind, e.g. oom_kill, limit_stall, stall, pressure_flapping, incident_open, cpu_saturated, "
+LINUX_ARG_DOC = {"kind": "event kind, e.g. oom_kill, stall, pressure_flapping, incident_open, cpu_saturated, "
                          "thermal, disk_low, disk_filling, volume"}
 
 
@@ -588,7 +588,7 @@ last 10 seconds in which tasks waited for memory; "full" is the share in which a
 PSI (some kernels boot with psi=0) the level comes from what is available alone and stops at tight. When memory \
 runs out the kernel's OOM killer kills a process (the oom_kill events name it); systemd-oomd and earlyoom kill \
 earlier, by pressure. A container or a systemd unit can have its own memory limit: a kill or a stall at that limit \
-(limit_stall events, "quiet" incidents, kills "at their cgroup's limit") is that container's own business, not a \
+("quiet" incidents, kills "at their cgroup's limit") is that container's own business, not a \
 shortage of the machine, and must not be reported as one. Process sizes are private memory (anonymous + swapped); \
 shared memory is not attributed, so the processes need not add up to app memory. Linux has no "unowned memory" \
 figure. Gaps without samples mean the machine was off or suspended, or the logger was down.
