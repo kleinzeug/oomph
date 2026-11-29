@@ -4100,6 +4100,19 @@ def _gpu_parts(r):
     return _G()._gpu_parts(r) if res and ("gpu" in res or "vram" in res) else None
 
 
+def _holds_besides(r, *kinds):
+    """Whether lease `r` holds a part other than `kinds` ("ram", "cpu", "disk", "gpu", "vram", "net", "net_up"): a
+    part amended to 0 is dropped unless it is the lease's only one (02 §6.4: then release it instead). Memory counts
+    as held only as a "ram" part, never by `gb`, which a Mac's unified VRAM lifts too (NETGPU-3)."""
+    res = r.get("res") if isinstance(r.get("res"), dict) else {}
+    gp = _gpu_parts(r) or {}
+    np_ = _net_parts(r) or {}
+    held = {"ram": "ram" in res, "cpu": _cpu_of(r) is not None, "disk": _disk_of(r) is not None,
+            "gpu": bool(gp.get("gpu")), "vram": bool(gp.get("vram")), "net": bool(np_.get("net")),
+            "net_up": bool(np_.get("net_up"))}
+    return any(v for k, v in held.items() if k not in kinds)
+
+
 def _net_parts(r):
     """A lease's network parts (oomph_traffic.net_parts), or None at once for a lease without one."""
     res = r.get("res") if isinstance(r.get("res"), dict) else None
@@ -6642,7 +6655,7 @@ def _amend_cpu(L, r, cpu, cpu_min):
                       "\"…\"`)." % (r["id"], cores_text(cpu), cores_text(cpu))) if cpu else (None, None)
     was = c["got"] if r["state"] == "granted" and _num(c.get("got")) else c["ask"]
     if cpu == 0:
-        if no_memory(r) and _disk_of(r) is None:
+        if not _holds_besides(r, "cpu"):
             return None, "%s holds nothing but cores: release it instead (release_memory / `oomph release %s`)." % (
                 r["id"], r["id"])
         del r["res"]["cpu"]
@@ -6682,7 +6695,7 @@ def _amend_disk(L, r, disk):
             r["id"], "%g" % disk, DISK_MAX_GB)
     was = d["got"] if r["state"] == "granted" and _num(d.get("got")) else d["ask"]
     if disk == 0:
-        if no_memory(r) and _cpu_of(r) is None:
+        if not _holds_besides(r, "disk"):
             return None, ("%s holds nothing but disk space: release it instead (release_memory / `oomph release %s`)."
                           % (r["id"], r["id"]))
         del r["res"]["disk"]

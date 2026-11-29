@@ -554,8 +554,8 @@ def top_net(per, procs, dt, session_of=None, group_key=None, n=TOP_NET_N):
         if d + u <= 0:
             break
         e = {"pid": pid, "name": p.get("name"), "uid": p.get("uid"), "down": d, "up": u}
-        if group_key:
-            e["g"] = group_key(p.get("path"), p.get("name"))
+        if group_of or group_key:
+            e["g"] = group_of(p) if group_of else group_key(p.get("path"), p.get("name"))
         if session_of and pid in session_of:
             e["s"] = session_of[pid]
         out.append(e)

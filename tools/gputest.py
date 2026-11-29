@@ -373,6 +373,22 @@ try:
           and lg["vram"]["uuid"] == U1,
           "amend: GPU memory grows on its card while it fits, its share drops with 0; switched off it may shrink, not "
           "grow (%s)" % [a1.get("changed"), a2["advice"][:40], a4["status"], a5.get("changed")])
+    # NETGPU-3: cores or disk dropped from a lease that keeps a GPU part (refused as "nothing but cores" before 1.15.10)
+    clear()
+    cg = oomph.reserve(0, "cores and a share", H[0], cpu=4, gpu=50, gpu_device="0")
+    c0 = oomph.amend(cg["id"], cpu=0)
+    clear()
+    dv = oomph.reserve(0, "disk and memory", H[0], disk=1, vram=2, gpu_device="0")
+    d0 = oomph.amend(dv["id"], disk=0)
+    clear()
+    lone = oomph.reserve(0, "cores alone", H[0], cpu=2)
+    l0 = oomph.amend(lone["id"], cpu=0)
+    check(cg["status"] == "granted" and c0.get("changed", {}).get("cpu") == [4, 0] and
+          dv["status"] == "granted" and (d0.get("changed") or {}).get("disk", [None])[-1] == 0 and
+          l0["status"] == "refused" and "holds nothing but cores" in l0["advice"],
+          "amend: cores or disk at 0 drop from a lease that keeps a GPU part; a lease of cores alone is told to "
+          "release instead (%s)" % [c0.get("changed") or c0.get("advice"), d0.get("changed") or d0.get("advice"),
+                                    l0.get("advice", "")[:40]])
     clear()
 
     # --- oomph run: the card in the environment, pinned only when asked
