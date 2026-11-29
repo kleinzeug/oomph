@@ -1561,6 +1561,22 @@ unclassified = sorted((set(last) | set(cur)) - set(oomph.SAMPLE_KEYS))
 check(not unclassified and oomph.SAMPLE_KEYS["daemon"] == "full" and "top" not in oomph.slim_sample(cur),
       "every key the logger writes is classified for the wire (keep, drop, full)%s"
       % (": not " + ", ".join(unclassified) if unclassified else ""))
+# ARCH-6: every field the wire may carry (the slim and full projections) has a type the remote reader checks, so a
+# new field cannot fall through to "any scalar passes" unnoticed (1.15's network fields had)
+import oomph_remote  # noqa: E402
+wire = set(k for k, v in oomph.SAMPLE_KEYS.items() if v in ("keep", "full")) | set(oomph.FULL_DAEMON) | \
+    set(oomph.FULL_MACHINE) | {"pools"}
+for tab in (oomph.SLIM_BLOCKS, oomph.FULL_BLOCKS, oomph.FULL_LISTS):
+    for k, (_, fields) in tab.items():
+        wire |= {k} | set(fields)
+for fields in oomph.FULL_POOLS.values():
+    wire |= set(fields)
+typed = (oomph_remote.TYPED_INT | oomph_remote.TYPED_NUM | oomph_remote.TYPED_STR | oomph_remote.TYPED_STRS |
+         oomph_remote.TYPED_DICT | oomph_remote.TYPED_LIST | oomph_remote.TYPED_BOOL |
+         {"user", "measures", "biggest", "from", "to"})
+untyped = sorted(k for k in wire if k not in typed and not k.endswith("_gb"))
+check(not untyped, "every field the wire carries has a type the remote reader checks%s" % (
+    ": not " + ", ".join(untyped) if untyped else ""))
 check(oomph.verdict(dict(fixed, disk_free_gb=3.0))["level"] == "critical" and
       oomph.verdict(dict(fixed, os="macos", disk_free_gb=3.0))["level"] == "critical" and
       oomph.verdict(dict(fixed, os="linux", disk_free_gb=3.0))["level"] == "ok",
