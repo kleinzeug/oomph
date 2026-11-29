@@ -1152,7 +1152,7 @@ def drop_root():
     if os.geteuid() != 0:
         return
     try:
-        uid, gid = oomph._ids(*oomph._child_user())  # nobody's group may be named nogroup (Debian)
+        uid, gid = oomph._uid_gid(*oomph._child_user())  # nobody's group may be named nogroup (Debian)
     except oomph.LedgerError as e:
         raise SystemExit("oomph: serve: could not give up root: %s" % e)
     os.setgroups([])

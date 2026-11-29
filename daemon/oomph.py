@@ -4649,7 +4649,7 @@ def _rec_amounts(x, extra=False):
     return out or None
 
 
-def _ids(x):
+def _pool_ids(x):
     """`waiting_on`, `hold`: a list of pool ids (empty is a value: nothing short)."""
     return x if isinstance(x, list) and len(x) <= 16 and all(_str(80, _ID)(p) for p in x) else None
 
@@ -4694,8 +4694,8 @@ def _sessions(x):
     return out
 
 
-V2_LEASE = {"v": _ver, "res": _res, "res_granted": lambda x: x if _t(x) else None, "waiting_on": _ids,
-            "hold": _ids, "base": _counters, "last": _counters, "watch_also": _watch_also, "watch_names": _names,
+V2_LEASE = {"v": _ver, "res": _res, "res_granted": lambda x: x if _t(x) else None, "waiting_on": _pool_ids,
+            "hold": _pool_ids, "base": _counters, "last": _counters, "watch_also": _watch_also, "watch_names": _names,
             "user": _str(64), "scope": _str(200), "agent": _agent}
 V2_RECORD = {"v": _ver, "res": lambda x: _rec_amounts(x, True), "peak": _rec_amounts, "agent": _agent,
              "user": _str(64), "note": _str(400)}
@@ -5987,7 +5987,7 @@ def _child_user():
     return "nobody", "nobody"
 
 
-def _ids(user, group):
+def _uid_gid(user, group):
     """(uid, gid) of user:group, names resolved here: a group that has no such name (Debian and
     Ubuntu call nobody's group nogroup) is the user's own primary group. Numbers pass through."""
     pw = None
@@ -6010,10 +6010,10 @@ def _ids(user, group):
 
 def _drop_to(user, group):
     """subprocess arguments that run a child as user:group without root's other groups, when we
-    are root; none when we aren't (the child then simply is us). The ids are numeric (_ids)."""
+    are root; none when we aren't (the child then simply is us). The ids are numeric (_uid_gid)."""
     if os.geteuid() != 0:
         return {}
-    uid, gid = _ids(user, group)
+    uid, gid = _uid_gid(user, group)
     return {"user": uid, "group": gid, "extra_groups": []}
 
 

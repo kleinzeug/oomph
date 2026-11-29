@@ -145,13 +145,13 @@ def part_fixtures():
         raise KeyError("getgrnam(): name not found: %r" % name)
     real, grp.getgrnam = grp.getgrnam, no_group
     try:
-        ids = oomph._ids("nobody", "nobody")
+        ids = oomph._uid_gid("nobody", "nobody")
     except Exception as e:  # noqa: BLE001 - the check reports it
         ids = repr(e)
     finally:
         grp.getgrnam = real
     pw = pwd.getpwnam("nobody")
-    check(ids == (pw.pw_uid, pw.pw_gid) and oomph._ids(5, 7) == (5, 7),
+    check(ids == (pw.pw_uid, pw.pw_gid) and oomph._uid_gid(5, 7) == (5, 7),
           "a child as nobody without a group named nobody: nobody's own group, numerically (%s)" % (ids,))
 
     # the backend contract (oomph_darwin's names), and what a process is called and grouped under
