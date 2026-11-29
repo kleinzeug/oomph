@@ -14,7 +14,6 @@ import base64
 import collections
 import errno
 import fcntl
-import gzip
 import json
 import math
 import os
@@ -499,6 +498,33 @@ def _word(words, v, default):
     return words.get(v, default) if isinstance(v, (str, int, float)) else default   # (a list is no key)
 
 
+def _count(x):
+    """A count as the app's killText takes it: a whole number from 0 to a million, anything else 0."""
+    return max(0, min(int(x), 1000000)) if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and \
+        abs(x) != float("inf") else 0
+
+
+def kill_text(e):
+    """The app's LinuxTab.killText for an oom_kill event (03 §3.9, PARITY-4): (words, calm, kills, top). The machine's
+    kills (`kills`) and those at a cgroup's own limit (`cgroup`) are told apart, never summed into the machine's
+    count; the killer is named when it was one; the three most killed names, then "…"."""
+    machine, at_limit = _count(e.get("kills")), _count(e.get("cgroup"))
+    top = {}
+    for k, v in list((e.get("top") if isinstance(e.get("top"), dict) else {}).items())[:64]:
+        if _count(v) > 0:
+            top[str(k)[:64]] = _count(v)
+    by = [k for k, v in (e.get("by") if isinstance(e.get("by"), dict) else {}).items() if k != "cgroup" and _count(v) > 0]
+    killer = by[0] if len(by) == 1 and by[0] in ("systemd-oomd", "earlyoom") else "the OOM killer"
+    head = ("%d killed at their cgroup's limit" % at_limit if machine == 0 and at_limit > 0 else
+            "%d killed by %s" % (max(machine, 1), killer) + (" (+%d at their limit)" % at_limit if at_limit > 0 else ""))
+    calm = e.get("cgroup") is not None and machine == 0
+    names = sorted(top.items(), key=lambda x: (-x[1], x[0]))
+    if not names:
+        return head + " (names not known)", calm, machine + at_limit, top
+    lst = ", ".join("%s ×%d" % (k, v) if v > 1 else k for k, v in names[:3])
+    return head + ": " + lst + (", …" if len(names) > 3 else ""), calm, machine + at_limit, top
+
+
 def event_text(e):
     """ChartEvent's words for a line of events.jsonl (None: not shown)."""
     k = e.get("kind")
@@ -512,10 +538,7 @@ def event_text(e):
     if k == "jetsam":
         return "%d killed by jetsam" % num("kills") if num("kills") > 0 else "jetsam report"
     if k == "oom_kill":  # Linux (03 §5.5): the victims of the kernel's OOM killer, systemd-oomd or earlyoom
-        names = ", ".join(str(n)[:24] for n in list((e.get("top") or {}) if isinstance(e.get("top"), dict) else {})[:2])
-        n = num("kills") + num("cgroup")    # (since 1.13.0 `kills` is the machine's, `cgroup` those at a limit)
-        return "%d OOM-killed%s%s" % (n, " at a container's limit" if n and not num("kills") else "",
-                                       " · " + names if names else "")
+        return kill_text(e)[0]
     if k == "sleep_gap":
         return "asleep " + view.duration(num("seconds"))
     if k == "stall":
@@ -568,9 +591,13 @@ def chart_event(e, memo=None):
     kind = e["kind"][:64]
     if memo is not None:
         kind, text = memo.setdefault(kind, kind), memo.setdefault(text, text)
-    top = e.get("top") if kind == "jetsam" and isinstance(e.get("top"), dict) else {}   # (only jetsam's is added up)
-    top = {str(k)[:64]: v for k, v in list(top.items())[:32] if isinstance(v, int) and not isinstance(v, bool)}
-    return view.ChartEv(float(e["t"]), kind, text, kind in ALARMING and not oomph.calm_event(e), int(_num(e.get("kills"))), top or None,
+    if kind == "oom_kill":  # the app's counts: the machine's kills and those at a limit, the names (PARITY-4)
+        _, _, kills, top = kill_text(e)
+    else:
+        top = e.get("top") if kind == "jetsam" and isinstance(e.get("top"), dict) else {}   # (jetsam's is added up)
+        top = {str(k)[:64]: v for k, v in list(top.items())[:32] if isinstance(v, int) and not isinstance(v, bool)}
+        kills = int(_num(e.get("kills")))
+    return view.ChartEv(float(e["t"]), kind, text, kind in ALARMING and not oomph.calm_event(e), kills, top or None,
                         _num(e.get("seconds")) or 0)
 
 
@@ -923,6 +950,7 @@ class Feed:
         self.events, self.cevents = [], []
         self.live, self.live_pts, self.live_at = None, [], -1e9
         self.loaded_all = False
+        self.pts_v, self.last_t = 0, None   # the points' version (a frame's cache key), the newest sample's time
 
     def _sig(self, path):
         try:
@@ -954,7 +982,7 @@ class Feed:
             sp = view.SPANS.get(span)
             cols, older = self.history.series(now, now - (sp or 400 * 86400))
             self.pts, self.gaps = multires_cols(cols, now), gaps_cols(cols[0])
-            self.pts_v = getattr(self, "pts_v", 0) + 1
+            self.pts_v += 1
             T = cols[0]
             self.first = T[0] if len(T) else None
             if older and len(T):
@@ -1003,7 +1031,7 @@ class Feed:
     def model(self, now):
         """The model for render(), as load_model builds it for --once."""
         s, logger, logger_t, interval = self.cur, "ok", None, 30
-        pts, gaps, first, pv = self.pts or [], list(self.gaps or []), self.first, getattr(self, "pts_v", None)
+        pts, gaps, first, pv = self.pts or [], list(self.gaps or []), self.first, self.pts_v
         if s is None and not self.remote:
             logger = "off"
             s = self.live
@@ -1019,7 +1047,7 @@ class Feed:
                 logger, logger_t = "silent", s["t"]
         cur = readings(s) if s else None
         m = dict(now=now, brand=oomph.BRAND, host=host_name(), os=os_name(), ram=cur["ram"] if cur else None, pts=pts,
-                 first=first, gaps=gaps, last_t=getattr(self, "last_t", None), res=self.res,
+                 first=first, gaps=gaps, last_t=self.last_t, res=self.res,
                  blocks=self.blocks, incidents=self.incidents, incidents_90d=self.n90, cur=cur,
                  events=self.events, cevents=self.cevents, logger=logger, logger_t=logger_t, interval=interval,
                  ledger_state=self.lstate, log_dir=self.log_dir,
@@ -2036,6 +2064,11 @@ def detected_text(c, auto, size):
         dot, c.glyphs, dot, c.theme, " (auto)" if auto.get("theme") else "", dot, size[0], size[1])
 
 
+# a child the dashboard started and still reads (copy, the connect and the remote's commands): its process, what it
+# is, what it carries, and when a copy is given up (TOP-9: it was an anonymous 4-tuple)
+Child = collections.namedtuple("Child", "p kind data deadline")
+
+
 class App:
     """The full-screen dashboard (04 §4.9): one thread that answers keys and draws, and the worker
     (Source) that reads. A key redraws at once; data at most twice a second; the clock and the ages
@@ -2213,7 +2246,7 @@ class App:
             nowm = time.monotonic()
             due = [self.next_tick, self.resize_at if "resize" in self.flags else None,
                    self.note_until if self.ui.get("note") else None, self.decoder.next_timeout(),
-                   nowm + (0.1 if any(c[3] for c in self.children) else 0.5) if self.children else None,
+                   nowm + (0.1 if any(c.deadline for c in self.children) else 0.5) if self.children else None,
                    self.data_at + 0.5 if not self.models.empty() else None]
             wait = max(0.0, min([d for d in due if d is not None]) - nowm)
             kids = [self.add.fileno()] if self.add is not None and self.add.fileno() is not None else []
@@ -2928,7 +2961,7 @@ class App:
             return
         if kind == "ask":
             if k in ("up", "down"):
-                ov["sel"] = 1 - ov.get("sel", 0) if k in ("up", "down") else ov.get("sel", 0)
+                ov["sel"] = 1 - ov.get("sel", 0)
             elif k == "enter" and self.add is not None:
                 back = ov.get("back") or {"kind": "connect", "text": ""}
                 self.add.answer("new" if ov.get("sel", 0) == 0 else "replace:" + ov["mid"])
@@ -3129,7 +3162,7 @@ class App:
                 p.stdin.close()
             except OSError:
                 pass
-        self.children.append((p, kind, data, time.monotonic() + 3.0 if kind == "copy" else None))
+        self.children.append(Child(p, kind, data, time.monotonic() + 3.0 if kind == "copy" else None))
         return True
 
     def reap(self, nowm):
@@ -3137,7 +3170,7 @@ class App:
         for p, kind, data, deadline in self.children:
             rc = p.poll()
             if rc is None and (deadline is None or nowm < deadline):
-                keep.append((p, kind, data, deadline))
+                keep.append(Child(p, kind, data, deadline))
                 continue
             if rc is None:
                 try:
@@ -3634,5 +3667,6 @@ def once_machine(asked, span, now=None):
     got = []
     src = Source(oomph.LOG_DIR, got.append, clock=lambda: wall, machines=M)
     src.span, src.mid = span, mid
-    src.step()
+    src.step()      # a feed's first step reads the two newest days (the live first frame), its second the rest:
+    src.step()      # one step drew only two days at --span inf (TOP-1)
     return at(got[-1], wall)

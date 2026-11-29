@@ -36,19 +36,26 @@ TYPED_NUM = frozenset(("t", "mb", "rss_mb", "own_mb", "cpu", "gpu", "w", "n", "p
                        "swapins", "swapouts", "jetsam_kills", "busy", "sys", "p", "e", "p_busy", "e_busy",
                        "therm", "util", "active", "now", "interval", "started", "cpus", "idle_s", "for_min",
                        "expires_in_min", "waiting_min", "r_mb_s", "w_mb_s", "some", "mem_some", "mem_full",
-                       "mem_some60", "mem_full60", "cpu_some", "io_some", "io_full", "commit_pct", "overcommit"))
+                       "mem_some60", "mem_full60", "cpu_some", "io_some", "io_full", "commit_pct", "overcommit",
+                       # 1.15 (ARCH-6): the sample's gaps, the network's rates and pools, a lease's gb, kills at a limit
+                       "gap", "stall", "host_pressure", "cgroup_kills", "gb", "down", "up", "down_mbps", "up_mbps",
+                       "lan_mbps", "flows", "cap", "margin", "reserved", "others", "used"))
+TYPED_BOOL = frozenset(("hot", "vpn", "root", "all_procs", "unified", "mem_limit_est"))
 # `user` by where it stands: the CPU's user time in `cpu`, a name elsewhere (daemon.user, away.user, a lease's)
 TYPED_STR = frozenset(("name", "g", "pn", "cwd", "purpose", "project", "iso", "os", "id", "state", "kind", "by", "src",
-                       "version", "incident", "arch", "os_version", "kernel", "virt", "level", "dev", "fs", "mount"))
+                       "version", "incident", "arch", "os_version", "kernel", "virt", "level", "dev", "fs", "mount",
+                       "if", "tun", "period"))
 TYPED_STRS = frozenset(("sleep_preventers", "roles", "cgroups"))   # lists of strings
-TYPED_DICT = frozenset(("cpu", "io", "psi", "scope", "linux", "away", "daemon", "machine", "measures", "limit"))
+TYPED_DICT = frozenset(("cpu", "io", "psi", "scope", "linux", "away", "daemon", "machine", "measures", "limit", "net",
+                        "pools"))
 TYPED_LIST = frozenset(("gpu", "disks", "killed", "top", "groups", "claude", "gone", "leases", "top_cpu", "top_gpu",
-                        "top_io", "cpu_names", "load"))
+                        "top_io", "cpu_names", "load", "net_names", "top_net"))
 # what an item of a list (or `biggest`) is known by: without it, it is dropped
 TYPED_NEEDS = {"top": ("pid", "name", "mb"), "groups": ("name", "mb", "n"), "claude": ("pid", "mb"),
                "gone": ("pid", "name", "mb"), "top_cpu": ("pid", "name", "cpu"), "top_gpu": ("pid", "name", "gpu"),
                "top_io": ("pid", "name", "w"), "cpu_names": ("name", "cpu"), "leases": ("id", "state", "gb"),
-               "killed": ("name",), "disks": ("id", "free_gb"), "gpu": ("id",), "biggest": ("pid", "name", "mb")}
+               "killed": ("name",), "disks": ("id", "free_gb"), "gpu": ("id",), "biggest": ("pid", "name", "mb"),
+               "net_names": ("name",), "top_net": ("pid", "name")}
 # ... and what a current sample is judged by (check, status): without one of these it is no sample
 TYPED_CURRENT = ("t", "pressure", "ram_gb", "app_gb", "wired_gb", "compressed_gb", "cached_gb", "free_gb")
 
@@ -62,6 +69,8 @@ def _retype(v, key, top, depth=0, parent=None):
         if parent == "cpu":
             return v if v is None or oomph._fin(v) else oomph._NOT
         return v if v is None or isinstance(v, str) else oomph._NOT
+    if key in ("from", "to"):  # net.quota's period as times; an incident summary's window as ISO text
+        return v if v is None or isinstance(v, str) or oomph._fin(v) else oomph._NOT
     if key == "measures":  # the logger's words for how it measures: names of methods, flags (daemon.machine)
         return {k: x for k, x in list(v.items())[:64] if isinstance(k, str) and (
             x is None or isinstance(x, (str, bool)) or oomph._fin(x))} if isinstance(v, dict) else oomph._NOT
@@ -79,6 +88,8 @@ def _retype(v, key, top, depth=0, parent=None):
         return v if v is None or oomph._fin(v) else oomph._NOT
     elif key in TYPED_STR:
         return v if v is None or isinstance(v, str) else oomph._NOT
+    elif key in TYPED_BOOL:
+        return v if v is None or isinstance(v, bool) else oomph._NOT
     if isinstance(v, dict):
         out = _retype_dict(v, depth, key)
         need = TYPED_NEEDS.get(key) if key == "biggest" else None

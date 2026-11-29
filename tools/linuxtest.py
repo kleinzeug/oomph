@@ -145,19 +145,18 @@ def part_fixtures():
         raise KeyError("getgrnam(): name not found: %r" % name)
     real, grp.getgrnam = grp.getgrnam, no_group
     try:
-        ids = oomph._ids("nobody", "nobody")
+        ids = oomph._uid_gid("nobody", "nobody")
     except Exception as e:  # noqa: BLE001 - the check reports it
         ids = repr(e)
     finally:
         grp.getgrnam = real
     pw = pwd.getpwnam("nobody")
-    check(ids == (pw.pw_uid, pw.pw_gid) and oomph._ids(5, 7) == (5, 7),
+    check(ids == (pw.pw_uid, pw.pw_gid) and oomph._uid_gid(5, 7) == (5, 7),
           "a child as nobody without a group named nobody: nobody's own group, numerically (%s)" % (ids,))
 
     # the backend contract (oomph_darwin's names), and what a process is called and grouped under
     L = backend("ubuntu-server-idle")
-    contract = ("OS", "machine", "system_memory", "away_state", "collect_procs", "proc_cwd", "group_key", "is_agent",
-                "ownership", "uptime_s", "notify", "dump_syslog", "group_of", "scope", "boot_id")
+    contract = oomph.CONTRACT + ("scope", "boot_id", "configure")   # with what only Linux has
     check(all(hasattr(L, n) for n in contract) and L.OS == "linux", "backend contract: oomph_linux has every member")
     procs = L.collect_procs()
     names = {p["pid"]: (p["name"], L.group_of(p), L.is_agent(p), p["path"]) for p in procs.values()}
@@ -173,6 +172,18 @@ def part_fixtures():
     check(not bad and 2 not in procs, "processes: names from comm and argv (never exe), groups by container, unit and "
                                       "app scope, agents by name and by node's argv; kernel threads left out%s"
                                       % (": %s" % bad if bad else ""))
+    # LOGGER-2: the ledger's child learns which process is an agent (an old npm session is a session root on Linux)
+    rows2 = [{k: p[k] for k in oomph.PROC_KEYS if k in p} for p in procs.values()]
+    check(any(x.get("agent") for x in rows2 if x["pid"] == 1700) and not any("path" in x for x in rows2),
+          "the ledger child's process table carries `agent` (node 1700 is a session root there too), not `path`")
+    # LINUX-3: the rate lists label a process by the same group as the memory lists (its container, not its program)
+    import oomphd as _d3  # noqa: E402
+    use3 = {2001: {"cpu": 1.5, "w": 2.0}, 900: {"cpu": 0.5}}
+    rl3 = _d3.rate_lists(procs, use3, {}, L.group_key, group_of=L.group_of)
+    g3 = {e["pid"]: e["g"] for e in rl3.get("top_cpu", [])}
+    check(g3 == {2001: "docker:a3f9c1a7 (nginx)", 900: "postgresql@16-main"} and
+          [e["g"] for e in rl3.get("top_io", [])] == ["docker:a3f9c1a7 (nginx)"],
+          "rate lists: a container's process is labelled by its container, as in the memory lists (%s)" % g3)
     p = procs[1610]
     check(p["fp"] == 5200 * 1024 * 1024 and p["rss"] == 5300 * 1024 * 1024 and p["start"] == 2610 and p["uid"] == 1000,
           "footprint is RssAnon + VmSwap, rss VmRSS, start in ticks since boot")
@@ -946,6 +957,28 @@ def part_logger():
           "incident folder that is a link not followed, nor an incidents/ that is one (%s, %s, %s)"
           % (got_lines, listed, listed2))
 
+    # --- AI-UPGRADE-9: the AI's kill counts read syslog.txt by the logger's rules: an old kernel's container kill
+    # ("Kill process … or sacrifice child", then a bare "Killed process"), a summary's CONSTRAINT_MEMCG, a name with ")"
+    import oomph_ai
+    k9 = oomph_ai.linux_kills([
+        "2026-11-20T10:00:00 kernel: java invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0, oom_score_adj=0",
+        "2026-11-20T10:00:00 kernel: Memory cgroup out of memory: Kill process 4242 (java) score 900 or sacrifice child",
+        "2026-11-20T10:00:00 kernel: Killed process 4242 (java) total-vm:100kB, anon-rss:50kB, file-rss:1kB",
+        "2026-11-20T10:01:00 kernel: node invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0, oom_score_adj=0",
+        "2026-11-20T10:01:00 kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0,"
+        "oom_memcg=/docker/abc,task_memcg=/docker/abc,task=node,pid=77,uid=0",
+        "2026-11-20T10:01:00 kernel: Killed process 77 (node) total-vm:100kB, anon-rss:50kB, file-rss:1kB",
+        "2026-11-20T10:02:00 kernel: Out of memory: Killed process 88 (Web Content (x)) total-vm:100kB, anon-rss:50kB, "
+        "file-rss:1kB",
+        "2026-11-20T10:02:00 kernel: Out of memory: Killed process 88 (Web Content (x)) total-vm:100kB, anon-rss:50kB, "
+        "file-rss:1kB",
+        '2026-11-20T10:03:00 earlyoom: sending SIGTERM to process 99 uid 1000 "chrome": badness 900, VmRSS 4000 MiB',
+        '2026-11-20T10:03:01 earlyoom: sending SIGKILL to process 99 uid 1000 "chrome": badness 900, VmRSS 4000 MiB'])
+    check(k9["oom_kills"] == 2 and k9["most_killed"] == {"Web Content (x)": 1, "chrome": 1} and
+          k9["kills_at_a_limit"] == 2 and k9["most_killed_at_a_limit"] == {"java": 1, "node": 1},
+          "AI syslog tool: kills at a container's limit apart on an old kernel and after a memcg summary, a name with "
+          "\")\" whole, a victim once (%s)" % k9)
+
     # --- `oomph ai`'s syslog tool (root runs it too): the incident's folder swapped for a link between the listing and
     # the read (the logger's account owns the folder) is not followed to a syslog.txt elsewhere (1.14.1)
     import oomph_ai
@@ -1289,12 +1322,12 @@ def ai_linux(logs, iid):
           "its tools on Linux data: kernel, available and stall time in the timeline, kills in the incidents (%s)"
           % sorted(rows[0])[:12])
     sk = outs[2]
-    check(sk.get("most_killed") == {"python3": 2, "cargo": 1, "rustc": 1,
-                                    "/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope": 1} and
+    check(sk.get("most_killed") == {"python3": 2, "cargo": 1, "rustc": 1, "x.scope": 1} and
           sk.get("oom_kills") == 5 and sk.get("kills_at_a_limit") == 1 and sk.get("most_killed_at_a_limit") == {"node": 1}
           and "jetsam_exits" not in sk,
           "its kernel log tool counts each victim once by name (earlyoom's SIGTERM and SIGKILL one, a repeated or an "
-          "older kernel's line one), systemd-oomd's by cgroup, kills at a container's limit apart: %s"
+          "older kernel's line one), systemd-oomd's by cgroup (named as the logger names it), kills at a container's "
+          "limit apart: %s"
           % {x: sk.get(x) for x in ("oom_kills", "most_killed", "kills_at_a_limit")})
     tl = got.get("tools") or ""
     check(tl and "syslog" in tl and not re.search(r"jetsam|[Uu]nowned|\bMac\b", tl),

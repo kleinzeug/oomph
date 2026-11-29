@@ -29,7 +29,28 @@ PROVIDER_NAMES = {"claude": "Claude", "openai": "OpenAI", "ollama": "Ollama"}
 
 
 class AIError(Exception):
-    pass
+    """A failure with a reason the app shows; `code`: the provider's HTTP status, when it answered with one."""
+
+    def __init__(self, msg, code=None):
+        Exception.__init__(self, msg)
+        self.code = code
+
+
+def retry_after(value, default):
+    """Seconds to wait from a Retry-After header: a number of seconds or an HTTP date (AI-UPGRADE-2: a date raised
+    ValueError inside the retry path), between 0 and 60; `default` when it is absent or neither."""
+    if not value:
+        return default
+    try:
+        return max(0.0, min(float(value), 60.0))
+    except ValueError:
+        pass
+    try:
+        import email.utils
+        when = email.utils.parsedate_to_datetime(value)
+        return max(0.0, min(when.timestamp() - time.time(), 60.0))
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return default
 
 
 def emit(**kw):
@@ -276,7 +297,7 @@ class Logs:
             return dict({"lines": len(lines)}, **linux_kills(lines), matching=len(hits), sample=hits[:lim])
         killed = {}
         for ln in lines:
-            m = re.search(r"\[[^\]]*?/([^\s/\]]+) \[\d+\]:\] exited .*OS_REASON_JETSAM", ln)
+            m = oomph.JETSAM_EXIT_RE.search(ln)
             if m:
                 killed[m.group(1)] = killed.get(m.group(1), 0) + 1
         return {"lines": len(lines), "jetsam_exits": sum(killed.values()),
@@ -361,36 +382,15 @@ def _stall(bucket):
     return max(v) if v else None
 
 
-# the kill lines of a Linux incident's syslog.txt (oomph_linux.oom_excerpt): the kernel's, earlyoom's, systemd-oomd's.
-# The kernel's own: only "Killed process" (an older kernel's "Kill process … or sacrifice child" names the choice
-# before it); a memory cgroup's apart, a kill at a container's own limit.
-LINUX_KILL = re.compile(r"(Memory cgroup out of memory: )?Killed process (\d+) \(([^)]{1,64})\)")
-LINUX_EARLY = re.compile(r'sending SIG(?:TERM|KILL) to process (\d+) uid \d+ "([^"]{1,64})"')
-LINUX_OOMD = re.compile(r"Killed (\S{1,200}) due to memory")
-
-
 def linux_kills(lines):
-    """The kills in a Linux syslog.txt, each victim once (as the logger's KillWatcher counts): by (name, pid),
-    so earlyoom's SIGTERM and its SIGKILL, or a kernel line repeated, are one; systemd-oomd's by cgroup. Kills
-    at a container's own limit (a memory cgroup's) are counted apart from the machine's (roadmap 03 §3.9)."""
-    seen, own, limit = set(), {}, {}
-    for ln in lines:
-        m, at = LINUX_KILL.search(ln), False
-        if m:
-            key, name, at = (m.group(3), m.group(2)), m.group(3), bool(m.group(1))
-        else:
-            m = LINUX_EARLY.search(ln)
-            if m:
-                key, name = (m.group(2), m.group(1)), m.group(2)
-            else:
-                m = LINUX_OOMD.search(ln)
-                if not m:
-                    continue
-                key, name = (m.group(1), None), m.group(1)
-        if key in seen:
-            continue
-        seen.add(key)
-        d = limit if at else own
+    """The kills in a Linux syslog.txt, each victim once, read by the logger's own rules (oomph_linux.kills_in, as
+    its KillWatcher reads the journal; AI-UPGRADE-9: on an old kernel a container's kill spans two lines, and was
+    counted as the machine's here). Kills at a container's own limit are counted apart from the machine's (roadmap
+    03 §3.9)."""
+    import oomph_linux
+    own, limit = {}, {}
+    for _, name, cls in oomph_linux.kills_in(lines):
+        d = limit if cls == "cgroup" else own
         d[name] = d.get(name, 0) + 1
 
     def most(d):
@@ -445,8 +445,8 @@ TOOLS = [
     ("process_history", "Footprint over time of processes matching a name substring or a pid: parent, app, "
                         "Claude session, first/peak/last MB, series.",
      {"name": "str", "pid": "int", "since": "str", "until": "str"}),
-    ("events", "Logged events (pressure changes, flapping, kills for memory (jetsam, oom_kill), a container stalled at "
-               "its own limit (limit_stall), stalls, sleep gaps, unowned memory, "
+    ("events", "Logged events (pressure changes, flapping, kills for memory (jetsam, oom_kill), stalls, sleep gaps, "
+               "unowned memory, "
                "incidents, daemon restarts; the cores saturated, the thermal level, a disk low or filling, a disk "
                "mounted or gone), optionally filtered by kind or text.",
      {"since": "str", "until": "str", "kind": "str", "contains": "str", "limit": "int"}),
@@ -463,7 +463,7 @@ TOOLS = [
 ARG_DOC = {"since": "start, ISO local time (2026-11-19T03:40) or relative (-6h); default: report start",
            "until": "end, ISO or relative; default: report end", "step_minutes": "step size, default 10",
            "time": "ISO local time or relative", "name": "case-insensitive substring of the process name",
-           "pid": "process id", "kind": "event kind, e.g. jetsam, oom_kill, limit_stall, stall, pressure_flapping, incident_open, "
+           "pid": "process id", "kind": "event kind, e.g. jetsam, oom_kill, stall, pressure_flapping, incident_open, "
                                         "cpu_saturated, thermal, disk_low, disk_filling, volume",
            "by": "memory (default), cpu, gpu or writes",
            "contains": "text to search for", "limit": "max rows", "id": "incident id like 20261119-035310"}
@@ -478,14 +478,14 @@ LINUX_TOOLS = {
                 "available and the stall time, swap, free disk, kills, away, stalls, top group; where recorded also "
                 "the peak of the step's cores busy, GPU (at full speed or busy time, named as such), GPU memory, MB/s "
                 "written and the least free space per watched disk.",
-    "events": "Logged events (pressure changes, flapping, kills for memory (oom_kill), a container stalled at its own "
-              "limit (limit_stall), stalls, sleep gaps, incidents, logger restarts; the cores saturated, the thermal "
-              "level, a disk low or filling, a disk mounted or gone), optionally filtered by kind or text.",
+    "events": "Logged events (pressure changes, flapping, kills for memory (oom_kill), stalls, sleep gaps, incidents, "
+              "logger restarts; the cores saturated, the thermal level, a disk low or filling, a disk mounted or "
+              "gone), optionally filtered by kind or text.",
     "syslog": "The kernel-log excerpt saved when an incident opened: the kernel's OOM reports and the kills of the OOM "
               "killer, systemd-oomd and earlyoom (each victim once; those at a container's own limit apart), "
               "matching lines.",
 }
-LINUX_ARG_DOC = {"kind": "event kind, e.g. oom_kill, limit_stall, stall, pressure_flapping, incident_open, cpu_saturated, "
+LINUX_ARG_DOC = {"kind": "event kind, e.g. oom_kill, stall, pressure_flapping, incident_open, cpu_saturated, "
                          "thermal, disk_low, disk_filling, volume"}
 
 
@@ -588,7 +588,7 @@ last 10 seconds in which tasks waited for memory; "full" is the share in which a
 PSI (some kernels boot with psi=0) the level comes from what is available alone and stops at tight. When memory \
 runs out the kernel's OOM killer kills a process (the oom_kill events name it); systemd-oomd and earlyoom kill \
 earlier, by pressure. A container or a systemd unit can have its own memory limit: a kill or a stall at that limit \
-(limit_stall events, "quiet" incidents, kills "at their cgroup's limit") is that container's own business, not a \
+("quiet" incidents, kills "at their cgroup's limit") is that container's own business, not a \
 shortage of the machine, and must not be reported as one. Process sizes are private memory (anonymous + swapped); \
 shared memory is not attributed, so the processes need not add up to app memory. Linux has no "unowned memory" \
 figure. Gaps without samples mean the machine was off or suspended, or the logger was down.
@@ -648,10 +648,13 @@ def http_json(url, body, headers, timeout=600, method="POST"):
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
-            raw = e.read().decode(errors="replace")
+            try:
+                raw = e.read().decode(errors="replace")
+            except OSError:  # the error's body cut off: its status still says what happened
+                raw = ""
             retry = e.code in (408, 409, 429, 500, 502, 503, 504, 529)
             if retry and attempt < 3:
-                wait = float(e.headers.get("retry-after") or (2 ** attempt * 3))
+                wait = retry_after(e.headers.get("retry-after"), 2 ** attempt * 3)
                 emit(progress="Provider busy (%d), retrying in %ds" % (e.code, wait))
                 time.sleep(min(wait, 60))
                 continue
@@ -660,12 +663,16 @@ def http_json(url, body, headers, timeout=600, method="POST"):
                 msg = (j.get("error") or {}).get("message") if isinstance(j.get("error"), dict) else j.get("error")
             except ValueError:
                 msg = None
-            raise AIError("%s returned %d: %s" % (url.split("/")[2], e.code, (msg or raw or e.reason)[:400]))
+            raise AIError("%s returned %d: %s" % (url.split("/")[2], e.code, (msg or raw or e.reason)[:400]), e.code)
         except urllib.error.URLError as e:
             if attempt < 2:
                 time.sleep(3)
                 continue
             raise AIError("can't reach %s: %s" % (url.split("/")[2], e.reason))
+        except ValueError as e:  # a 200 that isn't JSON: a proxy's or captive portal's page (JSONDecodeError)
+            raise AIError("%s answered with something that isn't JSON (%s)" % (url.split("/")[2], e))
+        except OSError as e:  # a stall past the timeout (socket.timeout), a dropped or reset connection
+            raise AIError("no answer from %s within %d s (%s: %s)" % (url.split("/")[2], timeout, type(e).__name__, e))
     raise AIError("no response from %s" % url)
 
 
@@ -798,7 +805,7 @@ class Ollama:
         try:
             r = http_json(self.base + "/api/chat", body, self.headers, timeout=900)
         except AIError as e:
-            if self.use_tools and "tool" in str(e).lower():
+            if self.use_tools and e.code == 400 and "does not support tools" in str(e).lower():
                 self.use_tools = False  # this model can't call tools: answer from the briefing
                 emit(progress="%s can't use tools — analysing the briefing only" % self.model)
                 return self.turn(final=True)
@@ -1026,6 +1033,9 @@ def cmd_ai_check(args):
     except AIError as e:
         emit(error=str(e))
         return 3
+    except Exception as e:  # noqa: B902  any other failure reaches the app with its reason (AI-UPGRADE-2)
+        emit(error="%s: %s" % (type(e).__name__, e))
+        return 1
     emit(ok=True, provider=pk, model=m)
     return 0
 
@@ -1111,6 +1121,9 @@ def cmd_ai_report(args):
     except KeyboardInterrupt:
         emit(error="aborted")
         return 130
+    except Exception as e:  # noqa: B902  any other failure reaches the app with its reason (AI-UPGRADE-2)
+        emit(error="%s: %s" % (type(e).__name__, e))
+        return 1
     emit(done=out, seconds=round(time.time() - t0), tool_calls=len(log))
     if "--open" in args:
         if rm:  # only where there is a desktop (not over ssh)

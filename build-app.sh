@@ -51,6 +51,9 @@ cp daemon/oomphd.py daemon/oomph.py daemon/oomph_darwin.py daemon/oomph_linux.py
    "$R/"
 # one version for everything: the bundled CLI and daemon report what the app reports
 /usr/bin/sed -i '' -e "s/^VERSION = \"dev\".*/VERSION = \"$VER\"/" -e "s/^COMMIT = \"\".*/COMMIT = \"$COMMIT\"/" "$R/oomph.py"
+# a stamp that did nothing (the line's shape changed) would make the bundle derive 0.0.0-nogit and offer an
+# upgrade for ever: fail the build instead (AI-UPGRADE-5)
+grep -q "^VERSION = \"$VER\"" "$R/oomph.py" || { echo "build-app.sh: the version was not stamped into oomph.py" >&2; exit 1; }
 mkdir -p "$R/skills/oomph" && cp skills/oomph/SKILL.md "$R/skills/oomph/"
 chmod 755 "$R/"*.sh "$R/"*.py
 

@@ -58,6 +58,21 @@ check(s["ram_gb"] > 0, "system_memory: RAM %.0f GB, pressure %s, swap %.1f/%.1f 
       % (s["ram_gb"], s["pressure"], s["swap_used_gb"], s["swap_total_gb"], s["disk_free_gb"]))
 a = P.away_state()
 check("idle_s" in a, "away_state: idle %ss, display_on=%s" % (a["idle_s"], a["display_on"]))
+if MAC:  # LOGGER-1: pmset and the Root plist at most once a minute, and at once when someone is back
+    real_slow, real_run, reads, idles = P._away_slow_read, P.run, [], iter([500, 510, 3, 4])
+    P._away_slow_read = lambda: reads.append(1) or dict(real_slow())
+    P.run = lambda cmd, timeout=10: '"HIDIdleTime" = %d' % (next(idles) * 10 ** 9) if "IOHIDSystem" in cmd \
+        else real_run(cmd, timeout)
+    P._away_slow.clear()
+    try:
+        got = [P.away_state(now=1000.0)["idle_s"], P.away_state(now=1030.0)["idle_s"], P.away_state(now=1040.0)["idle_s"],
+               P.away_state(now=1101.0)["idle_s"]]
+    finally:
+        P._away_slow_read, P.run = real_slow, real_run
+        P._away_slow.clear()
+    check(got == [500, 510, 3, 4] and len(reads) == 3,
+          "away_state: the idle time every sample, the display, lock and preventers once a minute and at once when "
+          "the idle time drops (%s, %d reads)" % (got, len(reads)))
 procs = P.collect_procs()
 top, groups, sessions = oomphd.summarize_procs(procs)
 # a Mac runs hundreds; a container (CI's Debian and Rocky jobs, as an unprivileged user) only a handful
@@ -93,6 +108,27 @@ inc = json.load(open(os.path.join(inc_dir, "incident.json"))) if iid else {}
 check(inc.get("summary", {}).get("jetsam_kills") == 12, "incident.json summary counts the kills")
 check(os.path.exists(os.path.join(LOG, "current.json")), "current.json written")
 
+# LOGGER-11: the children of one steady sample have a budget (a new reading must raise it in its commit), and the GPU
+# registry, a 175 KB dump, is read every sample only while the GPU works
+if MAC:
+    real_popen, spawned = subprocess.Popen.__init__, []
+
+    def _counting(self, args, *a, **k):
+        spawned.append(os.path.basename(str(args[0] if isinstance(args, (list, tuple)) else args)))
+        return real_popen(self, args, *a, **k)
+    db = oomphd.Daemon()
+    subprocess.Popen.__init__ = _counting
+    try:
+        for _ in range(3):      # (the first ones also ask diskutil once per disk and read the slow away parts)
+            db.sample()
+        del spawned[:]
+        db.sample()
+        steady = [x for x in spawned if x != "diskutil"]   # (asked once per disk, one a sample, until each answered)
+    finally:
+        subprocess.Popen.__init__ = real_popen
+    FORK_BUDGET = 5   # vm_stat, ioreg (idle time), ioreg (GPU registry, while it works), route, nice (nettop)
+    check(len(steady) <= FORK_BUDGET, "a steady sample forks at most %d children (%s)" % (FORK_BUDGET, steady))
+
 # --- jetsam exits via `log show` polling: parsed, deduplicated across overlapping windows
 real_run = oomphd.run
 line = lambda i: json.dumps({"timestamp": "2026-11-19 03:52:57.%06d+0100" % i, "machTimestamp": 1000 + i,
@@ -109,6 +145,20 @@ check(any(x["kind"] == "jetsam_storm" for x in d2.pending_triggers), "jetsam pol
 oomphd.run = lambda cmd, timeout=10: ""
 check(d2.poll_jetsam(123.0) == 123.0, "jetsam poll: a failed query keeps its window for the retry")
 oomphd.run = real_run
+d3 = oomphd.Daemon()
+hot3 = [d3.jetsam_hot()]
+d3.pressure_now = 2
+hot3.append(d3.jetsam_hot())
+d3.pressure_now = 4
+hot3.append(d3.jetsam_hot())
+d3.pressure_now = 1
+d3.handle_log({"eventMessage": "(CoreDiagnostics) Process exampled [1234] killed by jetsam reason low-swap",
+               "processImagePath": "/usr/libexec/ReportSystemMemory"})
+hot3 += [d3.jetsam_hot(), d3.jetsam_hot(time.time() + 61)]
+check(hot3 == [False, False, True, True, False] and "OS_REASON_JETSAM" not in oomph.STREAM_PREDICATE and
+      oomph.JETSAM_EXIT_PREDICATE in oomph.SYSLOG_PREDICATE,
+      "jetsam poll: every 10 s only while memory is critical or a minute after a jetsam kill, else every 60 s; the "
+      "stream's predicate leaves out the launchd lines it never gets (LOGGER-3) %s" % hot3)
 if MAC:  # the real `log show` query needs macOS
     out = oomphd.run(["/usr/bin/log", "show", "--style", "ndjson", "--last", "20s", "--predicate", oomph.JETSAM_EXIT_PREDICATE], timeout=60)
     check('"finished"' in out, "jetsam poll: the real `log show` query runs")
@@ -1308,6 +1358,12 @@ for tool, what in (("chartvectors.py", "chart maths agree with the app's (tools/
 check([view.nice_top(r * 1.1) for r in (8, 16, 36, 64)] == [10, 20, 40, 72] and
       view.y_top(36, [("data", dict(t=1, wired=8, app=22, comp=10, swap=0, away=False, kills=0))])[0] == 48,
       "top: the y axis tops out at a round value over 1.1 x RAM and the peak (8 → 10, 16 → 20, 36 → 40, 64 → 72)")
+check([view.gfmt(x) for x in (5.97, 6.02, 5.5, 16)] == ["6G", "6G", "5.5G", "16G"],
+      "top: a label's gigabytes round to the nearest whole within 0.05 (5.97 was \"5G\", VIEW-9)")
+fa = view.Frame(16, 1, ascii_only=True)
+fa.put(0, 0, "13:13–13:27 ·")
+check(fa.text().rstrip() == "13:13-13:27 -", "top: in the ASCII glyph set every put says its punctuation in ASCII (the "
+      "inspect title read \"13:13?13:27\", VIEW-5): %r" % fa.text().rstrip())
 g8 = view.GLYPHS["unicode"]["eighths"]
 cells = view.stack_cells([(0, 12, "wired"), (12, 16, "swap")], 2, g8)
 check(cells[0] == (g8[8], "wired", None) and cells[1] == (g8[4], "wired", "swap") and
@@ -1431,8 +1487,7 @@ r = subprocess.run(top_cmd + ["--once", "--span", "2d"], capture_output=True, te
 check(r.returncode == 2 and "--span" in r.stderr, "top: a span it does not know is a usage error (exit 2)")
 
 # --- L0b: the portable core: one backend contract, the path table, `os` and `machine`, 80 columns, doctor
-CONTRACT = ("OS", "machine", "system_memory", "away_state", "collect_procs", "proc_cwd", "group_key", "is_agent",
-            "ownership", "uptime_s", "notify", "dump_syslog")
+CONTRACT = oomph.CONTRACT
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import fixtureplat  # noqa: E402
 backends = [fixtureplat] + ([P] if MAC else [])
@@ -1495,6 +1550,22 @@ unclassified = sorted((set(last) | set(cur)) - set(oomph.SAMPLE_KEYS))
 check(not unclassified and oomph.SAMPLE_KEYS["daemon"] == "full" and "top" not in oomph.slim_sample(cur),
       "every key the logger writes is classified for the wire (keep, drop, full)%s"
       % (": not " + ", ".join(unclassified) if unclassified else ""))
+# ARCH-6: every field the wire may carry (the slim and full projections) has a type the remote reader checks, so a
+# new field cannot fall through to "any scalar passes" unnoticed (1.15's network fields had)
+import oomph_remote  # noqa: E402
+wire = set(k for k, v in oomph.SAMPLE_KEYS.items() if v in ("keep", "full")) | set(oomph.FULL_DAEMON) | \
+    set(oomph.FULL_MACHINE) | {"pools"}
+for tab in (oomph.SLIM_BLOCKS, oomph.FULL_BLOCKS, oomph.FULL_LISTS):
+    for k, (_, fields) in tab.items():
+        wire |= {k} | set(fields)
+for fields in oomph.FULL_POOLS.values():
+    wire |= set(fields)
+typed = (oomph_remote.TYPED_INT | oomph_remote.TYPED_NUM | oomph_remote.TYPED_STR | oomph_remote.TYPED_STRS |
+         oomph_remote.TYPED_DICT | oomph_remote.TYPED_LIST | oomph_remote.TYPED_BOOL |
+         {"user", "measures", "biggest", "from", "to"})
+untyped = sorted(k for k in wire if k not in typed and not k.endswith("_gb"))
+check(not untyped, "every field the wire carries has a type the remote reader checks%s" % (
+    ": not " + ", ".join(untyped) if untyped else ""))
 check(oomph.verdict(dict(fixed, disk_free_gb=3.0))["level"] == "critical" and
       oomph.verdict(dict(fixed, os="macos", disk_free_gb=3.0))["level"] == "critical" and
       oomph.verdict(dict(fixed, os="linux", disk_free_gb=3.0))["level"] == "ok",
@@ -1933,6 +2004,11 @@ if MAC:  # upgrades need macOS (xcrun git, the app build)
     os.environ.update(OOMPH_REPO=repo, OOMPH_UPGRADE_DIR=os.path.join(up, "support"))
     import importlib  # noqa: E402
     importlib.reload(oomph_upgrade)
+    check([oomph.version_of_describe(d) for d in ("v1.5.0", "v1.5.0-3-gabc1234-dirty", "abc1234", "")] ==
+          ["1.5.0", "1.5.0-3-gabc1234-dirty", "0.0.0-gabc1234", "0.0.0-nogit"] and
+          os.path.exists(os.path.join(ROOT, ".git")) and oomph._checkout_version()[0] != "0.0.0-nogit",
+          "version: one rule from git describe (tools/version.sh's), and a checkout whose .git is a file (a worktree) "
+          "is a checkout (AI-UPGRADE-5)")
     check(oomph_upgrade.parse_version("1.5.0-3-gabc1234-dirty") == (1, 5, 0, 3) and
           oomph_upgrade.parse_version("2.0.0") > oomph_upgrade.parse_version("1.9.9-12-gabc"), "upgrade: version ordering")
     saved = (oomph.VERSION, oomph.COMMIT)
@@ -2125,6 +2201,20 @@ if MAC:
           % (g0.get("util"), g1.get("util")))
     sp.gpu_registry = lambda: None
     check("gpu" not in m.read({})[0], "gpu: a registry that cannot be read costs the block, nothing else")
+    # LOGGER-11: while the clients say the GPU idles, the registry is read at most once a minute, its block held
+    sp, regs = StubPlat(), []
+    idle_reg = json.loads(json.dumps(greg["accelerator"], default=list))
+    idle_reg[0]["clients"] = {int(k): tuple(v) for k, v in idle_reg[0]["clients"].items()}
+    sp.gpu_registry = lambda: regs.append(1) or [dict(idle_reg[0], clients=dict(idle_reg[0]["clients"]))]
+    m = oomphd.Meter(sp)
+    utils = []
+    for _ in range(9):
+        g = (m.read({}, ram_gb=36)[0].get("gpu") or [{}])[0]
+        utils.append((g.get("src"), g.get("util")))
+        sp.up += 10.0
+    check(len(regs) == 3 and utils[1] == ("clients", 0.0) and utils[2] == utils[1],
+          "gpu: an idle GPU's registry is read twice to know it idles, then once a minute, its block held between "
+          "(%d reads in 9 samples 10 s apart: %s)" % (len(regs), utils[:3]))
     # the safety net: the clients' figure 30 points from the driver's for five minutes, and the device reads rung 3
     sp, n_calls = StubPlat(), [0]
 

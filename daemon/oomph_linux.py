@@ -56,6 +56,12 @@ CG_ROOT = "/sys/fs/cgroup"
 LOGGER = False
 PF_KTHREAD = 0x00200000
 
+
+def configure(logger=False):
+    """What the process that loaded this backend is (LINUX-4: the logger set the module's flag from outside)."""
+    global LOGGER
+    LOGGER = bool(logger)
+
 P = {"some_warn": 10, "some_crit": 40, "full_warn": 5, "full_crit": 15,      # % of the last 10 s
      "upper_pct": 15, "upper_cap_gb": 8, "lower_pct": 10, "lower_cap_gb": 4,  # headroom bounds
      "swap_half": 0.5, "swap_gone": 0.10, "swap_none": 0.10,                  # swap under 10 % of RAM is none
@@ -2236,6 +2242,55 @@ def oom_excerpt(entries, cap=256 << 10, per_report=400):
     return "".join(out)
 
 
+_ROW = re.compile(r"^(\S+) (kernel|systemd-oomd|earlyoom): (.*)$")
+
+
+def kills_in(lines):
+    """The victims in an incident's syslog.txt (oom_excerpt's rows, "STAMP who: message"), each once, read as
+    KillWatcher reads the journal (AI-UPGRADE-9): a kill line's class from its own prefix, else from an old kernel's
+    "Kill process … or sacrifice child" line or the summary line before it (CONSTRAINT_MEMCG: at a cgroup's own
+    limit), else the machine's. [(killer, name, "kernel" | "cgroup")]: killer is kernel, systemd-oomd or earlyoom;
+    "cgroup" only for the kernel's kills at a limit. A row's carry-over lasts until the next oom-killer report."""
+    out, seen, old, summ = [], set(), {}, None
+    for ln in lines:
+        m = _ROW.match(ln.strip())
+        if not m:
+            continue
+        who, msg = m.group(2), m.group(3)
+        if who == "systemd-oomd":
+            k = OOMD_P.match(msg) or OOMD_S.match(msg)
+            if k and ("oomd", k.group("cg")) not in seen:
+                seen.add(("oomd", k.group("cg")))
+                cg = _clean(k.group("cg"), 200)
+                out.append(("systemd-oomd", _clean(group_of_cgroup(cg) or os.path.basename(cg) or cg), "kernel"))
+            continue
+        if who == "earlyoom":
+            k = EARLY.match(msg)
+            if k and ("earlyoom", k.group("pid")) not in seen:   # its SIGTERM and SIGKILL: one victim
+                seen.add(("earlyoom", k.group("pid")))
+                out.append(("earlyoom", _clean(k.group("name")), "kernel"))
+            continue
+        if INVOKED.match(msg):
+            old, summ = {}, None
+            continue
+        k = SUMMARY.match(msg)
+        if k:
+            summ = "cgroup" if k.group("constraint") == "CONSTRAINT_MEMCG" else "kernel"
+            continue
+        k = KILL_OLD.match(msg)
+        if k:
+            old[k.group("pid")] = k.group("what")
+            continue
+        k = KILLED.match(msg)
+        if not k or ("kernel", k.group("pid"), k.group("name")) in seen:
+            continue
+        seen.add(("kernel", k.group("pid"), k.group("name")))
+        what = k.group("what") or old.pop(k.group("pid"), None)
+        cls = ("cgroup" if what.startswith("Memory cgroup") else "kernel") if what else summ or "kernel"
+        out.append(("kernel", _clean(k.group("name")), cls))
+    return out
+
+
 def dump_syslog(d, predicate):
     """The OOM evidence of the last 15 minutes into d/syslog.txt (oom_excerpt), nothing else of the
     kernel log: the logs are readable by every local user, and kernel.dmesg_restrict exists for a reason."""
@@ -2256,4 +2311,3 @@ def dump_syslog(d, predicate):
 
 
 ALERTS = True    # the logger writes alert records for /etc/oomph/alert.d (03 §5.13)
-WORDS = {"machine": "machine", "system": "Linux", "killer": "the OOM killer", "available": "available"}

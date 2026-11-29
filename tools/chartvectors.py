@@ -40,7 +40,26 @@ import oomph_top  # noqa: E402
 import oomph_view as V  # noqa: E402
 
 GROUPS = ("mapper", "invert", "color_index", "strip_top", "multires", "gaps", "calm_bands", "stack", "merge", "order",
-          "hover", "selection", "capsule", "tiles", "agent", "rows", "band_stack", "band_top", "net_scale", "net_row")
+          "hover", "selection", "capsule", "tiles", "agent", "rows", "band_stack", "band_top", "net_scale", "net_row",
+          "event")
+# an events.jsonl line of every kind the app's ChartEvent reads (PARITY-4: oomph top's words are held to them)
+EVENTS = [
+    {"kind": "pressure_change", "old": 1, "new": 4}, {"kind": "pressure_change", "old": 2, "new": 9},
+    {"kind": "pressure_flapping", "flips": 7}, {"kind": "jetsam", "kills": 3, "top": {"Safari": 2, "Xcode": 1}},
+    {"kind": "jetsam", "kills": 0}, {"kind": "sleep_gap", "seconds": 5400}, {"kind": "stall", "seconds": 95},
+    {"kind": "unowned_memory", "gb": 11.6}, {"kind": "unowned_memory_cleared"},
+    {"kind": "disk_low", "name": "Data", "free_gb": 4.2}, {"kind": "disk_low", "disk_free_gb": 3.1},
+    {"kind": "disk_filling", "name": "Scratch", "eta_min": 14, "rate_gb_min": 1.7},
+    {"kind": "volume", "what": "mounted", "name": "Scratch"}, {"kind": "volume", "what": "odd", "mount": "/Volumes/X"},
+    {"kind": "thermal", "old": 0, "new": 2}, {"kind": "cpu_saturated", "busy": 13.1, "n": 14, "minutes": 12},
+    {"kind": "cpu_saturated_cleared", "minutes": 40}, {"kind": "daemon_start", "version": "1.15.9"},
+    {"kind": "daemon_start"}, {"kind": "daemon_stop"}, {"kind": "daemon_error", "where": "ledger"},
+    {"kind": "notified", "title": "Memory is critical"}, {"kind": "log", "msg": "x" * 80},
+    {"kind": "oom_kill", "kills": 5, "cgroup": 1, "by": {"kernel": 4, "earlyoom": 1, "cgroup": 1},
+     "top": {"a": 2, "b": 1, "c": 1, "d": 1}},
+    {"kind": "oom_kill", "kills": 0, "cgroup": 6, "by": {"cgroup": 6}, "top": {"node": 6}},
+    {"kind": "oom_kill", "kills": 3, "by": {"systemd-oomd": 3}, "top": {}},
+    {"kind": "incident_open"}, {"kind": "incident_close"}, {"kind": "something_new"}]
 
 
 def cases():
@@ -49,6 +68,7 @@ def cases():
     now, first = 1795180000.0, 1795180000.0 - 7.2 * 86400
     ages = [0, 60, 300, 3600, 21600, 86400, 259200, 622080]
     v = {g: [] for g in GROUPS}
+    v["event"] = [{"e": dict(e, t=1795180000.0)} for e in EVENTS]
     for span in (86400.0, 21600.0, 3600.0, None):
         v["mapper"].append({"now": now, "first": first, "span": span, "t": [now - a for a in ages]})
     v["mapper"].append({"now": now, "first": now - 600, "span": None, "t": [now, now - 200, now - 400, now - 600]})
@@ -533,15 +553,6 @@ def fixture_hover():
     return out
 
 
-def axis_start(oldest, first_point, now):
-    """TimeAxis.start: the oldest of another machine's reported oldest sample and the first point loaded;
-    the first point alone for this Mac (no oldest), now without either. `oomph top` gets the same start for
-    a mirror from the not-received stretches, which begin at that oldest sample (oomph_view.mirror_gaps)."""
-    if oldest is None:
-        return now if first_point is None else first_point
-    return oldest if first_point is None else min(oldest, first_point)
-
-
 def python_answers(v):
     """What oomph_view answers for the inputs of v, in the shape `oomph --chart-vectors` prints."""
     out = {g: [] for g in GROUPS}
@@ -549,7 +560,7 @@ def python_answers(v):
         f, _ = V.mapper(c["now"], c["first"], c["span"])
         out["mapper"].append([f(t) for t in c["t"]])
     for c in v["invert"]:
-        first = axis_start(c.get("oldest"), c["first"], c["now"])
+        first = V.axis_start(c.get("oldest"), c["first"], c["now"])
         f, _ = V.mapper(c["now"], first, c["span"])
         out["invert"].append([c["now"] - V.time_at(u, f, first, c["now"]) for u in c["u"]])
     out["color_index"] = [V.res_color_index(c["purpose"]) for c in v["color_index"]]
@@ -605,11 +616,14 @@ def python_answers(v):
 
         def r3(x):
             return None if x is None else round(x, 3)
-        most = max([max(p.get("ndp", p["nd"]) or 0.0, p.get("nup", p["nu"]) or 0.0) for p in row] + [0.0])
-        out["net_row"].append({"scale": V.net_scale(max(c["cap"] + [most])),
+        out["net_row"].append({"scale": V.net_top(row, c["cap"]),
                                "points": [[p["t"], r3(p["nd"]), r3(p["nu"]), r3(p.get("ndp", p["nd"])),
                                            r3(p.get("nup", p["nu"])), p["nf"], p.get("nk", 0)] for p in row]})
     out["agent"] = [V.agent_index(c["agent"]) for c in v["agent"]]
+    out["event"] = []
+    for c in v["event"]:
+        ce = oomph_top.chart_event(c["e"])
+        out["event"].append([ce.text, ce.alarming, ce.kills] if ce else None)
     band_answers(v, out)
     return out
 

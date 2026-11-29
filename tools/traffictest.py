@@ -904,11 +904,14 @@ try:
     class FakePlat(FakeNet):
         OS = "macos"
 
-        def collect_procs(self):
+        def collect_procs(self, only=None):
             return dict(tp)
 
         def group_key(self, path, name):
             return name
+
+        def group_of(self, p):
+            return p.get("name")
 
     fp = FakePlat()
     fp.mac = "00:00:5e:00:53:07"

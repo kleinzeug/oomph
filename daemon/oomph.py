@@ -107,10 +107,19 @@ HARDENING = 1    # H0 (1.8.4): root never opens the shared ledger directory; `oo
 SHARING = 1      # R1a (1.10.0): this code serves `serve --inetd` with TLS, pairing and the peer gate
 
 
+def version_of_describe(d):
+    """`git describe --tags --match 'v*' --always` output as a version, tools/version.sh's rule: v1.5.0-3-gabc →
+    1.5.0-3-gabc, a bare commit → 0.0.0-g<commit>, nothing → 0.0.0-nogit."""
+    if not d:
+        return "0.0.0-nogit"
+    return d[1:] if d.startswith("v") else "0.0.0-g" + d
+
+
 def _checkout_version():
-    """Running straight from a git checkout: derive the version like tools/version.sh."""
+    """Running straight from a git checkout: derive the version like tools/version.sh. A worktree's .git is a
+    file, not a folder (AI-UPGRADE-5: it read 0.0.0-nogit there)."""
     root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    if not os.path.isdir(os.path.join(root, ".git")):
+    if not os.path.exists(os.path.join(root, ".git")):
         return "0.0.0-nogit", ""
     try:
         d = subprocess.run(["git", "-C", root, "describe", "--tags", "--match", "v*", "--always", "--dirty",
@@ -118,9 +127,7 @@ def _checkout_version():
         c = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip()
     except Exception:
         return "0.0.0-nogit", ""
-    if not d:
-        return "0.0.0-nogit", c
-    return (d[1:] if d.startswith("v") else "0.0.0-g" + d), c
+    return version_of_describe(d), c
 
 
 STAMPED = VERSION != "dev"  # an installed or bundled copy; a checkout derives its version from git
@@ -231,12 +238,17 @@ FULL_SPANS = ()
 # `log stream` never delivers launchd's lines (`log show` does), so the daemon polls
 # JETSAM_EXIT_PREDICATE with `log show` and streams the rest.
 JETSAM_EXIT_PREDICATE = '(process == "launchd" AND eventMessage CONTAINS "OS_REASON_JETSAM")'
-LOG_PREDICATE = (
-    JETSAM_EXIT_PREDICATE +
-    ' OR (process == "ReportSystemMemory" AND eventMessage CONTAINS "killed by jetsam")'
+# a jetsam exit line as launchd logs it: (service, pid); the logger and the AI's syslog tool read it alike
+JETSAM_EXIT_RE = re.compile(r"\[(?:system|gui/\d+|user/\d+|pid/\d+)/([^\s\]]+) \[(\d+)\]:\] exited .*OS_REASON_JETSAM")
+# What `log stream` follows: without the launchd clause, which the stream never delivers and would test every
+# launchd line against (LOGGER-3). SYSLOG_PREDICATE adds it back for `log show` (an incident's syslog.txt).
+STREAM_PREDICATE = (
+    '(process == "ReportSystemMemory" AND eventMessage CONTAINS "killed by jetsam")'
     ' OR ((process == "loginwindow" OR process == "UserNotificationCenter")'
     ' AND eventMessage CONTAINS[c] "application memory")'
 )
+SYSLOG_PREDICATE = JETSAM_EXIT_PREDICATE + " OR " + STREAM_PREDICATE
+LOG_PREDICATE = SYSLOG_PREDICATE    # (the name before 1.15.10)
 
 PRESSURE = {0: "?", 1: "normal", 2: "WARN", 4: "CRITICAL"}
 AWAY_IDLE_S = 300
@@ -2785,6 +2797,11 @@ LEVELS = ("ok", "tight", "critical")
 _oomphd = None
 _plat = None
 BACKENDS = {"darwin": "oomph_darwin", "linux": "oomph_linux"}  # sys.platform -> the module that measures it
+# What every backend has (LINUX-4: written out in two tests before). Optional members are probed where they are used:
+# Linux's configure, scope, boot_id, KillWatcher, PressureWatch, journal, statvfs_bounded, ss_path, gpu_cards,
+# card_sample, ALERTS; a Mac's gpu_registry, mounts, net_route; the flags RESERVES_CPU, RESERVES_DISK, NET_FLOWS.
+CONTRACT = ("OS", "machine", "system_memory", "away_state", "collect_procs", "proc_cwd", "group_key", "group_of",
+            "is_agent", "ownership", "uptime_s", "notify", "dump_syslog")
 
 
 class Unsupported(Exception):
@@ -3434,7 +3451,7 @@ def resource_sample(measure=False, with_procs=False):
                 m = _daemon_module()
                 top, s["groups"], s["claude"], session_of = m._summarize(procs, use)
                 s["top"] = top
-                s.update(m.rate_lists(procs, use, session_of, plat().group_key))
+                s.update(m.rate_lists(procs, use, session_of, plat().group_key, group_of=plat().group_of))
     return s
 
 
@@ -3538,7 +3555,7 @@ def cmd_ps(args):
         if key != "top":
             blocks, use, procs = _daemon_module().measure(0.5)
             m = _daemon_module()
-            s.update(m.rate_lists(procs, use, m._summarize(procs, use)[3], plat().group_key, n))
+            s.update(m.rate_lists(procs, use, m._summarize(procs, use)[3], plat().group_key, n, group_of=plat().group_of))
         note = "%s: a live reading of %s" % ("the logger is older than 1.9.1" if older else "logging is off",
                                               "every user's processes (the GPU counts them all)" if key == "top_gpu"
                                               else "every process" if os.geteuid() == 0 else "your own processes")
@@ -3864,7 +3881,7 @@ ADVICE_STALE_S = 300         # and when the logger last rated them: advice older
 def disk_reservable():
     """Can disk space be reserved here? Only where this machine lists its volumes by pool id (`mounts`, the
     classes of 02 §4.4: roadmap §4.4, what a machine cannot measure cannot be reserved there) and its backend
-    says so on purpose (`RESERVES_DISK`): macOS. Linux opts in once its logger lists volumes (L2)."""
+    says so on purpose (`RESERVES_DISK`): macOS. Linux lists its volumes (L2, 1.13.0) but does not opt in."""
     try:
         return getattr(plat(), "RESERVES_DISK", False) is True and hasattr(plat(), "mounts")
     except Unsupported:
@@ -4098,6 +4115,19 @@ def _gpu_parts(r):
     """A lease's GPU parts (oomph_gpu._gpu_parts), or None at once for a lease without one."""
     res = r.get("res") if isinstance(r.get("res"), dict) else None
     return _G()._gpu_parts(r) if res and ("gpu" in res or "vram" in res) else None
+
+
+def _holds_besides(r, *kinds):
+    """Whether lease `r` holds a part other than `kinds` ("ram", "cpu", "disk", "gpu", "vram", "net", "net_up"): a
+    part amended to 0 is dropped unless it is the lease's only one (02 §6.4: then release it instead). Memory counts
+    as held only as a "ram" part, never by `gb`, which a Mac's unified VRAM lifts too (NETGPU-3)."""
+    res = r.get("res") if isinstance(r.get("res"), dict) else {}
+    gp = _gpu_parts(r) or {}
+    np_ = _net_parts(r) or {}
+    held = {"ram": "ram" in res, "cpu": _cpu_of(r) is not None, "disk": _disk_of(r) is not None,
+            "gpu": bool(gp.get("gpu")), "vram": bool(gp.get("vram")), "net": bool(np_.get("net")),
+            "net_up": bool(np_.get("net_up"))}
+    return any(v for k, v in held.items() if k not in kinds)
 
 
 def _net_parts(r):
@@ -4624,7 +4654,7 @@ def _rec_amounts(x, extra=False):
     return out or None
 
 
-def _ids(x):
+def _pool_ids(x):
     """`waiting_on`, `hold`: a list of pool ids (empty is a value: nothing short)."""
     return x if isinstance(x, list) and len(x) <= 16 and all(_str(80, _ID)(p) for p in x) else None
 
@@ -4669,8 +4699,8 @@ def _sessions(x):
     return out
 
 
-V2_LEASE = {"v": _ver, "res": _res, "res_granted": lambda x: x if _t(x) else None, "waiting_on": _ids,
-            "hold": _ids, "base": _counters, "last": _counters, "watch_also": _watch_also, "watch_names": _names,
+V2_LEASE = {"v": _ver, "res": _res, "res_granted": lambda x: x if _t(x) else None, "waiting_on": _pool_ids,
+            "hold": _pool_ids, "base": _counters, "last": _counters, "watch_also": _watch_also, "watch_names": _names,
             "user": _str(64), "scope": _str(200), "agent": _agent}
 V2_RECORD = {"v": _ver, "res": lambda x: _rec_amounts(x, True), "peak": _rec_amounts, "agent": _agent,
              "user": _str(64), "note": _str(400)}
@@ -5962,7 +5992,7 @@ def _child_user():
     return "nobody", "nobody"
 
 
-def _ids(user, group):
+def _uid_gid(user, group):
     """(uid, gid) of user:group, names resolved here: a group that has no such name (Debian and
     Ubuntu call nobody's group nogroup) is the user's own primary group. Numbers pass through."""
     pw = None
@@ -5985,10 +6015,10 @@ def _ids(user, group):
 
 def _drop_to(user, group):
     """subprocess arguments that run a child as user:group without root's other groups, when we
-    are root; none when we aren't (the child then simply is us). The ids are numeric (_ids)."""
+    are root; none when we aren't (the child then simply is us). The ids are numeric (_uid_gid)."""
     if os.geteuid() != 0:
         return {}
-    uid, gid = _ids(user, group)
+    uid, gid = _uid_gid(user, group)
     return {"user": uid, "group": gid, "extra_groups": []}
 
 
@@ -6368,7 +6398,7 @@ def _procs_around(pid):
     """The process table as far as finding `pid`'s session needs: its ancestors where the backend
     can read just those (Linux, 03 §4.4: a full scan costs ten times a Mac's), else all."""
     P = plat()
-    return P.collect_procs(only={pid}) if getattr(P, "OS", "") == "linux" else P.collect_procs()
+    return P.collect_procs(only={pid})   # (a Mac's table is cheap whole: it reads them all)
 
 
 def holder_for(pid=None, kind=None):
@@ -6642,7 +6672,7 @@ def _amend_cpu(L, r, cpu, cpu_min):
                       "\"…\"`)." % (r["id"], cores_text(cpu), cores_text(cpu))) if cpu else (None, None)
     was = c["got"] if r["state"] == "granted" and _num(c.get("got")) else c["ask"]
     if cpu == 0:
-        if no_memory(r) and _disk_of(r) is None:
+        if not _holds_besides(r, "cpu"):
             return None, "%s holds nothing but cores: release it instead (release_memory / `oomph release %s`)." % (
                 r["id"], r["id"])
         del r["res"]["cpu"]
@@ -6682,7 +6712,7 @@ def _amend_disk(L, r, disk):
             r["id"], "%g" % disk, DISK_MAX_GB)
     was = d["got"] if r["state"] == "granted" and _num(d.get("got")) else d["ask"]
     if disk == 0:
-        if no_memory(r) and _cpu_of(r) is None:
+        if not _holds_besides(r, "disk"):
             return None, ("%s holds nothing but disk space: release it instead (release_memory / `oomph release %s`)."
                           % (r["id"], r["id"]))
         del r["res"]["disk"]
@@ -7038,7 +7068,9 @@ def refresh_ledger(s, procs, rated=False, net=None):
         _evaluate(L, s, procs, time.time(), rated=rated, net=net)  # the logger's sample: never a reading as nobody
 
 
-PROC_KEYS = ("pid", "ppid", "uid", "name", "start", "fp", "rss", "path")  # what the ledger's child is told of a process
+# what the ledger's child is told of a process: `agent` marks an old npm session on Linux (is_agent), and nothing the
+# child runs reads `path`, which was half the payload (LOGGER-2)
+PROC_KEYS = ("pid", "ppid", "uid", "name", "start", "fp", "rss", "agent")
 
 
 def ledger_tick(s, procs, timeout=TICK_TIMEOUT_S, rates=None, writes=None, gpus=None, nets=None, net=None, answer=None):
@@ -7869,14 +7901,53 @@ MCP_TOOLS = [
 ]
 
 
+MCP_NET = {   # the MCP tools' network arguments (12.13), in MCP_TOOLS from the start (NETGPU-9)
+    "reserve_memory": {
+        "net_gb": {"type": "number", "exclusiveMinimum": 0, "description": "GB the work will download (granted half "
+                                                                          "the line's shareable rate unless net_mbps)"},
+        "net_up_gb": {"type": "number", "exclusiveMinimum": 0, "description": "GB the work will upload"},
+        "net_mbps": {"type": "number", "minimum": 1, "description": "download rate in Mbit/s (granted half to all of "
+                                                                    "it; run with run_with.net_mbps)"},
+        "net_min_mbps": {"type": "number", "minimum": 1, "description": "the least download rate to start with (equal "
+                                                                        "to net_mbps: exactly that, or wait)"},
+        "net_up_mbps": {"type": "number", "minimum": 1, "description": "upload rate in Mbit/s"},
+        "net_up_min_mbps": {"type": "number", "minimum": 1, "description": "the least upload rate to start with"}},
+    "update_reservation": {
+        "net_gb": {"type": "number", "minimum": 0, "description": "new download volume in GB (0 drops the download "
+                                                                  "part)"},
+        "net_up_gb": {"type": "number", "minimum": 0, "description": "new upload volume in GB (0 drops the upload part)"},
+        "net_mbps": {"type": "number", "minimum": 1, "description": "new download rate in Mbit/s"},
+        "net_min_mbps": {"type": "number", "minimum": 1, "description": "the least download rate (a queued request)"},
+        "net_up_mbps": {"type": "number", "minimum": 1, "description": "new upload rate in Mbit/s"},
+        "net_up_min_mbps": {"type": "number", "minimum": 1, "description": "the least upload rate (a queued request)"}}}
+MCP_NET_WORDS = (" Before moving a lot through the internet (model weights, images, datasets: more than about 2 GB), "
+                 "only where `oomph resources` lists net as reservable, net_gb (and net_up_gb for an upload), or a "
+                 "rate (net_mbps): run the transfer at run_with.net_mbps (run_with.limit is bytes per second, e.g. "
+                 "curl --limit-rate), so the household keeps its line.")
+
+
+def _mcp_net(tools):
+    """The network's arguments in the MCP tools (once): reserve_memory's and update_reservation's properties, the
+    words of reserve_memory, and `net` among reservation_history's resources."""
+    for t in tools:
+        props = t["inputSchema"].get("properties", {})
+        if t["name"] in MCP_NET and "net_gb" not in props:
+            items = list(props.items())
+            at = next((i for i, (k, _) in enumerate(items) if k == "purpose"), len(items))
+            props.clear()
+            props.update(items[:at] + list(MCP_NET[t["name"]].items()) + items[at:])
+            if t["name"] == "reserve_memory":
+                t["description"] += MCP_NET_WORDS
+        res = props.get("resource")
+        if t["name"] == "reservation_history" and isinstance(res, dict) and "net" not in res.get("enum", ()):
+            res["enum"] = list(res["enum"]) + ["net"]
+    return tools
+
+
+_mcp_net(MCP_TOOLS)   # at import, once: every reader of MCP_TOOLS sees the same schema, whatever ran first
+
+
 def _mcp_tools():
-    """MCP_TOOLS with the network's arguments (oomph_traffic.mcp_merge, NET 12.13), merged at their first use; as they
-    are where that module cannot be loaded (a copy of oomph.py alone): the tools without the network."""
-    if not any("net_gb" in t["inputSchema"].get("properties", {}) for t in MCP_TOOLS):
-        try:
-            _T().mcp_merge(MCP_TOOLS)
-        except Exception:  # noqa: B902
-            pass
     return MCP_TOOLS
 
 

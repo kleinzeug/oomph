@@ -32,7 +32,7 @@ def away_state():
     return {"idle_s": None, "display_on": False, "locked": False, "user": None, "uid": None, "sleep_preventers": []}
 
 
-def collect_procs():
+def collect_procs(only=None):
     """Every process `ps` lists: pid, parent, owner, start time, resident size (as the footprint)."""
     out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,uid=,rss=,lstart=,comm="], capture_output=True, text=True,
                          env=dict(os.environ, LC_ALL="C"), timeout=30).stdout
@@ -62,6 +62,10 @@ def proc_cwd(pid):
 def group_key(path, name):
     i = path.find(".app/")
     return os.path.basename(path[:i]) if i > 0 else name
+
+
+def group_of(p):
+    return group_key(p.get("path") or "", p.get("name"))
 
 
 def is_agent(p):

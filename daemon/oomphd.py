@@ -64,8 +64,10 @@ INCIDENT_CLOSE_AFTER = 180
 INCIDENT_MAX_S = 2 * 3600  # a longer incident is closed and, while triggers last, continued in a new one
 INCIDENT_LOOKBACK = 15 * 60
 KERNEL_LINES_PER_MIN = 60
+GPU_REGISTRY_IDLE_S = 60  # s between reads of the GPU registry while the GPU idles (LOGGER-11); every sample else
+GPU_IDLE_PCT = 2.0        # ... "idles": its last figure under this
 JETSAM_POLL = 60          # s between `log show` queries for launchd's jetsam exits
-JETSAM_POLL_HOT = 10      # ... while memory is under pressure
+JETSAM_POLL_HOT = 10      # ... while memory is critical, or the stream saw a jetsam kill in the last minute
 STALL_TRIGGER_S = 60      # the daemon not running this long while the Mac is awake = starved
 UNOWNED_SUSTAIN_S = 60    # unowned memory must stay above the limit this long to count
 FLAP_WINDOW = 60          # pressure changes closer than this are batched into one event
@@ -120,7 +122,7 @@ def _summarize(procs, use=None):
     plus session_of (pid -> the agent session it runs in)."""
     P = oomph.plat()
     is_claude = P.is_agent
-    group_of = getattr(P, "group_of", None) or (lambda p: P.group_key(p["path"], p["name"]))  # Linux: by cgroup
+    group_of = P.group_of  # Linux: by cgroup
     use = use or {}
     groups = {}
     for p in procs.values():
@@ -212,6 +214,8 @@ class Meter:
         self.scaled = 0.0    # cores the last clamp took off the per-process sum
         self.gpu_apart = {}  # device index -> uptime since when the clients rung and `now` disagree
         self.gpu_off = set() # devices whose clients rung was given up for this run (rung 3 instead)
+        self.gpu_busy = None # the GPU's last figure (% busy), which decides whether the registry is read (LOGGER-11)
+        self.gpu_last = None # the last registry reading's block, held while the registry is not read
 
     def _get(self, name, *a):
         fn = getattr(self.P, name, None)
@@ -295,14 +299,29 @@ class Meter:
             self._cards(out, use, procs)
             self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": [], "disk": disk}
             return out, use
-        devs = self._get("gpu_registry")
         fig = None
         if self.full is not None:
             try:
                 fig = self.full.figure(dt if prev else None)
             except Exception as e:  # costs the full-speed figure, never the block
                 self.errors.append(("ioreport", repr(e)[:300]))
+        # LOGGER-11: the registry (a 175 KB dump, a child and a parse) every sample only while the GPU works, judged
+        # by IOReport's figure where it runs, else by the registry's last reading; while it idles at most every
+        # GPU_REGISTRY_IDLE_S, its figures held meanwhile. The clients' times are cumulative, so a longer interval
+        # between two reads gives the same shares: busy divides by the registry's own interval, not the sample's.
+        busy_now = fig[0] if fig else self.gpu_busy
+        if prev and self.gpu_last is not None and prev.get("gpu_up") is not None and \
+                up - prev["gpu_up"] < GPU_REGISTRY_IDLE_S and busy_now is not None and busy_now < GPU_IDLE_PCT:
+            out["gpu"] = [dict(g) for g in self.gpu_last]
+            if fig and out["gpu"] and out["gpu"][0].get("unified"):
+                out["gpu"][0].update(util=round(fig[0], 1), active=round(fig[1], 1), src="ioreport")
+            self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": prev["gpu"], "gpu_up": prev["gpu_up"],
+                         "disk": disk}
+            return out, use
+        devs = self._get("gpu_registry")
+        rdt = up - prev["gpu_up"] if prev and prev.get("gpu_up") is not None else dt   # (dt is the uptime's too)
         gstate = [{cid: c for cid, c in d["clients"].items()} for d in devs] if devs else []
+        self.gpu_busy = None
         if devs:
             lim = self._get("gpu_mem_limit_gb", ram_gb) if ram_gb else None
             out["gpu"] = []
@@ -327,13 +346,13 @@ class Meter:
                         delta = ns - old[1] if old and old[0] == pid else ns
                         if delta > 0:
                             per[pid] = per.get(pid, 0) + delta
-                    busy = min(100.0, sum(per.values()) / (dt * 1e9) * 100)
+                    busy = min(100.0, sum(per.values()) / (rdt * 1e9) * 100)
                     g.update(util=round(busy, 1), active=round(busy, 1), src="clients")
                     self._gpu_check(i, busy, g.get("now"), up)
                     tot = sum(per.values())
                     for pid, ns in per.items():  # at full speed: its share of the busy time × util (02 §5.1)
                         x = use.setdefault(pid, {})
-                        x["gpu"] = min(100.0, x.get("gpu", 0.0) + (ns / tot * full[0] if full else ns / (dt * 1e9) * 100))
+                        x["gpu"] = min(100.0, x.get("gpu", 0.0) + (ns / tot * full[0] if full else ns / (rdt * 1e9) * 100))
                 elif g.get("now") is not None:
                     g.update(util=float(g["now"]), src="ioreg")
                 if full:
@@ -341,7 +360,15 @@ class Meter:
                 out["gpu"].append(g)
         elif devs == []:
             out["gpu"] = []
-        self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": gstate, "disk": disk}
+        self.gpu_last = [dict(g) for g in out["gpu"]] if devs is not None and "gpu" in out else None
+        # idle is judged by a measured figure only (the clients' busy time or IOReport's), never by the driver's
+        # instantaneous one, which the safety net above may be distrusting: then the registry is read every sample
+        utils = [g["util"] for g in out.get("gpu") or () if g.get("src") in ("clients", "ioreport")
+                 and isinstance(g.get("util"), (int, float))]
+        self.gpu_busy = max(utils) if utils and len(utils) == len(out.get("gpu") or ()) else \
+            (0.0 if devs == [] else None)
+        self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": gstate, "gpu_up": up if devs is not None else None,
+                     "disk": disk}
         return out, use
 
     def _cards(self, out, use, procs):
@@ -666,9 +693,10 @@ def cpu_names(procs, use, n=CPU_NAMES_N):
     return [{"name": k, "cpu": round(c, 2), "n": m} for c, k, m in rows if round(c, 2) > 0]
 
 
-def rate_lists(procs, use, session_of, group_key, n=None):
+def rate_lists(procs, use, session_of, group_key, n=None, *, group_of=None):
     """top_cpu (8), top_gpu (5), top_io (5): the biggest consumers of each, in cores, percent of the
-    GPU and MB/s written (`n` of each instead, for `oomph ps`)."""
+    GPU and MB/s written (`n` of each instead, for `oomph ps`). `group_of(p)`, when given, labels each row as the
+    memory lists do (Linux: the container or unit, LINUX-3); `group_key(path, name)` stays for older callers."""
     out = {}
     for key, (field, cap) in TOP_RATES.items():
         cap = n or cap
@@ -678,7 +706,8 @@ def rate_lists(procs, use, session_of, group_key, n=None):
             if round(v, 2) <= 0:
                 break
             p = procs[pid]
-            e = {"pid": pid, "name": p["name"], "g": group_key(p["path"], p["name"]), field: round(v, 2)}
+            e = {"pid": pid, "name": p["name"], "g": group_of(p) if group_of else group_key(p["path"], p["name"]),
+                 field: round(v, 2)}
             if pid in session_of:
                 e["s"] = session_of[pid]
             lst.append(e)
@@ -951,6 +980,7 @@ class Daemon:
         self.kill_times = []
         self.storm = False
         self.report_trig = False
+        self.pressure_now, self.report_kill_t = 0, 0.0    # what jetsam_hot weighs
         self.prev_big = {}
         self.prev_t = None
         self.prev_pressure = None
@@ -1020,7 +1050,7 @@ class Daemon:
 
     # -- log stream (jetsam kills are logged by launchd and ReportSystemMemory,
     #    not by the kernel; a low-swap storm is ~1000 lines/min -> aggregate)
-    JETSAM_EXIT_RE = re.compile(r"\[(?:system|gui/\d+|user/\d+|pid/\d+)/([^\s\]]+) \[(\d+)\]:\] exited .*OS_REASON_JETSAM")
+    JETSAM_EXIT_RE = oomph.JETSAM_EXIT_RE
     REPORT_RE = re.compile(r"Process (.+?) \[(\d+)\] killed by jetsam reason (\S+)")
     TRIGGER_REASONS = {"low-swap", "vm-pageshortage", "vm-thrashing", "vm-compressor-thrashing",
                        "vm-compressor-space-shortage", "fc-thrashing", "zone-map-exhaustion"}
@@ -1030,7 +1060,7 @@ class Daemon:
         while not self.stopping:
             try:
                 p = self.stream_proc = subprocess.Popen(["/usr/bin/log", "stream", "--style", "ndjson", "--level", "info",
-                                      "--predicate", oomph.LOG_PREDICATE],
+                                      "--predicate", oomph.STREAM_PREDICATE],
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
                 for line in p.stdout:
                     if line.startswith("{"):
@@ -1042,10 +1072,21 @@ class Daemon:
                 self.event("daemon_error", where="stream", error=str(e))
             time.sleep(5)
 
+    def jetsam_hot(self, now=None):
+        """Whether launchd's jetsam exits are polled every 10 s, not every 60 s: while memory is critical, or the
+        stream saw a ReportSystemMemory kill in the last minute (LOGGER-3: each `log show` costs about 1.5 s of CPU,
+        and "hot" alone made it 15 % of a core whenever memory was merely tight)."""
+        now = time.time() if now is None else now
+        return self.pressure_now >= 4 or now - self.report_kill_t < 60
+
     def poll_loop(self):
-        since = time.time()
+        since = polled = time.time()
         while not self.stopping:
-            time.sleep(JETSAM_POLL_HOT if self.hot else JETSAM_POLL)
+            time.sleep(JETSAM_POLL_HOT)
+            now = time.time()
+            if now - polled < JETSAM_POLL and not self.jetsam_hot(now):
+                continue
+            polled = now
             try:
                 since = self.poll_jetsam(since)
             except Exception as e:  # pragma: no cover
@@ -1095,6 +1136,7 @@ class Daemon:
                     self.wake.set()
                 return
             if r:
+                self.report_kill_t = now
                 reason = r.group(3)
                 jet["reasons"][reason] = jet["reasons"].get(reason, 0) + 1
                 if reason in self.TRIGGER_REASONS and not self.report_trig:
@@ -1310,7 +1352,7 @@ class Daemon:
                 self.event("daemon_error", where="join_incident", error=str(e))
 
     def dump_syslog(self, d):
-        oomph.plat().dump_syslog(d, oomph.LOG_PREDICATE)
+        oomph.plat().dump_syslog(d, oomph.SYSLOG_PREDICATE)
 
     def close_incident(self, t, rolled=False):
         """Close, summarise and write the report. Both read the samples one at a time: the
@@ -1569,7 +1611,7 @@ class Daemon:
         s["top"] = top
         s["groups"] = groups
         s["claude"] = sessions
-        s.update(rate_lists(procs, use, session_of, P.group_key))
+        s.update(rate_lists(procs, use, session_of, P.group_key, group_of=P.group_of))
         names = cpu_names(procs, use)
         if names:
             s["cpu_names"] = names
@@ -1624,7 +1666,7 @@ class Daemon:
         if pools:
             cur["pools"] = pools
         if net_dt and nets:  # who moves the most now (`oomph ps --net`): current.json only, like pools
-            tn = T.top_net(nets, procs, net_dt, session_of, P.group_key)
+            tn = T.top_net(nets, procs, net_dt, session_of, P.group_key, group_of=P.group_of)
             if tn:
                 cur["top_net"] = tn
         if self.machine is None:
@@ -1639,6 +1681,8 @@ class Daemon:
                          "interval": HOT_INTERVAL if self.hot else INTERVAL,
                          "incident": self.incident["id"] if self.incident else None,
                          "root": os.geteuid() == 0, "machine": self.machine}
+        if getattr(self, "sample_ms", None) is not None:   # the last sample's own wall time (the refactor's gates)
+            cur["daemon"]["sample_ms"] = self.sample_ms
         if P.OS != "macos":
             cur["daemon"].update(user=oomph._whoami(), all_procs=bool((self.machine.get("measures") or {}).get("all_procs")))
             if self.quiet:
@@ -1656,6 +1700,7 @@ class Daemon:
     def evaluate(self, s):
         t = s["t"]
         pr = s["pressure"]
+        self.pressure_now = pr if isinstance(pr, int) else 0
         if self.prev_pressure is not None and pr != self.prev_pressure:
             if self.flap is None and t - self.last_pr_event > FLAP_WINDOW:
                 self.event("pressure_change", old=self.prev_pressure, new=pr,
@@ -1872,8 +1917,9 @@ class Daemon:
                     self.vol_at[pid] = t
 
     def run(self):
-        if oomph.plat().OS == "linux":
-            oomph.plat().LOGGER = True  # its service's own memory limit is not the machine's (1.15.3)
+        cfg = getattr(oomph.plat(), "configure", None)
+        if cfg is not None:
+            cfg(logger=True)  # Linux: its service's own memory limit is not the machine's (1.15.3)
         signal.signal(signal.SIGTERM, self.stop)
         signal.signal(signal.SIGINT, self.stop)
         self.event("daemon_start", version=VERSION, pid=os.getpid(), root=os.geteuid() == 0,
@@ -1907,7 +1953,9 @@ class Daemon:
                 if t0 - self.last_maint > 3600:
                     self.last_maint = t0
                     self.maintenance()
+                c0 = time.perf_counter()
                 s = self.sample()
+                self.sample_ms = round((time.perf_counter() - c0) * 1000, 1)   # current.json's next daemon block
                 self.evaluate(s)
             except Exception as e:
                 self.event("daemon_error", where="loop", error=repr(e))

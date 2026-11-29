@@ -676,9 +676,8 @@ def _amend_gpu(L, r, k, amount, s=None):
             r["id"], word, flag.split(" ", 1)[1], "0.1 to 100 (%)" if k == "gpu" else "0.01 GB or more")
     was = x["got"] if r["state"] == "granted" and _num(x.get("got")) else x["ask"]
     unified = k == "vram" and not gp["nvidia"]
-    other = gp["vram" if k == "gpu" else "gpu"]
     if amount == 0:
-        if not ("ram" in r["res"] or _cpu_of(r) or _disk_of(r) or other):
+        if not _holds_besides(r, k):
             return None, "%s holds nothing but %s: release it instead (release_memory / `oomph release %s`)." % (
                 r["id"], word, r["id"])
         del r["res"][k]

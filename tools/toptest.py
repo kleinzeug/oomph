@@ -557,6 +557,28 @@ def test_inspect_mouse():
           "inspects that column; motion and the right button do nothing; a row is selected, clicked again it opens; "
           "the wheel over a list scrolls it; a caption moves into its list (%s)" % [acts, c_click, c_after, first, again,
                                                                                     in_inc, wheel, u2.get("focus")])
+    # VIEW-4: with another resource in the chart (its word, not " Memory ", in the edge) a span click lands on the
+    # span drawn under it, at every focus
+    base4 = tempfile.mkdtemp(prefix="oomph-toptest-span-")
+    try:
+        log4, led4 = topfixture.write_fixture(os.path.join(base4, "d"), "network")
+        oomph.LEDGER_DIR = led4
+        bad4 = []
+        for focus in ("memory", "cpu", "gpu", "disk", "net"):
+            m4 = T.load_model("6h", NOW, log_dir=log4, live=False, rv={"sel": ["memory", focus], "focus": focus})
+            m4.update(host="studio", os="macOS 27.2")
+            P4 = V.layout(m4, 160, 40)
+            row = V.render(m4, 160, 40, caps, {"span": "6h"}).text().split("\n")[P4["box_y"]]
+            for key in ("inf", "24h", "6h", "1h"):
+                hit = [h for h in V.span_hits(P4, {"span": "6h"}, g, title=V.chart_title(m4)) if h[0] == key]
+                want = g["inf"] if key == "inf" else key
+                got = row[hit[0][1]:hit[0][2] + 1].strip() if hit else None
+                act = V.mouse({"span": "6h"}, m4, P4, g, 0, hit[0][1] + 1, P4["box_y"]) if hit else None
+                if got != want or act != ("span", key):
+                    bad4.append((focus, key, got, act))
+    finally:
+        shutil.rmtree(base4, ignore_errors=True)
+    check(not bad4, "mouse: a span click lands on the span drawn there whatever resource has the chart (%s)" % bad4[:3])
     evs = []
     d = T.Decoder(evs.append, mouse=lambda: True)
     d.feed(b"\x1b[<0;12;8M\x1b[<0;12;8m\x1b[<65;3;4M", 0.0)
@@ -1150,6 +1172,14 @@ def test_connect_rows():
           "isn't oomph" in V.connect_message("not_oomph", "x.local") and
           "not installed" in V.connect_message("not_oomph", "sam@atlas", "oomph is not installed on atlas"),
           "connect: 01 §3.7's sentences, this Mac read as this computer")
+    # PARITY-3: the app's host rules: an IP address is not cut at its first dot, brackets and port go, a domain stays
+    busy4 = V.connect_message("busy", "10.0.4.23")
+    late6 = V.connect_message("timeout", "[fe80::1]:6674")
+    fq = V.connect_message("incompatible", "sam@atlas.example.com", side="old")
+    check(busy4.startswith("10.0.4.23 ") and "fe80::1" in late6 and "[" not in late6 and ":6674" not in late6 and
+          fq.startswith("atlas.example.com's "),
+          "connect: hosts as the app reads them: 10.0.4.23 whole, [fe80::1]:6674 as fe80::1, atlas.example.com "
+          "uncut (%r, %r, %r)" % (busy4[:30], late6[:30], fq[:30]))
 
 
 # 04 §8's row expectations for what was a golden frame before the list closed: (what, mirror selected, width,
@@ -1665,6 +1695,18 @@ def test_pty_machines(base):
           "no machine named nope" in r2.stderr,
           "machines: --once --machine NAME prints that tab's frame; an unknown name is refused (exit 64, as every "
           "--machine command) (%s %s)" % (r1.returncode, r1.stderr[-200:] + r2.stderr[-200:]))
+    saved_md = os.environ.get("OOMPH_MACHINES_DIR")
+    os.environ["OOMPH_MACHINES_DIR"] = mdir
+    try:
+        om = T.once_machine("build-box", "inf", NOW)
+    finally:
+        if saved_md is None:
+            os.environ.pop("OOMPH_MACHINES_DIR")
+        else:
+            os.environ["OOMPH_MACHINES_DIR"] = saved_md
+    check(isinstance(om, dict) and om.get("first") and NOW - om["first"] > 5 * 86400,
+          "machines: --once --machine NAME --span inf draws all its days, not the two newest (TOP-1: %.1f days)"
+          % ((NOW - om["first"]) / 86400 if isinstance(om, dict) and om.get("first") else -1))
     p3 = Pty(top("--machine", "nope"), env)
     try:
         rc3 = p3.wait(20)

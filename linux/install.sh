@@ -120,7 +120,9 @@ COMMIT=$(gitver --commit 2>/dev/null || true)
 p, ver, commit, py = sys.argv[1:5]
 s = open(p).read()
 s = re.sub(r"\A#![^\n]*", "#!%s -I" % py, s, count=1)
-s = re.sub(r"(?m)^VERSION = \"dev\".*$", "VERSION = \"%s\"" % ver, s, count=1)
+s, n = re.subn(r"(?m)^VERSION = \"dev\".*$", "VERSION = \"%s\"" % ver, s, count=1)
+if not n:  # a stamp that did nothing would derive 0.0.0-nogit for ever (AI-UPGRADE-5)
+    sys.exit("oomph: the version was not stamped into oomph.py")
 s = re.sub(r"(?m)^COMMIT = \"\".*$", "COMMIT = \"%s\"" % commit, s, count=1)
 open(p, "w").write(s)' "$NEW/oomph.py" "$VER" "$COMMIT" "$PY"
 # bytecode, once: every command imports instead of compiling, and oomph top starts again on it. Said out loud,

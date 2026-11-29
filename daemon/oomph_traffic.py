@@ -544,8 +544,9 @@ def by_name(per, procs, dt, n=NAMES_N):
             if s >= NAMES_MIN_MBPS]
 
 
-def top_net(per, procs, dt, session_of=None, group_key=None, n=TOP_NET_N):
-    """top_net (current.json, `oomph ps --net`): the busiest processes, Mbit/s down and up, with the owner's uid."""
+def top_net(per, procs, dt, session_of=None, group_key=None, n=TOP_NET_N, *, group_of=None):
+    """top_net (current.json, `oomph ps --net`): the busiest processes, Mbit/s down and up, with the owner's uid.
+    `group_of(p)` labels a row as the memory lists do (LINUX-3); else `group_key(path, name)`."""
     rows = sorted(((bi + bo, pid) for pid, (bi, bo) in per.items() if pid in procs), reverse=True)
     out = []
     for _, pid in rows[:n]:
@@ -554,8 +555,8 @@ def top_net(per, procs, dt, session_of=None, group_key=None, n=TOP_NET_N):
         if d + u <= 0:
             break
         e = {"pid": pid, "name": p.get("name"), "uid": p.get("uid"), "down": d, "up": u}
-        if group_key:
-            e["g"] = group_key(p.get("path"), p.get("name"))
+        if group_of or group_key:
+            e["g"] = group_of(p) if group_of else group_key(p.get("path"), p.get("name"))
         if session_of and pid in session_of:
             e["s"] = session_of[pid]
         out.append(e)
@@ -2913,8 +2914,7 @@ def amend_net(L, r, kw, now):
                                                    if ask is not None else ""))
         if gb == 0:
             res = r.get("res") or {}
-            if not ("ram" in res or _cpu_of(r) or _disk_of(r) or _gpu_parts(r) or
-                    np_.get("net_up" if k == "net" else "net")):
+            if not _holds_besides(r, k):
                 return None, "%s holds nothing but this: release it instead (release_memory / `oomph release %s`)." % (
                     r["id"], r["id"])
             del res[k]
@@ -3143,44 +3143,3 @@ def run_end(st, h, held):
     return out
 
 
-MCP_NET = {   # the MCP tools' network arguments (12.13), merged into oomph.MCP_TOOLS at their first use (mcp_merge)
-    "reserve_memory": {
-        "net_gb": {"type": "number", "exclusiveMinimum": 0, "description": "GB the work will download (granted half "
-                                                                          "the line's shareable rate unless net_mbps)"},
-        "net_up_gb": {"type": "number", "exclusiveMinimum": 0, "description": "GB the work will upload"},
-        "net_mbps": {"type": "number", "minimum": 1, "description": "download rate in Mbit/s (granted half to all of "
-                                                                    "it; run with run_with.net_mbps)"},
-        "net_min_mbps": {"type": "number", "minimum": 1, "description": "the least download rate to start with (equal "
-                                                                        "to net_mbps: exactly that, or wait)"},
-        "net_up_mbps": {"type": "number", "minimum": 1, "description": "upload rate in Mbit/s"},
-        "net_up_min_mbps": {"type": "number", "minimum": 1, "description": "the least upload rate to start with"}},
-    "update_reservation": {
-        "net_gb": {"type": "number", "minimum": 0, "description": "new download volume in GB (0 drops the download "
-                                                                  "part)"},
-        "net_up_gb": {"type": "number", "minimum": 0, "description": "new upload volume in GB (0 drops the upload part)"},
-        "net_mbps": {"type": "number", "minimum": 1, "description": "new download rate in Mbit/s"},
-        "net_min_mbps": {"type": "number", "minimum": 1, "description": "the least download rate (a queued request)"},
-        "net_up_mbps": {"type": "number", "minimum": 1, "description": "new upload rate in Mbit/s"},
-        "net_up_min_mbps": {"type": "number", "minimum": 1, "description": "the least upload rate (a queued request)"}}}
-MCP_NET_WORDS = (" Before moving a lot through the internet (model weights, images, datasets: more than about 2 GB), "
-                 "only where `oomph resources` lists net as reservable, net_gb (and net_up_gb for an upload), or a "
-                 "rate (net_mbps): run the transfer at run_with.net_mbps (run_with.limit is bytes per second, e.g. "
-                 "curl --limit-rate), so the household keeps its line.")
-
-
-def mcp_merge(tools):
-    """The network's arguments in the MCP tools (once): reserve_memory's and update_reservation's properties, the
-    words of reserve_memory, and `net` among reservation_history's resources."""
-    for t in tools:
-        props = t["inputSchema"].get("properties", {})
-        if t["name"] in MCP_NET and "net_gb" not in props:
-            items = list(props.items())
-            at = next((i for i, (k, _) in enumerate(items) if k == "purpose"), len(items))
-            props.clear()
-            props.update(items[:at] + list(MCP_NET[t["name"]].items()) + items[at:])
-            if t["name"] == "reserve_memory":
-                t["description"] += MCP_NET_WORDS
-        res = props.get("resource")
-        if t["name"] == "reservation_history" and isinstance(res, dict) and "net" not in res.get("enum", ()):
-            res["enum"] = list(res["enum"]) + ["net"]
-    return tools

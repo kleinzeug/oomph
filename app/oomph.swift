@@ -411,9 +411,6 @@ struct ChartEvent {
             let k = LinuxTab.killText(e)
             text = k.0; calm = k.1; kills = k.2; top = k.3
             raw = e.filter { ["kills", "cgroup", "by", "top"].contains($0.key) }
-        case "limit_stall":
-            let who = ["cgroup", "name"].lazy.compactMap { e[$0] as? String }.first { !$0.isEmpty } ?? "a container"
-            text = String(who.prefix(64)) + " stalled at its limit"
         case "incident_open", "incident_close": return nil   // shown from the incidents themselves
         default: text = kind.replacingOccurrences(of: "_", with: " ")
         }
@@ -6642,7 +6639,7 @@ struct PopoverView: View {
                 Text("None recorded").font(.caption).foregroundStyle(.tertiary)
             } else if resourcesUIOn && store.compactLevel >= 5, let inc = m.incidents.first {
                 // the last resort (§3.4.8): the list becomes one line
-                Button { if m.isLocal { store.open(inc) } } label: {
+                Button { store.open(inc) } label: {
                     Text("\(m.incidents.count) recorded · latest " + MemoryChart.when(inc.start) + (inc.open == true ? " · open" : "") + " ›")
                         .font(.system(size: 11)).foregroundStyle(inc.open == true ? Color.red : Color.secondary).lineLimit(1)
                 }
@@ -6658,19 +6655,7 @@ struct PopoverView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 2) {
-                        ForEach(m.incidents) { inc in
-                            // another machine's report is drawn here from its data (R2)
-                            Button { store.open(inc) } label: { row(inc) }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button("Open report") { store.open(inc) }
-                                    Button("Copy path") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(inc.dir, forType: .string)
-                                    }
-                                    Button("Reveal in Finder") { NSWorkspace.shared.selectFile(inc.dir + "/incident.json", inFileViewerRootedAtPath: inc.dir) }
-                                }
-                        }
+                        ForEach(m.incidents) { inc in incidentButton(inc) }
                     }
                 }.frame(maxHeight: resourcesUIOn && store.compactLevel >= 1 ? 68 : 130)
             }
@@ -6690,10 +6675,13 @@ struct PopoverView: View {
         }
     }
 
+    /// One incident's row, on every tab: a click opens its report, another machine's drawn here from its data (R2;
+    /// APP-B-10: the Linux rows and the compact line had kept 1.14.1's This-Mac-only guard).
     func incidentButton(_ inc: Incident) -> some View {
-        Button { if m.isLocal { store.open(inc) } } label: { row(inc) }
+        Button { store.open(inc) } label: { row(inc) }
             .buttonStyle(.plain)
             .contextMenu {
+                Button("Open report") { store.open(inc) }
                 Button("Copy path") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(inc.dir, forType: .string)
@@ -6841,7 +6829,7 @@ struct PopoverView: View {
                 TourNote(title: "Incidents",
                          text: self.m.isLinux ? LinuxTab.tourNotes[2]
                             : "Each stretch of high memory pressure, with the apps macOS killed to free memory. Red: still open. Orange: new since you last looked."
-                                + (self.m.isLocal ? " Click one for its report; right-click to copy its path or show it in Finder." : ""),
+                                + " Click one for its report; right-click to copy its path or show it in Finder.",
                          left: m, width: W * 0.62, above: true,
                          xs: [zone.minX + 40], y: zone.minY - 7),
             ])
@@ -7954,7 +7942,7 @@ enum ConnectInput {
                 return detail.contains("not installed") ? "\(brand) is not installed on \(h). Install it there, then try again."
                     : "The \(brand) on \(h) is too old for remote access. Update it there."
             }
-            return "Something answers on port \(port(target)) there, but it isn't oomph."
+            return "Something answers on port \(port(target)) there, but it isn't \(brand)."
         case "pair_failed":
             return "That code wasn't accepted. Codes work once, for 10 minutes, and five wrong tries void them. Get a new one there."
         case "incompatible":
@@ -9699,343 +9687,6 @@ func renderConnect(_ store: Store, _ ai: String) {
         return
     }
     store.connectShown = true
-}
-
-/// `oomph --connect-vectors FILE`: the popover's pure functions (ConnectInput) over the inputs of FILE
-/// (tools/vectors/connect.json), answered as JSON. tools/connectvectors.py compares them with the file,
-/// whose link, code and kind answers the CLI must give too (oomph_sync.parse_link, parse_target).
-func connectVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --connect-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
-    }
-    func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
-    func str(_ c: [String: Any], _ k: String = "s") -> String { (c[k] as? String) ?? "" }
-    var out: [String: Any] = [:]
-    out["link"] = cases("link").map { c -> Any in ConnectInput.link(str(c)).map { [$0.target, $0.code] as Any } ?? NSNull() }
-    out["code"] = cases("code").map { c -> Any in ConnectInput.normCode(str(c)) as Any? ?? NSNull() }
-    out["kind"] = cases("kind").map { ConnectInput.kind(str($0)) }
-    out["ssh_command"] = cases("ssh_command").map { ConnectInput.sshCommand(str($0)) }
-    out["host"] = cases("host").map { ConnectInput.host(str($0)) }
-    out["ago"] = cases("ago").map { c in
-        ConnectInput.ago((c["t"] as? NSNumber)?.doubleValue ?? 0, now: (c["now"] as? NSNumber)?.doubleValue ?? 0)
-    }
-    out["matches"] = cases("matches").map { c -> [[String]] in
-        let known = ((c["known"] as? [[String: Any]]) ?? []).map { k in ((k["mid"] as? String) ?? "", (k["names"] as? [String]) ?? []) }
-        return ConnectInput.matches(str(c, "text"), known).map { [$0.mid, $0.matched] }
-    }
-    out["message"] = cases("message").map { c in
-        ConnectInput.message(str(c, "code"), target: str(c, "target"), detail: str(c, "detail"), side: c["side"] as? String)
-    }
-    // a message of the error box with words from elsewhere in its target or detail (1.14.1): as shown, and its links
-    out["message_shown"] = cases("message_shown").map { c -> [Any] in
-        let a = ConnectInput.noteText(ConnectInput.message(str(c, "code"), target: str(c, "target"), detail: str(c, "detail"),
-                                                           side: c["side"] as? String))
-        return [String(a.characters), a.runs.filter { $0.link != nil }.count]
-    }
-    // a note with words from elsewhere put in (1.14.1): the text as shown, and how many links it holds
-    out["note"] = cases("note").map { c -> [Any] in
-        let a = ConnectInput.noteText(str(c).replacingOccurrences(of: "{}", with: ConnectInput.md(str(c, "v"))))
-        return [String(a.characters), a.runs.filter { $0.link != nil }.count]
-    }
-    guard let json = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(json)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
-}
-
-/// `oomph --linux-vectors FILE`: runs a Linux tab's words (LinuxTab, 03 §3.9; 1.13.3) over the inputs of FILE
-/// (tools/vectors/linux.json) and prints their answers as JSON; tools/linuxvectors.py compares them with the
-/// file's expected values and holds those to the CLI and to the gate's rules (no Wired, no "Idle 0 s" …).
-@MainActor
-func linuxVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --linux-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
-    }
-    func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
-    func json<T: Decodable>(_ x: Any?, _ t: T.Type) -> T? {
-        guard let x, JSONSerialization.isValidJSONObject(x), let d = try? JSONSerialization.data(withJSONObject: x) else { return nil }
-        return try? JSONDecoder().decode(t, from: d)
-    }
-    func opt(_ x: String?) -> Any { x.map { $0 as Any } ?? NSNull() }
-    var out: [String: Any] = [:]
-    out["tiles"] = cases("tiles").map { c -> Any in
-        guard let s = json(c["sample"], Sample.self) else { return NSNull() }
-        let f = LinuxTab.Facts(s, info: json(c["machine"], MachineInfo.self))
-        return LinuxTab.tiles(s, f, name: (c["name"] as? String) ?? "build-01").map { x -> [Any] in
-            [x.label, x.value, opt(x.small), opt(x.sub), x.help, x.red]
-        }
-    }
-    out["event"] = cases("event").map { c -> Any in
-        guard let e = ChartEvent((c["e"] as? [String: Any]) ?? [:]) else { return NSNull() }
-        return [e.text, e.alarming] as [Any]
-    }
-    out["rows"] = cases("rows").map { c -> [[Any]] in
-        let a: [Incident] = json(c["incidents"], [Incident].self) ?? [], q: [Incident] = json(c["quiet"], [Incident].self) ?? []
-        return LinuxTab.rows(a, quiet: q).map { r -> [Any] in
-            switch r {
-            case .incident(let id): return ["incident", id]
-            case .quiet(let id, let n): return ["quiet", id, n]
-            }
-        }
-    }
-    out["who"] = cases("who").map { c -> Bool in
-        let rs = ((c["leases"] as? [[String: Any]]) ?? []).compactMap { Reservation($0) }
-        return LinuxTab.showsWho(rs)
-    }
-    out["remedy"] = cases("remedy").map { c -> Any in
-        guard let q = LinuxTab.Quiet(rawValue: (c["state"] as? String) ?? "") else { return NSNull() }
-        let r = LinuxTab.remedy(q, os: c["os"] as? String, name: (c["name"] as? String) ?? "", user: c["user"] as? String,
-                                at: (c["at"] as? String) ?? "")
-        return [r.0, r.1, r.2, r.3, r.4]
-    }
-    // a case with a sample: its series from the machine's facts, as a Linux tab's chart takes them (1.13.4)
-    func legendOf(_ c: [String: Any]) -> ChartLegend {
-        let f: LinuxTab.Facts? = json(c["sample"], Sample.self).map { LinuxTab.Facts($0, info: nil) }
-        return ChartLegend(missing: (c["missing"] as? Bool) ?? false, linux: (c["linux"] as? Bool) ?? false,
-                           away: (c["away"] as? Bool) ?? true,
-                           compressed: f.map { $0.compressed } ?? (c["compressed"] as? Bool) ?? true,
-                           swap: f.map { $0.swap } ?? (c["swap"] as? Bool) ?? true)
-    }
-    out["legend"] = cases("legend").map { c -> [[String]] in legendOf(c).shownRows.map { $0.map(\.name) } }
-    // L3 (1.13.4): the legend's texts, the capsule's tooltip, the hover card's Linux lines, the callout and the tour
-    out["legend_help"] = cases("legend").map { c -> [String] in legendOf(c).shownRows.flatMap { $0.map(\.help) } }
-    out["capsule"] = cases("tiles").map { c -> Any in
-        guard let s = json(c["sample"], Sample.self) else { return NSNull() }
-        return LinuxTab.capsuleHelp(s, LinuxTab.Facts(s, info: json(c["machine"], MachineInfo.self)))
-    }
-    func num(_ x: Any?) -> Double { (x as? NSNumber)?.doubleValue ?? .nan }
-    out["hover"] = cases("hover").map { c -> [Any] in
-        let pts = ((c["points"] as? [[String: Any]]) ?? []).map { p -> Point in
-            var q = Point(id: num(p["t"]), date: Date(timeIntervalSince1970: num(p["t"])), wired: num(p["wired"]), app: num(p["app"]),
-                          comp: num(p["comp"]), swap: num(p["swap"]), away: false, kills: 0)
-            q.stall = Float(num(p["some"])); q.stallFull = Float(num(p["full"])); q.stallLimit = Float(num(p["limit"]))
-            return q
-        }
-        let f = LinuxTab.Facts(zram: (c["zram"] as? Bool) ?? false, swap: (c["swap"] as? Bool) ?? true)
-        return [LinuxTab.hoverSeries(f), opt(LinuxTab.availText(pts, ram: num(c["ram"]))), opt(LinuxTab.stallText(pts))]
-    }
-    // the hover's merged line over one pixel's oom_kill events, huge counts from a hostile mirror included (1.14.1)
-    out["merged"] = cases("merged").map { c -> [Any] in
-        let m = LinuxTab.merged((c["es"] as? [[String: Any]]) ?? [])
-        return [LinuxTab.killText(m).0, m["kills"] ?? NSNull(), m["cgroup"] ?? NSNull()]
-    }
-    out["words"] = [LinuxTab.calloutTitle, LinuxTab.calloutFoot] + LinuxTab.tourNotes
-    out["group_name"] = cases("group_name").map { LinuxTab.groupName(($0["name"] as? String) ?? "") }
-    out["labeled"] = cases("labeled").map { c -> Bool in (c["os"] as? String).map { MachineEntry.labeled.contains($0) } ?? true }
-    guard let j = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(j)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
-}
-
-/// `oomph --chart-vectors FILE`: runs the chart's pure functions over the inputs of FILE (the shared
-/// vectors, tools/vectors/chart.json) and prints their answers as JSON. tools/chartvectors.py compares
-/// them with the file's expected values, which are this output; `oomph top` must reproduce them too.
-@MainActor
-func chartVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --chart-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
-    }
-    func num(_ x: Any?) -> Double { (x as? NSNumber)?.doubleValue ?? 0 }
-    func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
-    var out: [String: Any] = [:]
-    out["mapper"] = cases("mapper").map { c -> [Double] in
-        let span = (c["span"] as? NSNumber)?.doubleValue
-        let f = TimeAxis.mapper(now: num(c["now"]), first: num(c["first"]), lgRange: log10(span ?? 86400),
-                                   blend: span == nil ? 1 : 0)
-        return ((c["t"] as? [NSNumber]) ?? []).map { f($0.doubleValue) }
-    }
-    // the hover's inversion, x back to time, as an age (TimeAxis.time(at:); oomph_view.time_at), on an axis that
-    // starts where TimeAxis.start puts it: "first" the first point loaded, "oldest" another machine's oldest sample
-    out["invert"] = cases("invert").map { c -> [Double] in
-        let now = num(c["now"]), span = (c["span"] as? NSNumber)?.doubleValue
-        let first = TimeAxis.start(oldest: (c["oldest"] as? NSNumber)?.doubleValue,
-                                   firstPoint: (c["first"] as? NSNumber)?.doubleValue, now: now)
-        let axis = TimeAxis(now: now, first: first, lgRange: log10(span ?? 86400), blend: span == nil ? 1 : 0)
-        let f = axis.mapper()
-        return ((c["u"] as? [NSNumber]) ?? []).map { now - axis.time(at: $0.doubleValue, f) }
-    }
-    out["color_index"] = cases("color_index").map { Reservation.colorIndex(($0["purpose"] as? String) ?? "") }
-    out["strip_top"] = cases("strip_top").map { MemoryChart.stripTop(num($0["tallest"])) }
-    func points(_ x: Any?) -> [Point] {
-        ((x as? [[String: Any]]) ?? []).map { p in
-            Point(id: num(p["t"]), date: Date(timeIntervalSince1970: num(p["t"])), wired: num(p["wired"]),
-                  app: num(p["app"]), comp: num(p["comp"]), swap: num(p["swap"]),
-                  away: (p["away"] as? Bool) ?? false, kills: Int(num(p["kills"])))
-        }
-    }
-    out["multires"] = cases("multires").map { c -> [[Any]] in
-        Store.multires(points(c["points"]), now: num(c["now"])).map { [$0.id, $0.wired, $0.app, $0.comp, $0.swap, $0.away, $0.kills] }
-    }
-    out["gaps"] = cases("gaps").map { c -> [[Double]] in
-        Store.findGaps(points(c["points"]), now: num(c["now"])).map { [$0.from, $0.to] }
-    }
-    func spans(_ x: Any?) -> [(Double, Double)] { ((x as? [[NSNumber]]) ?? []).compactMap { $0.count >= 2 ? ($0[0].doubleValue, $0[1].doubleValue) : nil } }
-    out["calm_bands"] = cases("calm_bands").map { c -> [String: Any] in
-        let r = TimeAxis.calmBands(away: spans(c["away"]), gaps: spans(c["gaps"]), tolerance: num(c["tolerance"]))
-        return ["grey": r.grey.map { [$0.0, $0.1] }, "hatched": r.hatched.map { [$0.0, $0.1] }]
-    }
-    out["stack"] = cases("stack").map { c -> [[String: Any]] in
-        let rs = ((c["reservations"] as? [[String: Any]]) ?? []).compactMap { Reservation($0) }
-        return ResBlock.stack(rs, now: num(c["now"])).map { b in
-            ["key": b.res.id, "lane": b.lane, "steps": b.steps.map { [$0.a, $0.b, $0.lo, $0.hi] }] as [String: Any]
-        }
-    }
-    out["merge"] = cases("merge").map { c -> [[String: Any]] in
-        let lines = ((c["records"] as? [Any]) ?? []).compactMap { r -> String? in
-            (try? JSONSerialization.data(withJSONObject: r)).flatMap { String(data: $0, encoding: .utf8) }
-        }
-        let gone = Set(((c["gone"] as? [NSNumber]) ?? []).map { $0.int32Value })
-        let rs = Store.mergeReservations(records: lines.joined(separator: "\n").data(using: .utf8),
-                                         ledger: (c["ledger"] as? [String: Any]) ?? [:], now: num(c["now"]),
-                                         holderGone: { gone.contains($0) })
-        return rs.sorted { ($0.requested, $0.id) < ($1.requested, $1.id) }.map { r -> [String: Any] in
-            ["key": r.id, "ended": r.ended.map { $0 as Any } ?? NSNull(), "outcome": r.outcome.map { $0 as Any } ?? NSNull(),
-             "gb": r.gb, "segments": r.segments.count]
-        }
-    }
-    out["order"] = cases("order").map { c -> [String] in
-        let rs: [Reservation]
-        if let ledger = c["ledger"] as? [String: Any] {     // through the merge: places in the queue
-            rs = Store.mergeReservations(records: nil, ledger: ledger, now: num(c["now"]), holderGone: { _ in false })
-        } else {
-            rs = ((c["reservations"] as? [[String: Any]]) ?? []).compactMap { Reservation($0) }
-        }
-        return Reservation.listOrder(rs.filter(\.live)).map(\.id)
-    }
-    // the hover card over a column (`oomph top`'s inspect readout must say the same): day names in English,
-    // as the terminal writes them; the time zone is the environment's (TZ), as for both programs
-    TimeAxis.dayFmt.locale = Locale(identifier: "en_US_POSIX")
-    out["hover"] = cases("hover").map { c -> [[String: Any]] in
-        let now = num(c["now"]), span = (c["span"] as? NSNumber)?.doubleValue
-        let rs = ((c["reservations"] as? [[String: Any]]) ?? []).compactMap { Reservation($0) }
-        let incs: [Incident] = ((c["incidents"] as? [[String: Any]]) ?? []).compactMap { d in
-            (try? JSONSerialization.data(withJSONObject: d)).flatMap { try? JSONDecoder().decode(Incident.self, from: $0) }
-        }
-        let evs = ((c["events"] as? [[String: Any]]) ?? []).compactMap { ChartEvent($0) }.sorted { $0.t < $1.t }
-        let pts = points(c["points"])
-        let axis = TimeAxis(now: now, first: TimeAxis.start(oldest: num(c["first"]), firstPoint: pts.first?.id, now: now),
-                            lgRange: log10(span ?? 86400), blend: span == nil ? 1 : 0)
-        let chart = MemoryChart(points: pts, gaps: spans(c["gaps"]).map { Gap(from: $0.0, to: $0.1) },
-                                incidents: incs, events: evs, ram: nil, axis: axis,
-                                reservations: ResBlock.stack(rs, now: now))
-        let f = axis.mapper()
-        return ((c["u"] as? [NSNumber]) ?? []).map { u -> [String: Any] in
-            let i = chart.hoverInfo(u: u.doubleValue, du: num(c["du"]), mapper: f)
-            return ["when": i.when, "ago": i.ago, "samples": i.samples, "peak": i.peak, "away": i.away,
-                    "readings": i.readings.map { [$0.name, $0.lo, $0.hi] as [Any] },
-                    "no_data": i.noData.map { $0 as Any } ?? NSNull(), "incidents": i.incidents,
-                    "events": i.events.map { [$0.0, $0.1] as [Any] }, "more_events": i.moreEvents,
-                    "reserved": i.reserved.map { $0.0 }, "more_reserved": i.moreReserved]
-        }
-    }
-    // the four resources (1.11.0): the selection's gestures, the capsule's words, what each tile says, an agent's slot
-    out["selection"] = cases("selection").map { c -> [Any] in
-        let sel = ((c["sel"] as? [String]) ?? []).compactMap { Resource(rawValue: $0) }
-        let avail = ((c["avail"] as? [String]) ?? []).compactMap { Resource(rawValue: $0) }
-        let now = Selection.shown(sel, focus: Resource(rawValue: (c["focus"] as? String) ?? "") ?? .memory, available: avail)
-        let (next, outcome) = now.apply(Selection.Gesture(rawValue: (c["gesture"] as? String) ?? "") ?? .click,
-                                        Resource(rawValue: (c["res"] as? String) ?? "") ?? .memory, available: avail)
-        return [next.shown.map(\.rawValue), next.focus.rawValue, outcome.rawValue]
-    }
-    func sample(_ x: Any?) -> Sample? {
-        (x as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(Sample.self, from: $0) }
-    }
-    out["capsule"] = cases("capsule").map { c -> Any in
-        guard let s = sample(c["sample"]) else { return NSNull() }
-        let v = Verdict.capsule(s)
-        return ["text": v.text, "level": v.level, "memory": v.memory, "disk": v.disk, "network": v.network] as [String: Any]
-    }
-    out["tiles"] = cases("tiles").map { c -> Any in
-        guard let s = sample(c["sample"]) else { return NSNull() }
-        var waiting: [Resource: Int] = [:]
-        for (k, n) in (c["waiting"] as? [String: Any]) ?? [:] { if let r = Resource(rawValue: k) { waiting[r] = (n as? NSNumber)?.intValue ?? 0 } }
-        let recent = ((c["recent"] as? [[Any]]) ?? []).map { r -> NetRecent in
-            let flows: Bool = r.count > 2 && (r[2] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } == true
-            let key: UInt8 = r.count > 3 ? UInt8(clamping: (r[3] as? NSNumber)?.intValue ?? 0) : 0
-            return (r.first.flatMap { ($0 as? NSNumber)?.doubleValue }, r.count > 1 ? (r[1] as? NSNumber)?.doubleValue : nil, flows, key)
-        }
-        let t = Tile.facts(s, Verdict.capsule(s), waiting: waiting, recent: recent, hint: (c["hint"] as? Bool) ?? false)
-        return Resource.allCases.map { r -> [Any] in
-            let x = t[r]!
-            func opt(_ s: String?) -> Any { s.map { $0 as Any } ?? NSNull() }
-            return [x.reading, x.flagText, x.level, x.queue, opt(x.top), x.meter, opt(x.short), opt(x.note), x.flagText(short: true)]
-        }
-    }
-    // the network (NET N4): the chart's scale, and its row thinned with each bucket's mean and peak
-    out["net_scale"] = cases("net_scale").map { Tile.netScale(num($0["top"])) }
-    out["net_row"] = cases("net_row").map { c -> [String: Any] in
-        let pts: [Point] = ((c["points"] as? [[String: Any]]) ?? []).map { p in
-            var x = Point(id: num(p["t"]), date: Date(timeIntervalSince1970: num(p["t"])), wired: num(p["wired"]), app: num(p["app"]),
-                          comp: num(p["comp"]), swap: num(p["swap"]), away: false, kills: 0)
-            if let d = (p["nd"] as? NSNumber)?.doubleValue { x.netDown = Float(d); x.netDownPeak = Float(d) }
-            if let u = (p["nu"] as? NSNumber)?.doubleValue { x.netUp = Float(u); x.netUpPeak = Float(u) }
-            x.netFlows = (p["nf"] as? Bool) ?? false
-            x.netKey = UInt8(clamping: (p["nk"] as? NSNumber)?.intValue ?? 0)
-            return x
-        }
-        let row = Store.multires(pts, now: num(c["now"]), aggregate: true)   // the chart's own path, the switch forced
-        // to 3 decimals: a point keeps Float, Python doubles (the inputs are whole Mbit/s, so no mean ends in a half there)
-        func f(_ v: Float) -> Any { v.isNaN ? NSNull() : (Double(v) * 1000).rounded() / 1000 as Any }
-        let most: Double = row.map { Double(max($0.netDownPeak.isNaN ? 0 : $0.netDownPeak, $0.netUpPeak.isNaN ? 0 : $0.netUpPeak)) }.max() ?? 0
-        let cap = (c["cap"] as? [Any]) ?? []
-        let cd: Double = cap.first.flatMap { ($0 as? NSNumber)?.doubleValue } ?? 0
-        let cu: Double = cap.count > 1 ? ((cap[1] as? NSNumber)?.doubleValue ?? 0) : 0
-        return ["scale": Tile.netScale(max(cd, cu, most)),
-                "points": row.map { [$0.id, f($0.netDown), f($0.netUp), f($0.netDownPeak), f($0.netUpPeak), $0.netFlows,
-                                     Int($0.netKey)] as [Any] }]
-    }
-    out["agent"] = cases("agent").map { Reservation.agentIndex($0["agent"]) }
-    // a band per reserved resource and the list's words (B3, 1.12.3): the bands of a selection, the rows of what holds a
-    // shown resource in their order with their amounts and status, the caption, the line for the rest
-    func merged(_ c: [String: Any]) -> [Reservation] {
-        let lines = ((c["records"] as? [Any]) ?? []).compactMap { r -> String? in
-            (try? JSONSerialization.data(withJSONObject: r)).flatMap { String(data: $0, encoding: .utf8) }
-        }
-        return Store.mergeReservations(records: lines.joined(separator: "\n").data(using: .utf8),
-                                       ledger: (c["ledger"] as? [String: Any]) ?? [:], now: num(c["now"]), holderGone: { _ in false })
-            .sorted { ($0.requested, $0.id) < ($1.requested, $1.id) }
-    }
-    out["rows"] = cases("rows").map { c -> [String: Any] in
-        let all = merged(c), now = num(c["now"])
-        let shown = ((c["shown"] as? [String]) ?? []).compactMap { Resource(rawValue: $0) }
-        let focus = Resource(rawValue: (c["focus"] as? String) ?? "") ?? .memory
-        let pool = c["pool"] as? String
-        let live = Reservation.listOrder(all.filter(\.live), flagsFirst: true)
-        let (rows, rest) = PopoverView.split(live, shown)
-        func opt(_ s: String?) -> Any { s.map { $0 as Any } ?? NSNull() }
-        let bands: [String] = Reservation.bands(all, shown: shown, focus: focus, pool: pool).map(\.rawValue)
-        let words: [[String]] = rows.map { (r: Reservation) -> [String] in
-            [r.id, r.amountsText(pool: pool), r.statusText(shown: shown, focus: focus, now: now)]
-        }
-        var o: [String: Any] = ["bands": bands, "rows": words, "rest": rest.map(\.id)]
-        o["caption"] = Reservation.captionText(rows, shown: shown, day: Int(num(c["day"])))
-        o["other"] = opt(Reservation.otherText(rest, short: false))
-        o["other_short"] = opt(Reservation.otherText(rest, short: true))
-        return o
-    }
-    out["band_stack"] = cases("band_stack").map { c -> [[String: Any]] in
-        let k = Resource(rawValue: (c["kind"] as? String) ?? "") ?? .memory
-        let pool = c["pool"] as? String
-        let rs = merged(c).filter { $0.holds(k, pool: pool, band: true) }
-        return ResBlock.stack(rs, now: num(c["now"]), kind: k).map { b in
-            ["key": b.res.id, "lane": b.lane, "steps": b.steps.map { [$0.a, $0.b, $0.lo, $0.hi] }] as [String: Any]
-        }
-    }
-    out["band_top"] = cases("band_top").map { c -> Double in
-        Reservation.bandTop(num(c["tallest"]), Resource(rawValue: (c["kind"] as? String) ?? "") ?? .memory,
-                            line: (c["line"] as? NSNumber)?.doubleValue)
-    }
-    guard let json = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(json)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
 }
 
 @main
