@@ -26,9 +26,12 @@ os.environ["OOMPH_STATE_DIR"] = os.path.join(os.environ["OOMPH_DIR"], "state")  
 os.environ["OOMPH_IOREPORT"] = "0"  # the daemon samples below never start the IOReport helper, whatever this Mac's config says
 os.environ.pop("OOMPH_NO_IOREPORT", None)
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
+sys.path.insert(1, os.path.join(ROOT, "tools"))
+sys.stdout.reconfigure(line_buffering=True)  # CI's log gets each line as it comes, not ten bursts (TESTS-3)
 
 import oomph  # noqa: E402
 import oomphd  # noqa: E402
+import testkit  # noqa: E402  the suite runner: timeouts, streaming, timing
 
 # On a Mac everything runs. Elsewhere (CI's Linux jobs) the portable half runs on a stand-in for a
 # Mac's backend (tools/fixtureplat.py), so that its checks keep their macOS meaning, and what needs a
@@ -36,7 +39,6 @@ import oomphd  # noqa: E402
 # tools/linuxtest.py's, which runs at the end. OOMPH_SELFTEST_PORTABLE=1 tries that run on a Mac.
 MAC = sys.platform == "darwin" and os.environ.get("OOMPH_SELFTEST_PORTABLE") != "1"
 if not MAC:
-    sys.path.insert(0, os.path.join(ROOT, "tools"))
     import fixtureplat  # noqa: E402
     oomph._plat = fixtureplat
 P = oomph.plat()
@@ -910,11 +912,7 @@ else:
 
 # ledger version 2 for readers (B0, 1.9.2) and the frozen-1.8.1 test: 1.8.1's ledger code from git and this
 # code on each other's files and on a v2 ledger, both directions; runs anywhere (it measures nothing)
-try:
-    r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "ledgercompat.py")],
-                       capture_output=True, text=True, timeout=120)
-except subprocess.TimeoutExpired:
-    r = subprocess.CompletedProcess([], 1, "", "timed out after 120 s")
+r = testkit.run_suite("ledgercompat.py", "ledgercompat", timeout=120, forward=False)
 bad = [x for x in r.stdout.splitlines() if x.startswith("FAIL")]
 if r.returncode == 2:
     print((r.stdout.strip().splitlines() or ["skip  the frozen-1.8.1 test"])[-1])
@@ -1271,9 +1269,8 @@ for tool, what in (("chartvectors.py", "chart maths agree with the app's (tools/
                    ("topfixture.py", "golden frames match (tools/golden/top)"),
                    ("toptest.py", "the dashboard in a terminal: keys, resizes, signals, suspend, --ssh, tmux "
                                   "(tools/toptest.py)")):
-    r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", tool)], capture_output=True, text=True,
-                       timeout=300)
-    bad = [x for x in r.stdout.splitlines() if "FAIL" in x or "DIFFER" in x]
+    r = testkit.run_suite(tool, tool[:-3], timeout=300, forward=False)
+    bad = r.bad(("FAIL", "DIFFER"))
     check(r.returncode == 0, "top: %s (%s)" % (what, (bad or r.stdout.strip().splitlines()[-1:] or [r.stderr[-300:]])[0]))
 check([view.nice_top(r * 1.1) for r in (8, 16, 36, 64)] == [10, 20, 40, 72] and
       view.y_top(36, [("data", dict(t=1, wired=8, app=22, comp=10, swap=0, away=False, kills=0))])[0] == 48,
@@ -3817,88 +3814,47 @@ check(" CPU│" not in txt5 and "6 cores" not in txt5 and "0.0G" in txt5,
       "oomph top with the resources off: the strip and the list as before (a reservation without memory shows 0.0G)")
 
 # GPU reservations (1.14, roadmap 02 §6.5.1): the switch, a Mac's GPU, NVIDIA cards as pools (tools/gputest.py)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "gputest.py")], capture_output=True, text=True,
-                   timeout=300, env={k: v for k, v in os.environ.items()
-                                     if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_GPU_RESERVATIONS")})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ")):
-        print("      gpu: " + line)
-check(r.returncode == 0, "GPU reservations (tools/gputest.py): %s" % ((r.stdout.strip().splitlines() or [""])[-1]
-                                                                    + r.stderr[-400:]))
+r = testkit.run_suite("gputest.py", "gpu", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_GPU_RESERVATIONS"))
+check(r.returncode == 0, "GPU reservations (tools/gputest.py): %s" % r.last())
 
 # internet traffic (NET step N1, 1.15): nettop's and ss's rows, LAN or internet, deltas, identity, networks.json,
 # oomph net, ps --net, the network line (tools/traffictest.py)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "traffictest.py")], capture_output=True,
-                   text=True, timeout=300, env={k: v for k, v in os.environ.items()
-                                                if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR")})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ")):
-        print("  traffic: " + line)
-check(r.returncode == 0, "internet traffic (tools/traffictest.py): %s" % ((r.stdout.strip().splitlines() or [""])[-1]
-                                                                         + r.stderr[-400:]))
+r = testkit.run_suite("traffictest.py", "traffic", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR"))
+check(r.returncode == 0, "internet traffic (tools/traffictest.py): %s" % r.last())
 
 # network reservations (NET step N2, 1.15): the pools net.down and net.up, elastic grants, unmanaged ones, the switch
 # net_reservations, the network changing under a grant, over and idle, oomph run's limiter flags (tools/netrestest.py)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "netrestest.py")], capture_output=True,
-                   text=True, timeout=300, env={k: v for k, v in os.environ.items()
-                                                if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR",
-                                                             "OOMPH_NET_RESERVATIONS")})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ")):
-        print("   netres: " + line)
-check(r.returncode == 0, "network reservations (tools/netrestest.py): %s" % ((r.stdout.strip().splitlines() or [""])[-1]
-                                                                            + r.stderr[-400:]))
+r = testkit.run_suite("netrestest.py", "netres", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS"))
+check(r.returncode == 0, "network reservations (tools/netrestest.py): %s" % r.last())
 
 # metered networks (NET step N3, 1.15): the periods, the logger's day counters (netdays.json), net.quota, quota
 # admission and amend, oomph net metered, the network line, the hook's line once per session and period, the capsule
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "quotatest.py")], capture_output=True,
-                   text=True, timeout=300, env={k: v for k, v in os.environ.items()
-                                                if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR",
-                                                             "OOMPH_NET_RESERVATIONS", "TMPDIR", "XDG_RUNTIME_DIR")})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ")):
-        print("  metered: " + line)
-check(r.returncode == 0, "metered networks (tools/quotatest.py): %s" % ((r.stdout.strip().splitlines() or [""])[-1]
-                                                                       + r.stderr[-400:]))
+r = testkit.run_suite("quotatest.py", "metered", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS", "TMPDIR", "XDG_RUNTIME_DIR"))
+check(r.returncode == 0, "metered networks (tools/quotatest.py): %s" % r.last())
 
 # how the network is shown (NET step N4, 1.15): the fifth tile in every state, a lease's network parts as rows and a
 # band, the scales, the mirror's current sample, oomph top's frames of the network fixture in every glyph set
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "netviewtest.py")], capture_output=True,
-                   text=True, timeout=300, env={k: v for k, v in os.environ.items()
-                                                if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR",
-                                                             "OOMPH_NET_RESERVATIONS", "TMPDIR", "XDG_RUNTIME_DIR")})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ")):
-        print("  network view: " + line)
-check(r.returncode == 0, "the network shown (tools/netviewtest.py): %s" % ((r.stdout.strip().splitlines() or [""])[-1]
-                                                                          + r.stderr[-400:]))
+r = testkit.run_suite("netviewtest.py", "network view", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS", "TMPDIR", "XDG_RUNTIME_DIR"))
+check(r.returncode == 0, "the network shown (tools/netviewtest.py): %s" % r.last())
 
 # the protocol core: serve --stdio, remote sync --once, coverage, the mirror (tools/nettest.py, a file of its own)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "nettest.py")], capture_output=True, text=True,
-                   timeout=600, env={k: v for k, v in os.environ.items() if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR")})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ")):
-        print("      net: " + line)
-check(r.returncode == 0, "the protocol core (tools/nettest.py): %s" % ((r.stdout.strip().splitlines() or [""])[-1]
-                                                                      + r.stderr[-400:]))
+r = testkit.run_suite("nettest.py", "net", timeout=600, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR"))
+check(r.returncode == 0, "the protocol core (tools/nettest.py): %s" % r.last())
 
 # the connect popover's reading of what is typed or pasted agrees with the CLI's (1.10.2, tools/vectors/connect.json)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "connectvectors.py")], capture_output=True,
-                   text=True, timeout=60)
+r = testkit.run_suite("connectvectors.py", "connect", timeout=60, forward=False)
 check(r.returncode == 0, "the popover reads links, codes and addresses as the CLI does (tools/connectvectors.py): %s"
       % ([x for x in r.stdout.splitlines() if "FAIL" in x] or r.stdout.strip().splitlines()[-1:] or [r.stderr[-300:]])[0])
 
 # a Linux tab (1.13.3, 03 §3.9): the app's words held to the gate and to the logger (tools/vectors/linux.json), and a
 # Linux machine mirrored through the real serve and sync as the app draws it: its os and measures, its quiet incidents
 # kept quiet, the account that asked on each lease (who · project)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "linuxvectors.py")], capture_output=True,
-                   text=True, timeout=60)
+r = testkit.run_suite("linuxvectors.py", "linuxvec", timeout=60, forward=False)
 check(r.returncode == 0, "a Linux tab's tiles, kills, quiet incidents and remedies keep the gate (tools/linuxvectors.py): %s"
       % ([x for x in r.stdout.splitlines() if "FAIL" in x] or r.stdout.strip().splitlines()[-1:] or [r.stderr[-300:]])[0])
 lfx = os.path.join(tempfile.mkdtemp(prefix="oomph-linux-tab-"), "fx")
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "mirrorfixture.py"), lfx, "linux", "container"],
-                   capture_output=True, text=True, timeout=120,
-                   env={k: v for k, v in os.environ.items() if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_MACHINES_DIR")})
+r = testkit.run_suite("mirrorfixture.py", "mirror", timeout=120, args=(lfx, "linux", "container"), forward=False,
+                      drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_MACHINES_DIR"))
 try:
     lm = json.load(open(os.path.join(lfx, "mirror", "machine.json")))
     lq = [json.load(open(os.path.join(lfx, "mirror", "log", "incidents", i, "incident.json")))
@@ -3932,9 +3888,8 @@ check(lc.get("ram_gb") == 2.0 and (lc.get("scope") or {}).get("host_ram_gb") == 
       "every history sample with the host's RAM, none dropped (%d samples)" % len(lh))
 shutil.rmtree(os.path.dirname(lfx), ignore_errors=True)
 lfx = os.path.join(tempfile.mkdtemp(prefix="oomph-linux-tab-"), "fx")
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "mirrorfixture.py"), lfx, "linux", "limit"],
-                   capture_output=True, text=True, timeout=120,
-                   env={k: v for k, v in os.environ.items() if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_MACHINES_DIR")})
+r = testkit.run_suite("mirrorfixture.py", "mirror", timeout=120, args=(lfx, "linux", "limit"), forward=False,
+                      drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_MACHINES_DIR"))
 try:
     lc = json.load(open(os.path.join(lfx, "mirror", "log", "current.json")))
 except (OSError, ValueError) as e:
@@ -3963,35 +3918,18 @@ check(all(k in rd and rd[rd.index(k) + 1] == "NO" for k in ("-aiOn", "-machinesU
 
 # remote machines (1.10.0): the peer gate, pairing and tokens, TLS, the share commands, remote over TCP and ssh,
 # the engine (tools/sharetest.py, a file of its own)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "sharetest.py")], capture_output=True, text=True,
-                   timeout=600, env={k: v for k, v in os.environ.items()
-                                     if k not in ("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_SHARE_DIR", "OOMPH_MACHINES_DIR")})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ")):
-        print("    share: " + line)
-check(r.returncode == 0, "remote machines (tools/sharetest.py): %s" % ((r.stdout.strip().splitlines() or [""])[-1]
-                                                                      + r.stderr[-400:]))
+r = testkit.run_suite("sharetest.py", "share", timeout=600, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_SHARE_DIR", "OOMPH_MACHINES_DIR"))
+check(r.returncode == 0, "remote machines (tools/sharetest.py): %s" % r.last())
 
 # another machine read here (1.14.2, R2): full samples and incident files, `--machine`, reports drawn here, and the
 # gate: a report over hostile strings has only the template's elements (tools/reporttest.py, a file of its own)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "reporttest.py")], capture_output=True, text=True,
-                   timeout=600, env={k: v for k, v in os.environ.items() if not k.startswith("OOMPH_")})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ")):
-        print("   report: " + line)
-check(r.returncode == 0, "another machine read here (tools/reporttest.py): %s" % (
-    (r.stdout.strip().splitlines() or [""])[-1] + r.stderr[-400:]))
+r = testkit.run_suite("reporttest.py", "report", timeout=600, drop_prefix="OOMPH_")
+check(r.returncode == 0, "another machine read here (tools/reporttest.py): %s" % r.last())
 
 # Linux for agents (1.9.4): the Linux backend on recorded machines, here too; the exit codes of the CLI on this
 # system (the same table on a Mac and on Linux); on Linux the live backend and linux/install.sh (tools/linuxtest.py)
-r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "linuxtest.py")], capture_output=True, text=True,
-                   timeout=900, env={k: v for k, v in os.environ.items()
-                                     if not k.startswith("OOMPH_") or k == "OOMPH_LINUXTEST_STRICT"})
-for line in r.stdout.splitlines():
-    if line.startswith(("ok    ", "FAIL  ", "skip  ", "info  ")):
-        print("    linux: " + line)
-check(r.returncode == 0, "Linux for agents (tools/linuxtest.py): %s" % ((r.stdout.strip().splitlines() or [""])[-1]
-                                                                       + r.stderr[-400:]))
+r = testkit.run_suite("linuxtest.py", "linux", timeout=900, drop_prefix="OOMPH_", keep=("OOMPH_LINUXTEST_STRICT",))
+check(r.returncode == 0, "Linux for agents (tools/linuxtest.py): %s" % r.last())
 
 print("\n%s — logs in %s" % ("FAILED (%d)" % len(failures) if failures else "all checks passed", LOG))
 sys.exit(1 if failures else 0)
