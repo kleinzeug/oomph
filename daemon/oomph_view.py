@@ -773,8 +773,6 @@ def res_vector(o):
                 out["vram_dev"] = dev
             if _amt(v.get("used")) is not None:
                 out["vram_used"] = _amt(v["used"])
-        if flags:
-            out["flags"] = flags
         d = res.get("disk") if isinstance(res.get("disk"), dict) else {}
         if "disk" in out:
             for f, x in (("pool", _s(d.get("pool"))), ("pool_name", _s(d.get("name")))):
@@ -1208,6 +1206,7 @@ def capsule(model):
 # the agent's colour are the app's too, held together by tools/vectors/chart.json.
 RESOURCES = ("memory", "cpu", "gpu", "disk", "net")     # tile order; the network from 1.15 (NET D-N17)
 RES_WORDS = {"memory": "Memory", "cpu": "CPU", "gpu": "GPU", "disk": "Disk", "net": "Network"}
+RES_SHORT = {"memory": "Mem", "cpu": "CPU", "gpu": "GPU", "disk": "Disk", "net": "Net"}   # a small row's gutter
 # w for the network: n is the next machine (04 §3.10; NET 12.16)
 RES_KEYS = {"m": "memory", "c": "cpu", "g": "gpu", "d": "disk", "w": "net"}
 # blue, teal, violet, magenta (02 §3.4); the network navy (light) and steel blue (dark), chosen with the dataviz
@@ -1225,11 +1224,6 @@ def agent_index(agent):
         return -1
     sl = agent.get("slot")
     return sl if isinstance(sl, int) and not isinstance(sl, bool) and 0 <= sl < AGENT_SLOTS else -1
-
-
-def agent_role(agent):
-    i = agent_index(agent)
-    return AGENT_ROLES[i] if i >= 0 else "gx"
 
 
 def available(s):
@@ -1335,20 +1329,6 @@ def _busiest(rows, key):
             tot[name] = tot.get(name, 0.0) + x[key]
     best = max(order, key=lambda k: tot[k], default=None)
     return best
-
-
-def waiting_on(leases):
-    """{resource: how many queued requests wait for it}, from the ledger's leases: a request without
-    `waiting_on` (every writer before 1.12) waits for memory; pool ids name the others (02 §6.4)."""
-    out = {}
-    for r in leases if isinstance(leases, list) else []:
-        if not isinstance(r, dict) or r.get("state") != "queued":
-            continue
-        ids = r.get("waiting_on") if isinstance(r.get("waiting_on"), list) and r.get("waiting_on") else ["ram"]
-        got = {waited_resource(i) for i in ids}     # "critical" (memory is critical) is memory's
-        for k in got:
-            out[k] = out.get(k, 0) + 1
-    return out
 
 
 def tiles(s, cap, waiting=None, recent=None, hint=False):
@@ -2503,8 +2483,8 @@ def draw_spark(fr, x0, y, W, model, ui, caps, g, r):
             fr.put(x0 + c, y, " ", None)
         else:
             n = max(1 if v > 0 else 0, min(8, int(round(v / top * 8))))
-            fr.put(x0 + c, y, eighths[n] if caps.glyphs != "ascii" else eighths[n], None if caps.color == "none" else RES_HUE[r])
-    fr.rput(x0 + W + 4, y, {"memory": "Mem", "cpu": "CPU", "gpu": "GPU", "disk": "Disk", "net": "Net"}[r], "dim")
+            fr.put(x0 + c, y, eighths[n], None if caps.color == "none" else RES_HUE[r])
+    fr.rput(x0 + W + 4, y, RES_SHORT[r], "dim")
 
 
 def _runs(flags):
@@ -2727,7 +2707,7 @@ def draw_bands(fr, x0, y0, W, H, model, ui, caps, g, gridcols=()):
     plan_ = strip_plan(model, H)
     for k, dy, h in plan_:
         draw_strip(fr, x0, y0 + dy, W, h, model, ui, caps, g, gridcols, kind=k, label=None if dy == 0 else
-                   {"memory": "Mem", "cpu": "CPU", "disk": "Disk", "net": "Net"}[k])
+                   RES_SHORT[k])
 
 
 def draw_strip(fr, x0, y0, W, H, model, ui, caps, g, gridcols=(), kind=None, label=None):
