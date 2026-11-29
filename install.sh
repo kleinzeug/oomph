@@ -79,6 +79,32 @@ version_of() {  # the VERSION stamped into an oomph.py, as a safe directory name
   v=$({ /usr/bin/sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$1" 2>/dev/null || true; } | head -n 1 | tr -d '\n' | tr -c 'A-Za-z0-9._+-' '_')
   echo "${v:-unknown}"
 }
+compile_into() {  # compile_into DIR: bytecode for DIR's modules in DIR/__pycache__, said out loud
+  # Every command then imports instead of compiling, and oomph top starts on it (its 40 MB budget, roadmap 04
+  # §4.9, holds only so). Each file's .pyc path is given explicitly: compileall as root wrote no __pycache__ in
+  # any install (1.15.7 and before), whatever prefix the interpreter had in mind. A cache that fails to build
+  # costs speed and memory, not function, so it warns and the install goes on. Under umask 022 whatever sudo
+  # passed on: root's bytecode is writable by root alone.
+  (umask 022; /usr/bin/python3 -I -c 'import os, py_compile, sys
+d, tag, bad = sys.argv[1], sys.implementation.cache_tag, []
+for f in sorted(os.listdir(d)):
+    if f.endswith(".py"):
+        try:
+            py_compile.compile(os.path.join(d, f), cfile=os.path.join(d, "__pycache__", "%s.%s.pyc" % (f[:-3], tag)),
+                               doraise=True)
+        except Exception as e:  # noqa: B902  said, not fatal
+            bad.append("%s (%s)" % (f, e))
+if sys.pycache_prefix:  # it would then read its bytecode there, not from __pycache__ (LOGGER-9: why root wrote none)
+    print("oomph: note: this interpreter keeps bytecode under %s" % sys.pycache_prefix)
+if bad:
+    print("oomph: warning: no bytecode for " + ", ".join(bad) + " (prefix %r)" % (sys.pycache_prefix,), file=sys.stderr)
+sys.exit(1 if bad else 0)' "$1") || true
+  if ls "$1"/__pycache__/oomph.cpython-*.pyc >/dev/null 2>&1; then
+    echo "oomph: bytecode compiled ($(ls "$1"/__pycache__/*.pyc | wc -l | tr -d ' ') modules)"
+  else
+    echo "oomph: warning: no bytecode in $1: every command compiles from source (slower, more memory)" >&2
+  fi
+}
 free_name() {  # free_name BASE: BASE, or BASE-<time> when that is taken
   local n="$1"
   [ -e "$LIBEXEC/$n" ] || [ -L "$LIBEXEC/$n" ] || { echo "$n"; return; }
@@ -101,7 +127,6 @@ if [ -z "$PFX" ]; then
     mv /Library/Logs/memwatch /Library/Logs/oomph
     echo "oomph: moved logs from /Library/Logs/memwatch"
   fi
-  launchctl bootout system/local.oomph.daemon 2>/dev/null || true
 fi
 # root's and nobody else's: the LaunchDaemon runs what the link in $LIBEXEC points to
 if [ -z "$PFX" ] && [ -d "$LIBEXEC" ] && [ "$(/usr/bin/stat -f '%u %Lp' "$LIBEXEC")" != "0 755" ]; then
@@ -121,10 +146,7 @@ if [ -x "$HERE/tools/version.sh" ]; then
   VER=$(gitver); COMMIT=$(gitver --commit)
   /usr/bin/sed -i '' -e "s/^VERSION = \"dev\".*/VERSION = \"$VER\"/" -e "s/^COMMIT = \"\".*/COMMIT = \"$COMMIT\"/" "$NEW/oomph.py"
 fi
-# bytecode, once, as root: every command then imports instead of compiling, and oomph top starts again on
-# it (its 40 MB budget, roadmap 04 §4.9, holds only so). A cache that fails to build costs speed and memory,
-# not function. Under umask 022 whatever sudo passed on: root's bytecode is writable by root alone.
-(umask 022; /usr/bin/python3 -I -m compileall -q "$NEW" >/dev/null 2>&1) || true
+compile_into "$NEW"
 if [ -f "$HERE/skills/oomph/SKILL.md" ]; then
   inst -d -m 755 "$NEW/skills" "$NEW/skills/oomph"
   inst -m 644 "$HERE/skills/oomph/SKILL.md" "$NEW/skills/oomph/SKILL.md"
@@ -139,6 +161,12 @@ if [ -n "$CUR" ] && same "$NEW" "$LIBEXEC/$CUR"; then
 elif same "$NEW" "$LIBEXEC/$NAME"; then
   rm -rf "$NEW"
 else
+  NAME=""
+fi
+if [ -n "$NAME" ]; then  # kept: one installed before 1.15.9 has no bytecode yet
+  ls "$LIBEXEC/$NAME"/__pycache__/oomph.cpython-*.pyc >/dev/null 2>&1 || compile_into "$LIBEXEC/$NAME"
+else
+  NAME="oomph-$(version_of "$NEW/oomph.py")"
   NAME=$(free_name "$NAME")
   /bin/mv "$NEW" "$LIBEXEC/$NAME"
 fi
@@ -176,6 +204,9 @@ inst -m 644 "$SRC/local.oomph.daemon.plist" "$PLIST"
 if [ -n "$PFX" ]; then
   echo "oomph: installed $NAME into $PFX"; exit 0
 fi
+# The running logger is stopped only now, with the new version staged, compiled and linked: a step that failed
+# above left the old one running. Bootout right before bootstrap (bootstrap refuses a loaded service).
+launchctl bootout system/local.oomph.daemon 2>/dev/null || true
 launchctl enable system/local.oomph.daemon
 launchctl bootstrap system "$PLIST"
 # Sharing (roadmap 01 §4.2) has a switch of its own that installing never flips: when it is on, its

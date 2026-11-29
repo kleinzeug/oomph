@@ -92,7 +92,9 @@ def hook(event, args):
         for a in args[:2] if event in ("os.rename", "os.link", "os.symlink") else args[:1]:
             if isinstance(a, bytes):
                 a = a.decode("utf-8", "replace")
-            if isinstance(a, str) and (a.startswith(PREFIXES) or not a.startswith("/")):
+            # a relative "config.json" is the machine's switches, read through its own folder's descriptor
+            # (/Library/Application Support/oomph, root's), never a file of the ledger directory
+            if isinstance(a, str) and (a.startswith(PREFIXES) or not a.startswith("/")) and a != "config.json":
                 hits.append("%s %s (thread %s)" % (event, a, threading.current_thread().name))
 
 

@@ -2673,6 +2673,18 @@ MINUTE_ON_MB = 54
 MINUTE_ON_CPU = 2.5             # % of a core (a CI runner: one more)
 
 
+def installed_tree():
+    """`--installed DIR`: the tree install.sh produced (CI, after its real `sudo ./install.sh`), so the budget
+    is measured on the bytecode an install really has, not on a copy this test compiled itself."""
+    if "--installed" not in sys.argv:
+        return None
+    i = sys.argv.index("--installed") + 1
+    d = os.path.realpath(sys.argv[i]) if i < len(sys.argv) else ""
+    if not os.path.isfile(os.path.join(d, "oomph.py")):
+        sys.exit("toptest: --installed needs the folder install.sh installed into")
+    return d
+
+
 def minute(on=False):
     """A minute of `oomph top` as installed (a copy compiled with compileall, as install.sh does,
     started without -B) at 160 x 48 on 14 days of data, the span ∞, a sample appended every 10 s
@@ -2680,12 +2692,14 @@ def minute(on=False):
     peak resident; `on`: the same with the resources switched on, under MINUTE_ON_MB."""
     base = tempfile.mkdtemp(prefix="oomph-toptest-minute-")
     try:
-        inst = os.path.join(base, "libexec")
-        os.makedirs(inst)
-        for n in os.listdir(os.path.join(ROOT, "daemon")):
-            if n.endswith(".py"):
-                shutil.copy(os.path.join(ROOT, "daemon", n), inst)
-        subprocess.run([PY, "-I", "-m", "compileall", "-q", inst], check=True, capture_output=True, timeout=120)
+        inst = installed_tree()
+        if inst is None:  # a local run: a copy compiled as install.sh compiles it
+            inst = os.path.join(base, "libexec")
+            os.makedirs(inst)
+            for n in os.listdir(os.path.join(ROOT, "daemon")):
+                if n.endswith(".py"):
+                    shutil.copy(os.path.join(ROOT, "daemon", n), inst)
+            subprocess.run([PY, "-I", "-m", "compileall", "-q", inst], check=True, capture_output=True, timeout=120)
         env, _, append = budget_fixture(base, on)
         p = Pty([PY, "-I", os.path.join(inst, "oomph.py"), "top", "--no-probe", "--span", "inf"], env, size=(160, 48),
                 timeout=120)
