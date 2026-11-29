@@ -1514,6 +1514,22 @@ def net_tile(s, recent=None, hint=False):
     return t
 
 
+def net_top(points, caps=()):
+    """The Network chart's Mbit/s scale (the app's): net_scale over the line's figures and the busiest moment of
+    `points` in either direction, the busiest of each point where it has one (PARITY-8: three derivations before)."""
+    peak = max([max(p.get("ndp") or p.get("nd") or 0.0, p.get("nup") or p.get("nu") or 0.0) for p in points] + [0.0])
+    return net_scale(max([c or 0.0 for c in caps] + [peak]))
+
+
+def axis_start(oldest, first_point, now):
+    """TimeAxis.start: the oldest of another machine's reported oldest sample and the first point loaded; the first
+    point alone for this Mac (no oldest), now without either. `oomph top` gets the same start for a mirror from the
+    not-received stretches, which begin at that oldest sample (mirror_gaps)."""
+    if oldest is None:
+        return now if first_point is None else first_point
+    return oldest if first_point is None else min(oldest, first_point)
+
+
 def net_scale(top):
     """The network chart's scale (12.15): 0 to the first 1, 2, 5 × 10ⁿ Mbit/s at or above `top`, at least 1."""
     top = max(_n(top) or 0.0, 1.0)
@@ -2317,9 +2333,9 @@ def r_scale(model, r, pts=None):
         return float((model.get("rfacts") or {}).get("n") or 1)
     if r == "gpu":
         return 100.0
-    if r == "net":              # the download, to the line's figure or the busiest moment (net_scale)
-        return net_scale(max([(model.get("rfacts") or {}).get("net_cap_d") or 0.0] +
-                             [p.get("ndp") or p.get("nd") or 0.0 for p in (pts or model["pts"])]))
+    if r == "net":              # the Network chart's scale (net_top)
+        rf = model.get("rfacts") or {}
+        return net_top(pts or model["pts"], (rf.get("net_cap_d"), rf.get("net_cap_u")))
     vals = [v for v in (_rvalue(p, r) for p in (pts or model["pts"])) if v is not None]
     top = max(vals + [1.0])
     e = 10 ** math.floor(math.log10(top))
@@ -2405,9 +2421,7 @@ def draw_netplot(fr, x0, y0, W, H, model, ui, caps, g):
     cols = columns(model["pts"], model["gaps"], f, finv, W, now, first, model.get("missing") or ())
     rf = model.get("rfacts") or {}
     capd, capu = rf.get("net_cap_d"), rf.get("net_cap_u")
-    peak = max([max(p.get("ndp") or p.get("nd") or 0.0, p.get("nup") or p.get("nu") or 0.0)
-                for st, p in cols if st == "data"] + [0.0])
-    top = net_scale(max(capd or 0.0, capu or 0.0, peak))
+    top = net_top([p for st, p in cols if st == "data"], (capd, capu))
     Hd = (H + 1) // 2
     Hu = H - Hd
     labels = axis_labels(f, W, now, log=SPANS[ui["span"]] is None)

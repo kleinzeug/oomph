@@ -533,15 +533,6 @@ def fixture_hover():
     return out
 
 
-def axis_start(oldest, first_point, now):
-    """TimeAxis.start: the oldest of another machine's reported oldest sample and the first point loaded;
-    the first point alone for this Mac (no oldest), now without either. `oomph top` gets the same start for
-    a mirror from the not-received stretches, which begin at that oldest sample (oomph_view.mirror_gaps)."""
-    if oldest is None:
-        return now if first_point is None else first_point
-    return oldest if first_point is None else min(oldest, first_point)
-
-
 def python_answers(v):
     """What oomph_view answers for the inputs of v, in the shape `oomph --chart-vectors` prints."""
     out = {g: [] for g in GROUPS}
@@ -549,7 +540,7 @@ def python_answers(v):
         f, _ = V.mapper(c["now"], c["first"], c["span"])
         out["mapper"].append([f(t) for t in c["t"]])
     for c in v["invert"]:
-        first = axis_start(c.get("oldest"), c["first"], c["now"])
+        first = V.axis_start(c.get("oldest"), c["first"], c["now"])
         f, _ = V.mapper(c["now"], first, c["span"])
         out["invert"].append([c["now"] - V.time_at(u, f, first, c["now"]) for u in c["u"]])
     out["color_index"] = [V.res_color_index(c["purpose"]) for c in v["color_index"]]
@@ -605,8 +596,7 @@ def python_answers(v):
 
         def r3(x):
             return None if x is None else round(x, 3)
-        most = max([max(p.get("ndp", p["nd"]) or 0.0, p.get("nup", p["nu"]) or 0.0) for p in row] + [0.0])
-        out["net_row"].append({"scale": V.net_scale(max(c["cap"] + [most])),
+        out["net_row"].append({"scale": V.net_top(row, c["cap"]),
                                "points": [[p["t"], r3(p["nd"]), r3(p["nu"]), r3(p.get("ndp", p["nd"])),
                                            r3(p.get("nup", p["nu"])), p["nf"], p.get("nk", 0)] for p in row]})
     out["agent"] = [V.agent_index(c["agent"]) for c in v["agent"]]
