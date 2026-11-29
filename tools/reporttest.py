@@ -206,7 +206,7 @@ def cli(*args, env=None, timeout=90):
 def server_checks(log, led):
     srv = net.Server(log_dir=log, ledger_dir=led, now=NOW)
     srv.open = True
-    hello = srv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1]}})
+    hello = srv.handle({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [2, 2]}})
     caps = hello["result"]["machine"]["caps"]
     check("full" in caps and "files" in caps, "the server offers full samples and incident files (caps: %s)" % caps)
 

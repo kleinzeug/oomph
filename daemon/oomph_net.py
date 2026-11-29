@@ -68,7 +68,9 @@ def _ssl():
     return ssl
 
 
-PROTO = (1, 1)                       # the protocol versions this code speaks
+PROTO = (2, 2)                       # the protocol versions this code speaks: 2 from 1.16.0, whose ledger, day
+                                     # files and history differ (a minor is a format line); a 1.15 peer is told
+                                     # which side to upgrade
 CAPS = ("samples", "events", "incidents", "ledger", "full", "files")   # what this server offers (`broker`: later)
 FULL_S = 86400                       # `samples` with `full` (R2): a window of at most a day
 INCIDENT_FILES = ("syslog.txt",)     # what `incident_file` serves of an incident's folder (R2), by name

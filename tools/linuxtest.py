@@ -871,7 +871,7 @@ def part_logger():
     ai_linux(logs, inc["id"])
     rc, out, _ = fx_cli("epyc-nvidia", "check", OOMPH_DIR=logs)
     check("busy 87 % of the time" in out or "busy 0 % of the time" in out, "check shows the NVIDIA cards")
-    hello = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1]}}) + "\n"
+    hello = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [2, 2]}}) + "\n"   # (oomph_net.PROTO)
     r = subprocess.run([sys.executable, "-I", "-B", "-c", AS_LINUX, DAEMON, "serve", "--stdio"], input=hello,
                        capture_output=True, text=True, timeout=60, env=env(OOMPH_SYSROOT=bz, OOMPH_DIR=logs))
     mm = ((json.loads(r.stdout.splitlines()[0]) if r.stdout.strip() else {}).get("result") or {}).get("machine") or {}
@@ -1915,7 +1915,7 @@ def _service_checks(sh, as_user, user):
               any(x.get("purpose") == "ci root" for x in (res.get("others") or []) + (res.get("mine") or [])),
               "root without sudo (su -, a root agent) reserves in the machine's ledger, through a child as nobody: %s"
               % (r4.stdout + r4.stderr)[-300:])
-        hello = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [1, 1]}}) + "\n"
+        hello = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"proto": [2, 2]}}) + "\n"   # (oomph_net.PROTO)
         r = as_user("/usr/local/bin/oomph", "serve", "--stdio", input=hello)
         m = ((json.loads(r.stdout.splitlines()[0]) if r.stdout.strip() else {}).get("result") or {}).get("machine") or {}
         check(m.get("os") == "linux" and m.get("logs") == "ok" and m.get("logger"), "oomph serve --stdio as %s: a Linux "
