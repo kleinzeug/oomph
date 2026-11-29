@@ -4166,8 +4166,9 @@ check(hv is not None and all(isinstance(v.get("level"), str) and v["resources"].
       "check with a sample whose disks are a number, a text, an object or junk: a verdict, no disks, no exception %s" % herr)
 rd = next((ast.literal_eval(x.split("=", 1)[1].split("#")[0].strip())
            for x in open(os.path.join(ROOT, "tools", "renderfixture.py"), encoding="utf-8") if x.startswith("DEFAULTS =")), [])
-check(all(k in rd and rd[rd.index(k) + 1] == "NO" for k in ("-aiOn", "-machinesUI", "-resourcesUI")),
-      "renderfixture pins the app's switches off (-aiOn, -machinesUI, -resourcesUI NO): never this Mac's own settings")
+check("-aiOn" in rd and rd[rd.index("-aiOn") + 1] == "NO" and "-resourcesUI" not in rd and "-machinesUI" not in rd,
+      "renderfixture pins the AI off (-aiOn NO): never this Mac's own settings; the resources and machines switches "
+      "are gone (1.16.0)")
 
 # another machine read here (1.14.2, R2): full samples and incident files, `--machine`, reports drawn here, and the
 # gate: a report over hostile strings has only the template's elements (tools/reporttest.py, a file of its own)

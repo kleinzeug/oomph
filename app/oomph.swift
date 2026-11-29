@@ -37,16 +37,6 @@ let ledgerDir = fixtureDir.map { $0 + "/ledger" } ?? ProcessInfo.processInfo.env
 let machinesDir = fixtureDir.map { $0 + "/machines" } ?? ProcessInfo.processInfo.environment["OOMPH_MACHINES_DIR"]
     ?? (NSHomeDirectory() + "/Library/Application Support/oomph/machines")
 let brand = "oomph"  // the product's name in prose and titles (oomph.py's BRAND; tools/brandlint.py)
-/// The popup of four resources (roadmap 02 §3.7, §3.8; 1.11.0): tiles that work as tabs, small charts, agent
-/// colours, the capsule and chip on oomph's verdict. On by default since 1.15.7 (a default before):
-/// `defaults write local.oomph.menubar resourcesUI -bool NO` switches it off, then quit and reopen the app. Read once.
-let resourcesUIOn = uiSwitch("resourcesUI")
-/// A UI switch of the app's defaults: on where it was never set (1.15.7), off only when set so; a render (which pins
-/// every switch on its command line, tools/renderfixture.py) keeps the old reading: off unless set.
-func uiSwitch(_ key: String) -> Bool {
-    let d = UserDefaults.standard
-    return d.object(forKey: key) == nil ? !renderMode : d.bool(forKey: key)
-}
 let descriptor = ": memory monitor"  // what the header says after the name
 /// … and with the four resources (decided 2026-11-23: the brand stays, the header reads "oomph: resource monitor").
 let resourceDescriptor = ": resource monitor"
@@ -578,7 +568,7 @@ struct Reservation: Identifiable {
         return (dark ? Reservation.agentDark : Reservation.agentLight)[agentSlot]
     }
     /// The colour a block, a row's swatch and the card wear: the purpose's, or with the resources on the agent's.
-    func tint(dark: Bool) -> Color { resourcesUIOn ? agentColor(dark: dark) : color }
+    func tint(dark: Bool) -> Color { (agentColor(dark: dark))}
     /// An `agent` {key, slot} as the ledger and the history log hold it: its palette slot, or -1 for "agent not
     /// known" (oomph_view.agent_index; tools/vectors/chart.json): a key of 8 hex digits and an integer slot 0–5.
     static func agentIndex(_ a: Any?) -> Int {
@@ -1037,7 +1027,7 @@ enum Pressure: Int { case unknown = 0, normal = 1, warn = 2, critical = 4
     var color: Color { switch self { case .warn: .yellow; case .critical: .red; default: .green } }
 }
 
-// MARK: - Four resources (roadmap 02 §3.7, §3.8; 1.11.0, behind resourcesUI)
+// MARK: - Four resources (roadmap 02 §3.7, §3.8; 1.11.0)
 
 /// The resources a tile shows, in tile order. `oomph top` has the same (oomph_view.RESOURCES).
 enum Resource: String, CaseIterable {
@@ -1420,7 +1410,7 @@ struct Tile {
     }
 }
 
-// MARK: - A Linux tab (roadmap 03 §3.9, the Linux-tab gate; 1.13.3, behind machinesUI)
+// MARK: - A Linux tab (roadmap 03 §3.9, the Linux-tab gate; 1.13.3)
 
 /// What a tab whose machine runs Linux says in place of the Mac's words: the tile matrix (a tile's meaning
 /// follows facts of the machine, never its momentary state), Kernel for Wired, the OOM killer's kills, quiet
@@ -1919,7 +1909,7 @@ final class MachineStore: ObservableObject {
     @Published var events: [ChartEvent] = []
     /// The agents' reservations, live and of the last 14 days, stacked for the strip under the chart.
     @Published var reservations: [ResBlock] = []
-    var liveReservations: [Reservation] { Reservation.listOrder(reservations.map(\.res).filter(\.live), flagsFirst: resourcesUIOn) }
+    var liveReservations: [Reservation] { Reservation.listOrder(reservations.map(\.res).filter(\.live), flagsFirst: true) }
     private var eventsStamp = ""
     // the history log merged, and the stamp it was read at (APP-A-5; on loadQueue, as the cache)
     private var historyStamp = ""
@@ -2016,8 +2006,6 @@ final class MachineStore: ObservableObject {
     var connecting: Bool { opening == .connecting }
     /// Where this dashboard's knowledge of the machine ends: the end of a mirror's coverage.
     var knownUntil: Double? { sync?.spans.last?.1 ?? history.last?.id }
-    /// The stat tiles: this Mac's while its logger reports; a mirror's whenever it has a reading.
-    var showsStats: Bool { isLocal ? daemonRunning : current != nil }
     /// A mirror's list that has not had its first sync says "fetching…", never "nothing".
     var fetchingLedger: Bool { !isLocal && sync?.synced?.ledger != true }
     var fetchingIncidents: Bool { !isLocal && sync?.synced?.incidents != true }
@@ -2169,7 +2157,7 @@ final class MachineStore: ObservableObject {
         historyNow = r.now
         if let e = r.events { events = e }
         reservations = r.reservations
-        if resourcesUIOn { waiting = r.waiting; bandBlocks = r.bands }
+        waiting = r.waiting; bandBlocks = r.bands 
     }
 
     /// With the resources on, the blocks of each band the strip can draw (B3, 02 §3.4.5), stacked at the load:
@@ -2221,10 +2209,9 @@ final class MachineStore: ObservableObject {
         let rs = Store.mergeReservations(history: historyMerged?.byKey ?? [:], events: historyMerged?.events ?? [:],
                                          ledger: ledger, now: now,
                                          holderGone: { pid in local && !noLiveness && kill(pid, 0) != 0 && errno == ESRCH })
-        if resourcesUIOn {
-            waitingLoaded = Tile.waiting((ledger["leases"] as? [[String: Any]]) ?? [])
-            bandsLoaded = MachineStore.bandBlocks(rs, now: now)
-        }
+        waitingLoaded = Tile.waiting((ledger["leases"] as? [[String: Any]]) ?? [])
+        bandsLoaded = MachineStore.bandBlocks(rs, now: now)
+        
         return ResBlock.stack(rs, now: now)
     }
 
@@ -2371,7 +2358,7 @@ final class MachineStore: ObservableObject {
                 if let x = q.mem_full { p.stallFull = Float(x) }
                 if let x = q.limit?.v?.some { p.stallLimit = Float(x) }
             }
-            if resourcesUIOn, let r = try? loadDecoder.decode(ChartSampleR.self, from: d) {
+            if let r = try? loadDecoder.decode(ChartSampleR.self, from: d) {
                 p.take(r)
                 if let n = p.netTop { if let k = names[n] { p.netTop = k } else if names.count < 4096 { names[n] = n } }
             }
@@ -2431,7 +2418,7 @@ final class Store: ObservableObject {
         watching = machines.map { m in m.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() } }
     }
 
-    // MARK: resources (roadmap 02 §3.7, 1.11.0; behind resourcesUI)
+    // MARK: resources (roadmap 02 §3.7, 1.11.0)
 
     /// The remembered selection (§3.7.9): `selectedResources` (in tile order) and `focusResource` in
     /// UserDefaults, written on every change the user makes. Default: Memory alone.
@@ -2459,7 +2446,7 @@ final class Store: ObservableObject {
     /// Starts watching the system's network path (with the resources on, once): the path without tunnels (12.15: the
     /// physical interface's, which is what is metered; under a VPN the default path is the utun's, of type .other).
     func watchPath() {
-        guard resourcesUIOn, pathMonitor == nil, !renderMode else { return }
+        guard pathMonitor == nil, !renderMode else { return }
         let pm = NWPathMonitor(prohibitedInterfaceTypes: [.other])
         pm.pathUpdateHandler = { [weak self] p in
             let metered: Bool = p.status == .satisfied && (p.isExpensive || p.isConstrained)
@@ -2510,14 +2497,13 @@ final class Store: ObservableObject {
 
     /// Opening the popup on trouble (§3.4.9): this Mac's verdict, while its logger reports.
     func resourcesOpened() {
-        guard resourcesUIOn else { return }
         let m = machine
         trouble = (m.daemonRunning || !m.isLocal) ? m.current.flatMap { Verdict.trouble(Verdict.capsule($0)) } : nil
     }
 
     /// m c g d and M C G D while the popup is key and no text field has the keyboard (§3.7.3).
     func resourceKey(_ e: NSEvent) -> Bool {
-        guard resourcesUIOn, e.type == .keyDown, !(e.window?.firstResponder is NSText) else { return false }
+        guard e.type == .keyDown, !(e.window?.firstResponder is NSText) else { return false }
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         guard mods.isEmpty, let c = e.characters, c.count == 1,
               let r = Resource.allCases.first(where: { $0.letter == c.lowercased() }) else { return false }
@@ -2527,9 +2513,6 @@ final class Store: ObservableObject {
 
     // MARK: machines (roadmap 01 R1a): tabs for the machines added with `oomph remote add`
 
-    /// Tabs for other machines, on by default since 1.15.7 (a default before):
-    /// `defaults write local.oomph.menubar machinesUI -bool NO` switches them off.
-    var machinesUI: Bool { uiSwitch("machinesUI") }
     /// The machine whose pane was on screen during this opening: only their incidents become seen.
     var shownThisOpening = Set<String>()
     /// When each machine's tab was last chosen: who goes behind » first.
@@ -2565,7 +2548,7 @@ final class Store: ObservableObject {
     /// The panel's height follows its content (the tour's strip): AppDelegate places it again.
     var onResize: (() -> Void)?
     /// The panel stays up (under the administrator prompt, while a code waits; §3.8 rule 3).
-    var holdsPanel: Bool { machinesUI && (busy || shareWaiting) }
+    var holdsPanel: Bool { (busy || shareWaiting) }
     private var engine: Process?
     private var engineIn: FileHandle?
     private var engineBuf = Data()
@@ -2576,10 +2559,6 @@ final class Store: ObservableObject {
     /// The tabs: This Mac, then every pinned machine of machines.json (at most twelve). Stores are
     /// kept across reloads, so a mirror is not read from scratch again.
     func reloadMachines() {
-        guard machinesUI else {
-            if machines.count > 1 { machines = [local]; selected = 0 }
-            return
-        }
         let was = machine.mid
         known = MachineEntry.loadAll(machinesDir)
         var next: [MachineStore] = [local]
@@ -2705,7 +2684,7 @@ final class Store: ObservableObject {
     /// Keys while the popup is open and tabs are on (roadmap 01 §3.2): ⌘1…⌘9 choose a tab, ⌃⇥ and
     /// ⌃⇧⇥ the next and previous one. True when the key was taken.
     func machineKey(_ e: NSEvent) -> Bool {
-        guard machinesUI, e.type == .keyDown else { return false }
+        guard e.type == .keyDown else { return false }
         let mods = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if mods == .command, e.charactersIgnoringModifiers == "n" { toggleConnect(); return true }  // ⌘N: the + (R1b)
         guard machines.count > 1 else { return false }
@@ -2724,8 +2703,8 @@ final class Store: ObservableObject {
     /// Opening the popup: machines connect only now, and until a minute after it closed (D8).
     func machinesOpened() {
         popupOpen = true
-        if machinesUI { refreshShare() }  // "shared with 2 machines" in the status line
-        guard machinesUI, machines.count > 1 else { return }
+        refreshShare()   // "shared with 2 machines" in the status line
+        guard machines.count > 1 else { return }
         for m in machines.dropFirst() { m.refreshCurrent(); m.markOpened(); m.reloadPoints(); m.loadIncidents() }
         startEngine()
     }
@@ -3002,7 +2981,7 @@ final class Store: ObservableObject {
 
     /// Shared with `oomph top`, like worst (tools/vectors/chart.json). `aggregate`: a bucket's other resources too
     /// (the switch; the vectors force it, so "net_row" tests the path the chart draws).
-    static func multires(_ pts: [Point], now: Double, aggregate: Bool = resourcesUIOn) -> [Point] {
+    static func multires(_ pts: [Point], now: Double, aggregate: Bool = true) -> [Point] {
         var out: [Point] = []
         var j = pts.count - 1
         while j >= 0 {
@@ -3017,7 +2996,7 @@ final class Store: ObservableObject {
     }
 
     /// The worst point of a bucket, so spikes survive downsampling (the charts' `reduce`), with the switch.
-    static func worst(_ slice: ArraySlice<Point>) -> Point { worst(slice, aggregate: resourcesUIOn) }
+    static func worst(_ slice: ArraySlice<Point>) -> Point { worst(slice, aggregate: true) }
     /// ... and with `aggregate` its other resources' (Point.aggregate) whatever the switch.
     static func worst(_ slice: ArraySlice<Point>, aggregate: Bool) -> Point {
         guard slice.count > 1 else { return slice.first! }
@@ -3691,29 +3670,6 @@ struct Stat: View {
     }
 }
 
-/// A tile of a Linux tab (03 §3.9): Stat with a small grey figure after the value (the RAM tile's
-/// "available" or host, stall time's "· fully N %", "+97 % ▣" or "●") and a tooltip.
-struct LinuxStat: View {
-    let cell: LinuxTab.Cell
-    var wide = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(cell.value).font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(cell.red ? .red : .primary)
-                    .lineLimit(1).fixedSize()
-                if let s = cell.small {
-                    Text(s).font(.system(size: 9.5)).foregroundStyle(s == "●" && cell.red ? Color.red : Color.secondary)
-                        .lineLimit(1).fixedSize()
-                }
-            }
-            Text(cell.label).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(minWidth: statColumn, maxWidth: wide ? .infinity : statColumn, alignment: .leading)
-        .contentShape(Rectangle())
-        .help(cell.help)
-    }
-}
-
 // MARK: - Time axis
 
 /// The time axis every chart row shares (roadmap 02 §8): where a moment lies across the plot and back
@@ -4075,43 +4031,15 @@ struct MemoryChart: View, Animatable {
     var body: some View {
         GeometryReader { geo in
             let f = axis.mapper()
-            let plotW = resourcesUIOn ? MemoryChart.plotWidth(geo.size.width) : max(geo.size.width - 30, 50)
+            let plotW = (MemoryChart.plotWidth(geo.size.width))
             let (entries, away) = columns(f)
             let gaps = TimeAxis.gapBands(self.gaps, f)
             let missing = TimeAxis.gapBands(self.gaps, f, missing: true)
             let grid = axis.gridLines(f, plotW: plotW)
             let labels = axis.axisLabels(f, plotW: plotW)
             VStack(spacing: MemoryChart.stripGap) {
-                if resourcesUIOn {
-                    resourceChart(f, entries: entries, away: away, gaps: gaps, missing: missing, grid: grid, labels: labels)
-                } else {
-                Chart {
-                    TimeAxis.gridMarks(grid, color: .primary, scale: 1)
-                    areaMarks(entries)
-                    TimeAxis.gridMarks(grid, color: .white, scale: 0.45)
-                    ramMark
-                    TimeAxis.incidentMarks(TimeAxis.incidentXs(incidents, f))
-                }
-                .chartXScale(domain: 0...1)
-                .chartXAxis {
-                    // ticks here; the labels are drawn centered on them in the overlay (Charts would
-                    // left-align them to the tick). The blank label keeps the axis's height.
-                    AxisMarks(values: labels.map(\.x)) { _ in
-                        AxisTick(length: 3)
-                        AxisValueLabel { Text(" ").font(.system(size: 10)) }
-                    }
-                }
-                .chartForegroundStyleScale(domain: MemoryChart.series, range: MemoryChart.seriesColors)
-                .chartLegend(.hidden)  // the compact legend sits in the header row (ChartLegend)
-                .transaction { $0.animation = nil }  // this view animates itself, frame by frame
-                .chartBackground { proxy in TimeAxis.bandLayer(proxy, away: away, gaps: gaps, missing: missing) }
-                .chartOverlay { proxy in
-                    ZStack(alignment: .topLeading) {
-                        axisLabelLayer(proxy, labels: labels)
-                        hoverTracker(proxy)
-                    }
-                }
-                }
+                resourceChart(f, entries: entries, away: away, gaps: gaps, missing: missing, grid: grid, labels: labels)
+                
                 if !rows.isEmpty {
                     Color.clear.frame(height: rowsHeight).tourAnchor("rows")
                 }
@@ -4142,7 +4070,7 @@ struct MemoryChart: View, Animatable {
     static let seriesColors: [Color] = [.gray, .blue, .orange, .red]
     static let stripGap: CGFloat = 4
 
-    // MARK: four resources (roadmap 02 §3.4.3, §3.7; with resourcesUI)
+    // MARK: four resources (roadmap 02 §3.4.3, §3.7)
 
     /// The small charts' room: each with the gap above it.
     var rowsHeight: CGFloat { CGFloat(rows.count) * (rowHeight + 3) }
@@ -4853,7 +4781,7 @@ struct MemoryChart: View, Animatable {
             }
             info.away = pts.contains { $0.away }
             info.peak = pts.map { $0.wired + $0.app + $0.comp + $0.swap }.max() ?? 0
-            if resourcesUIOn { info.others = MemoryChart.otherReadings(pts, cores: cores) }
+            info.others = MemoryChart.otherReadings(pts, cores: cores) 
         }
         let overlapping = gaps.filter { $0.from < t1 && $0.to > t0 }
         let kinds = Set(overlapping.map(\.kind))
@@ -4916,7 +4844,7 @@ struct MemoryChart: View, Animatable {
         info.reserved = res.prefix(maxRes).map { b in
             let queued = (b.res.granted ?? .infinity) > tc
             return (String(format: "%.1f GB ", b.res.gb(at: min(max(tc, b.res.requested), b.end))) + b.res.purpose
-                    + (queued ? " (queued)" : ""), resourcesUIOn ? b.res.agentColor(dark: scheme == .dark) : b.res.color)
+                    + (queued ? " (queued)" : ""), (b.res.agentColor(dark: scheme == .dark)))
         }
         info.moreReserved = max(res.count - maxRes, 0)
         return info
@@ -5168,7 +5096,7 @@ struct ReservationCard: View {
 
     /// A queued one's "Now": with the resources on, what it waits for (02 §3.4.6), "queued, waiting for CPU".
     var queuedText: String {
-        let w: [String] = resourcesUIOn ? res.waitingFor.compactMap { Reservation.word[$0] } : []
+        let w: [String] = (res.waitingFor.compactMap { Reservation.word[$0] })
         return w.isEmpty ? "queued, waiting for room" : "queued, waiting for " + Reservation.and(w)
     }
 
@@ -5185,29 +5113,29 @@ struct ReservationCard: View {
             }
             if res.projectName != nil || res.holder != nil {
                 // with the resources on the colour is the agent's, so the card says whose in words (02 §3.8.5)
-                let agent = resourcesUIOn ? res.agentKey.map { "agent " + String($0.prefix(4)) } : nil
+                let agent = (res.agentKey.map { "agent " + String($0.prefix(4)) })
                 Text([res.projectName, res.holder.map { $0 == "run" ? "oomph run" : $0 }, agent].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
             }
             Divider().padding(.vertical, 1)
-            if !resourcesUIOn || res.holdsMemory {
+            if res.holdsMemory {
             row("Reserved", gbs + edits)
             row("Peak used", res.live && res.granted != nil
                 ? String(format: "%.1f GB so far (%.1f GB now)", res.peak, res.used ?? 0)
                 : String(format: "%.1f GB", res.peak))
             }
-            if resourcesUIOn {  // the vector card (02 §3.4.5): its cores and disk space, and the advice on them
-                let on = res.live && res.granted != nil
-                if let c = res.cpu { row("Cores", cardCores(c, on: on)) }
-                if let d = res.disk { row("Disk", cardDisk(d, on: on)) }
-                if res.holds(.net) { row("Network", cardNet(on: on)) }
-                if on {
-                    ForEach(Resource.allCases.filter { res.flags[$0] != nil }, id: \.self) { (k: Resource) in
-                        row("Advice", Reservation.adviceWords(k, res.flags[k]!, now: now, clock: { at($0) }))
-                            .foregroundStyle(.orange)
-                    }
+            // the vector card (02 §3.4.5): its cores and disk space, and the advice on them
+            let on = res.live && res.granted != nil
+            if let c = res.cpu { row("Cores", cardCores(c, on: on)) }
+            if let d = res.disk { row("Disk", cardDisk(d, on: on)) }
+            if res.holds(.net) { row("Network", cardNet(on: on)) }
+            if on {
+                ForEach(Resource.allCases.filter { res.flags[$0] != nil }, id: \.self) { (k: Resource) in
+                    row("Advice", Reservation.adviceWords(k, res.flags[k]!, now: now, clock: { at($0) }))
+                        .foregroundStyle(.orange)
                 }
             }
+            
             if let g = res.granted {
                 row("Granted", at(g) + (g - res.requested >= 60 ? " · waited " + MemoryChart.duration(g - res.requested) : ""))
             } else {
@@ -5474,25 +5402,20 @@ struct PopoverView: View {
                 .frame(maxWidth: .infinity)
                 .background(Color.primary.opacity(0.045))
                 .tourAnchor("header")
-            if store.machinesUI && store.machines.count > 1 {
+            if store.machines.count > 1 {
                 machineTabs.zIndex(2)   // the + on its bottom line reaches over the content's top
-            } else if store.machinesUI {
+            } else {
                 // one machine: the + on the hairline (roadmap 01 §3.1); it adds no height
                 plusDivider
                     .tourAnchor("machines")
                     .zIndex(2)
-            } else {
-                Divider()
             }
             VStack(alignment: .leading, spacing: 10) {
                 if let r = m.remedy, m.quietState != .stopped {
                     remedyBlock(r).tourAnchor("stats")   // no tiles there: the remedy stands in their place (B, C)
-                } else if resourcesUIOn {
+                } else {
                     if m.stale || m.quietState == .stopped { tilesRow.grayscale(1).opacity(0.5).tourAnchor("stats") }
                     else { tilesRow.opacity(m.inGrace ? 0.6 : 1).tourAnchor("stats") }
-                } else if let c = m.current, m.showsStats {
-                    if m.stale || m.quietState == .stopped { stats(c).grayscale(1).opacity(0.5).tourAnchor("stats") }
-                    else { stats(c).opacity(m.inGrace ? 0.6 : 1).tourAnchor("stats") }
                 }
                 chart.tourAnchor("chart").zIndex(1)
                 if !m.reservations.isEmpty || m.fetchingLedger { reservedList(m.liveReservations).tourAnchor("leases") }
@@ -5502,7 +5425,7 @@ struct PopoverView: View {
             }
             .padding(14)
             // the tour's bar has a strip of its own under the footer once the + sits where it floated (§3.12)
-            if tourStep != nil && store.machinesUI { Color.clear.frame(height: 34) }
+            if tourStep != nil { Color.clear.frame(height: 34) }
         }
         .frame(width: popupWidth)
         // the content keeps its full height and stays at the top while the panel animates to it, taller or
@@ -5596,7 +5519,7 @@ struct PopoverView: View {
             GeometryReader { geo in
                 if showAllReservations, let anchor {
                     let r = geo[anchor]
-                    let w: CGFloat = resourcesUIOn ? min(geo.size.width - 16, 470) : 360  // the amounts need room (B3)
+                    let w: CGFloat = (min(geo.size.width - 16, 470))
                     let left = min(max(8, r.minX + 40 - w / 2), geo.size.width - w - 8)
                     ZStack(alignment: .topLeading) {
                         Color.black.opacity(0.001)
@@ -5648,7 +5571,7 @@ struct PopoverView: View {
         let live = m.current != nil && m.daemonRunning
         let p = live ? (Pressure(rawValue: m.current!.pressure) ?? .unknown) : .unknown
         // with the resources on, the capsule and the chip's tile are oomph's verdict (02 §3.4.9, §15.13)
-        let cap = resourcesUIOn && live ? Verdict.capsule(m.current!) : nil
+        let cap = live ? Verdict.capsule(m.current!) : nil
         let tint: Color = live ? (cap.map { Verdict.color($0.level) } ?? p.color) : .secondary
         return HStack(alignment: .center, spacing: 10) {
             // hover: the chip turns into a ?, a click starts the guided tour
@@ -5662,7 +5585,7 @@ struct PopoverView: View {
             .tourAnchor("chip")
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    (Text(brand).fontWeight(.bold) + Text(resourcesUIOn ? resourceDescriptor : descriptor).fontWeight(.medium))
+                    (Text(brand).fontWeight(.bold) + Text((resourceDescriptor)).fontWeight(.medium))
                         .font(.system(size: 14))
                     if let v = store.bundledVersion {
                         Text("v" + v).font(.system(size: 10, design: .monospaced)).foregroundStyle(.tertiary)
@@ -5671,7 +5594,7 @@ struct PopoverView: View {
                     }
                 }
                 Text(statusLine).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                    .onTapGesture { if store.machinesUI && store.share?.shared == true { store.openConnect(share: true) } }
+                    .onTapGesture { if store.share?.shared == true { store.openConnect(share: true) } }
             }
             Spacer(minLength: 8)
             if let cap {
@@ -5679,7 +5602,7 @@ struct PopoverView: View {
                     Text(cap.text).foregroundStyle(cap.level == 0 ? Color.primary : Verdict.color(cap.level))
                 }
                 .help(m.current.map { capsuleHelp($0) } ?? "")
-            } else if resourcesUIOn && !live {  // logging is off, or the logger says nothing (02 §3.4.9)
+            } else if !live {  // logging is off, or the logger says nothing (02 §3.4.9)
                 capsule(Color.gray.opacity(0.2)) { Text("Off") }
             } else if live {
                 capsule(p.color.opacity(0.2)) { Text(p.label).foregroundStyle(p == .normal ? Color.primary : p.color) }
@@ -5872,79 +5795,11 @@ struct PopoverView: View {
         var s = "Logging every \(Int(d?.interval ?? 30)) s"
         if let i = d?.incident { s += " · incident \(i) open" }
         // a machine that listens says so where its owner looks (roadmap 01 §3.10)
-        if store.machinesUI, let sh = store.share, sh.shared {
+        if let sh = store.share, sh.shared {
             let n = sh.clients?.count ?? 0
             s += n == 1 ? " · shared with 1 machine" : " · shared with \(n) machines"
         }
         return s
-    }
-
-    @ViewBuilder func stats(_ c: Sample) -> some View {
-        if m.isLinux { linuxStats(c) } else { macStats(c) }
-    }
-
-    func macStats(_ c: Sample) -> some View {
-        let idle = c.away?.idle_s ?? 0
-        return VStack(spacing: 8) {
-            HStack {
-                Stat(label: "App memory", value: String(format: "%.1f GB", c.app_gb))
-                Stat(label: "Compressed", value: String(format: "%.1f GB", c.compressed_gb))
-                Stat(label: "Wired", value: String(format: "%.1f GB", c.wired_gb))
-                Stat(label: "RAM total", value: String(format: "%.0f GB", c.ram_gb)).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            HStack {
-                Stat(label: "Swap used / size", value: String(format: "%.1f / %.0f GB", c.swap_used_gb, c.swap_total_gb))
-                Stat(label: "Free disk", value: String(format: "%.0f GB", c.disk_free_gb), warn: c.disk_free_gb < 20)
-                Stat(label: "Idle", value: idle >= 120 ? "\(idle / 60) min" : "\(idle) s")
-                topAppTile(c)
-            }
-        }
-    }
-
-    /// A Linux tab's tiles (03 §3.9): LinuxTab's matrix in the Mac's two rows of four, the biggest group last.
-    func linuxStats(_ c: Sample) -> some View {
-        let cells = LinuxTab.tiles(c, m.facts, name: m.title)
-        return VStack(spacing: 8) {
-            HStack {
-                LinuxStat(cell: cells[0]); LinuxStat(cell: cells[1]); LinuxStat(cell: cells[2])
-                LinuxStat(cell: cells[3], wide: true)
-            }
-            HStack {
-                LinuxStat(cell: cells[4]); LinuxStat(cell: cells[5]); LinuxStat(cell: cells[6])
-                groupTile(cells[7])
-            }
-        }
-    }
-
-    /// The biggest group: its size, its name below; a click lists the biggest groups (not where the logger
-    /// sees only its own processes).
-    func groupTile(_ cell: LinuxTab.Cell) -> some View {
-        let visible = m.facts.allProcs != false
-        return Button {
-            guard visible else { return }
-            NSApp.keyWindow?.makeFirstResponder(nil)
-            withAnimation(.easeOut(duration: 0.15)) { showTopApps.toggle(); showAI = false; showRemedy = false }
-        } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(cell.value).font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                    Text(cell.label).font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-                HStack(spacing: 3) {
-                    Text(cell.sub ?? "").lineLimit(1).truncationMode(.middle)
-                    if visible { Image(systemName: showTopApps ? "chevron.up" : "chevron.down").font(.system(size: 7, weight: .bold)) }
-                }
-                .font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .focusEffectDisabled()
-        .tourAnchor("topapp")
-        .help(cell.help)
-        .anchorPreference(key: TopAppAnchorKey.self, value: .bounds) { $0 }
     }
 
     /// A command for the other machine and its Copy button (03 §3.9: inside the frame, never cut off).
@@ -5972,7 +5827,7 @@ struct PopoverView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: four resources (roadmap 02 §3.4.1, §3.7; with resourcesUI)
+    // MARK: four resources (roadmap 02 §3.4.1, §3.7)
 
     /// The tiles, in the place of the two stats rows: the summary of every resource and the selector of what
     /// the charts show. A click shows one alone, ⌘-click adds or removes one, ⇧-click adds a run; a click on
@@ -6140,9 +5995,9 @@ struct PopoverView: View {
         let day = m.reservations.filter { ($0.res.ended ?? now) >= now - 86400 }.count
         // with the resources on (§3.7.7): the rows of what holds a shown resource (every reservation holds
         // memory until 1.12), the list's cap by the compact level, and one line for the rest
-        let sel = resourcesUIOn ? store.selection(for: m) : nil
+        let sel: Selection? = store.selection(for: m)
         let (live, other) = PopoverView.split(all, sel?.shown)
-        let lines = !resourcesUIOn ? PopoverView.reservationLines : store.compactLevel >= 3 ? 3 : store.compactLevel >= 1 ? 4 : PopoverView.reservationLines
+        let lines = store.compactLevel >= 3 ? 3 : store.compactLevel >= 1 ? 4 : PopoverView.reservationLines
         let capped = live.count > lines
         let shown = capped ? Array(live.prefix(lines - 1)) : live
         let reserved = live.filter { $0.granted != nil }.reduce(0) { $0 + $1.gb }
@@ -6184,7 +6039,6 @@ struct PopoverView: View {
     var tilePool: String? { Tile.pool(m.current?.disks?.v).pool?.id }
     /// The reservation a row points at: the one under the pointer, or in a render (`--ai rowhover:N`) row N.
     var rowHighlight: String? {
-        guard resourcesUIOn else { return nil }
         if let h = hoveredRow { return h }
         guard let n = renderResRowHover else { return nil }
         let rows = PopoverView.split(m.liveReservations, store.selection(for: m).shown).rows
@@ -6213,8 +6067,8 @@ struct PopoverView: View {
     }
 
     func reservationRow(_ r: Reservation, now: Double, amountsWidth: CGFloat = 40) -> some View {
-        let c = resourcesUIOn ? r.agentColor(dark: scheme == .dark) : r.color
-        let flagged = resourcesUIOn && !r.flags.isEmpty && !m.stale
+        let c = (r.agentColor(dark: scheme == .dark))
+        let flagged = !r.flags.isEmpty && !m.stale
         return HStack(spacing: 6) {
             ZStack {
                 RoundedRectangle(cornerRadius: 2).fill(c.opacity(r.granted == nil ? 0.15 : 0.8))
@@ -6223,17 +6077,14 @@ struct PopoverView: View {
                 }
             }
             .frame(width: 8, height: 8)
-            if resourcesUIOn {  // every amount as text (02 §3.8.5)
-                // never cut (02 §3.4.6): a row whose amounts outgrow the column widens it for itself
-                Text(r.amountsText(pool: tilePool)).font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                    .lineLimit(1).fixedSize().frame(minWidth: amountsWidth, alignment: .leading)
-            } else {
-            Text(String(format: "%.1fG", r.gb)).font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                .frame(width: 40, alignment: .trailing)
-            }
+            // every amount as text (02 §3.8.5)
+            // never cut (02 §3.4.6): a row whose amounts outgrow the column widens it for itself
+            Text(r.amountsText(pool: tilePool)).font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                .lineLimit(1).fixedSize().frame(minWidth: amountsWidth, alignment: .leading)
+            
             // with the resources on, the project gives way first, then the purpose in its middle (02 §3.4.6)
             Text(r.purpose).font(.system(size: 11)).lineLimit(1)
-                .truncationMode(resourcesUIOn ? .middle : .tail).layoutPriority(resourcesUIOn ? 1 : 0)
+                .truncationMode((.middle)).layoutPriority((1))
             if let p = rowDetail(r) {
                 Text(p).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -6244,7 +6095,6 @@ struct PopoverView: View {
         }
         .contentShape(Rectangle())
         .onHover { inside in
-            guard resourcesUIOn else { return }
             if inside { hoveredRow = r.id } else if hoveredRow == r.id { hoveredRow = nil }
         }
         .help(rowHelp(r))
@@ -6252,7 +6102,7 @@ struct PopoverView: View {
 
     func rowHelp(_ r: Reservation) -> String {
         let head: String = "\(r.rid): \(r.purpose)" + (r.project.map { " — " + $0 } ?? "")
-        if resourcesUIOn { return head + " · " + r.amountsText(pool: tilePool) + String(format: " · peak %.1f GB so far", r.peak) }
+        return head + " · " + r.amountsText(pool: tilePool) + String(format: " · peak %.1f GB so far", r.peak) 
         return head + String(format: " · reserved %.1f GB, peak %.1f GB so far", r.gb, r.peak)
     }
 
@@ -6262,15 +6112,12 @@ struct PopoverView: View {
         let gb = rest.filter { $0.granted != nil }.reduce(0) { $0 + $1.gb }
         let waiting = rest.filter { $0.granted == nil }.count
         var text = "+\(rest.count) more"
-        if resourcesUIOn {  // amounts of several kinds do not add up: how many are granted, how many wait (02 §3.4.6)
-            var counts: [String] = []
-            if rest.count - waiting > 0 && store.compactLevel < 1 { counts.append("\(rest.count - waiting) granted") }
-            if waiting > 0 { counts.append("\(waiting) waiting") }
-            if !counts.isEmpty { text += (store.compactLevel >= 1 ? " · " : ": ") + counts.joined(separator: ", ") }
-        } else {
-        if gb > 0 { text += String(format: " · %.1f GB reserved", gb) }
-        if waiting > 0 { text += " · \(waiting) waiting" }
-        }
+        // amounts of several kinds do not add up: how many are granted, how many wait (02 §3.4.6)
+        var counts: [String] = []
+        if rest.count - waiting > 0 && store.compactLevel < 1 { counts.append("\(rest.count - waiting) granted") }
+        if waiting > 0 { counts.append("\(waiting) waiting") }
+        if !counts.isEmpty { text += (store.compactLevel >= 1 ? " · " : ": ") + counts.joined(separator: ", ") }
+        
         return Button {
             NSApp.keyWindow?.makeFirstResponder(nil)
             withAnimation(.easeOut(duration: 0.15)) { showAllReservations.toggle(); showTopApps = false; showAI = false }
@@ -6296,7 +6143,7 @@ struct PopoverView: View {
         let now = m.isLocal ? wallNow() : m.stale || m.inGrace ? (m.knownUntil ?? m.now) : m.now
         let reserved = live.filter { $0.granted != nil }.reduce(0) { $0 + $1.gb }
         let rows = renderMode ? Array(live.prefix(14)) : live
-        let aw: CGFloat = !resourcesUIOn ? 40 : min(120, max(40, 6.3 * CGFloat(rows.map { $0.amountsText(pool: tilePool).count }.max() ?? 0)))
+        let aw: CGFloat = (min(120, max(40, 6.3 * CGFloat(rows.map { $0.amountsText(pool: tilePool).count }.max() ?? 0))))
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
@@ -6339,45 +6186,16 @@ struct PopoverView: View {
         if m.isLinux && (m.facts.allProcs == false || m.quietState == .absent) && r.granted != nil {
             return r.expires.map { MemoryChart.shortDuration($0 - now) + " left" } ?? "granted"
         }
-        if resourcesUIOn {  // its flag, what it waits for, one use figure (02 §3.4.6)
-            let sel = store.selection(for: m)
-            return r.statusText(shown: sel.shown, focus: sel.focus, now: now)
-        }
+        // its flag, what it waits for, one use figure (02 §3.4.6)
+        let sel = store.selection(for: m)
+        return r.statusText(shown: sel.shown, focus: sel.focus, now: now)
+        
         guard r.granted != nil else { return "waiting " + MemoryChart.duration(now - r.requested) }
         return String(format: "using %.1fG", r.used ?? 0) + (r.expires.map { " · " + MemoryChart.shortDuration($0 - now) + " left" } ?? "")
     }
 
     // The biggest app: its size as the figure, its name below (shortened in the middle,
     // full name as tooltip). Click for the list of top apps.
-    func topAppTile(_ c: Sample) -> some View {
-        let g = c.groups?.first
-        return Button {
-            NSApp.keyWindow?.makeFirstResponder(nil)
-            withAnimation(.easeOut(duration: 0.15)) { showTopApps.toggle(); showAI = false }
-        } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(g.map { String(format: "%.1f GB", Double($0.mb) / 1024) } ?? "–")
-                        .font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                    Text("biggest app").font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-                HStack(spacing: 3) {
-                    Text("#1 " + friendlyName(g?.name ?? "–")).lineLimit(1).truncationMode(.middle)
-                    Image(systemName: showTopApps ? "chevron.up" : "chevron.down").font(.system(size: 7, weight: .bold))
-                }
-                .font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .focusEffectDisabled()
-        .tourAnchor("topapp")
-        .help(g.map { "Top app: \($0.name) — \(String(format: "%.1f GB", Double($0.mb) / 1024))\($0.n.map { " in \($0) processes" } ?? "") · click for the top apps" } ?? "")
-        .anchorPreference(key: TopAppAnchorKey.self, value: .bounds) { $0 }
-    }
-
     /// "com.apple.WebKit.WebContent" -> "WebKit.WebContent": drop a reverse-DNS prefix so short tiles stay readable.
     func friendlyName(_ n: String) -> String {
         let parts = n.split(separator: ".")
@@ -6388,7 +6206,7 @@ struct PopoverView: View {
     /// The callout of a click on the focus shown alone: the biggest apps, or with the resources on the twelve
     /// biggest consumers of the focus (02 §3.4.1: by cores, by share of the GPU, by MB/s written).
     @ViewBuilder func focusCallout(arrowX: CGFloat) -> some View {
-        let focus = resourcesUIOn ? store.selection(for: m).focus : .memory
+        let focus = (store.selection(for: m).focus)
         if focus == .memory { topAppsCallout(arrowX: arrowX) } else { consumersCallout(focus, arrowX: arrowX) }
     }
 
@@ -6563,22 +6381,14 @@ struct PopoverView: View {
                     .help("Upgrade the logger: it runs v\(store.installedVersion ?? "?"), this app ships v\(store.bundledVersion ?? "?")")
                 }
                 Spacer(minLength: 6)
-                if resourcesUIOn {
-                    let focus = store.selection(for: m).focus
-                    ResourceLegend(focus: focus, sample: m.current, missing: missingInView, linux: m.isLinux, away: m.hasPresence,
-                                   compressed: !m.isLinux || m.facts.compressed, hasSwap: !m.isLinux || m.facts.swap)
-                    Text(focus.unit).font(.caption).foregroundStyle(.secondary)
-                        .help(ResourceLegend.unitHelp(focus) + (store.allHistory
-                              ? "∞: all history on a logarithmic time axis — the last hours wide, older days squeezed."
-                              : "Time runs left to right up to now."))
-                } else {
-                ChartLegend(missing: missingInView, linux: m.isLinux, away: m.hasPresence,
-                            compressed: !m.isLinux || m.facts.compressed, swap: !m.isLinux || m.facts.swap)
-                Text("GB").font(.caption).foregroundStyle(.secondary)
-                    .help("Memory in GB; the dashed line is the \(m.isLinux ? "machine" : "Mac")'s RAM. " + (store.allHistory
+                let focus = store.selection(for: m).focus
+                ResourceLegend(focus: focus, sample: m.current, missing: missingInView, linux: m.isLinux, away: m.hasPresence,
+                               compressed: !m.isLinux || m.facts.compressed, hasSwap: !m.isLinux || m.facts.swap)
+                Text(focus.unit).font(.caption).foregroundStyle(.secondary)
+                    .help(ResourceLegend.unitHelp(focus) + (store.allHistory
                           ? "∞: all history on a logarithmic time axis — the last hours wide, older days squeezed."
                           : "Time runs left to right up to now."))
-                }
+                
             }
             ZStack {
                 if !m.historyLoaded {
@@ -6588,7 +6398,7 @@ struct PopoverView: View {
                     }
                 } else if m.history.isEmpty && m.isLocal {
                     Text("No samples yet").font(.caption).foregroundStyle(.secondary)
-                } else if resourcesUIOn {
+                } else {
                     let sel = store.selection(for: m)
                     let pool = Tile.pool(m.current?.disks?.v).pool
                     MemoryChart(points: m.history, gaps: m.gaps, incidents: m.incidents, events: m.events,
@@ -6602,17 +6412,11 @@ struct PopoverView: View {
                                 wiredName: m.isLinux ? "Kernel" : "Wired", linux: m.isLinux ? m.facts : nil)
                         .id(sel.focus)  // a plain click cross-fades the chart area (§3.7.4)
                         .transition(.opacity)
-                } else {
-                    MemoryChart(points: m.history, gaps: m.gaps, incidents: m.incidents, events: m.events,
-                                ram: m.current?.ram_gb, axis: axis,
-                                reservations: m.reservations, stripHeight: stripHeight, wiredName: m.isLinux ? "Kernel" : "Wired",
-                                linux: m.isLinux ? m.facts : nil)
-                        .transition(.opacity)  // fades in (0.33 s) once the history has loaded
                 }
             }
             .frame(maxWidth: .infinity)
             .frame(height: chartHeight + smallRowsHeight + (stripHeight > 0 ? MemoryChart.stripGap + stripHeight
-                                                                + (resourcesUIOn ? MemoryChart.stripHeadHeight : 0) : 0))
+                                                                + ((MemoryChart.stripHeadHeight)) : 0))
             .tourAnchor("plot")
             .zIndex(1)  // the hover tooltips may reach over what follows
         }
@@ -6629,10 +6433,10 @@ struct PopoverView: View {
     /// The reservation strip under the chart: there once any agent reserved memory (14 days kept). With the
     /// resources on, once any agent booked anything, a band per resource booked, whatever the focus.
     var stripHeight: CGFloat {
-        if resourcesUIOn {  // a band per resource booked (B3): the first 46 pt, each other one 12 (9 from level 2) and its gap
-            let n = stripBands.count
-            return n == 0 ? 0 : 46 + CGFloat(n - 1) * (smallBandHeight + MemoryChart.bandGap)
-        }
+        // a band per resource booked (B3): the first 46 pt, each other one 12 (9 from level 2) and its gap
+        let n = stripBands.count
+        return n == 0 ? 0 : 46 + CGFloat(n - 1) * (smallBandHeight + MemoryChart.bandGap)
+        
         return m.historyLoaded && (!m.history.isEmpty || !m.isLocal) && !m.reservations.isEmpty ? 46 : 0
     }
     var smallBandHeight: CGFloat { store.compactLevel >= 2 ? 9 : 12 }
@@ -6640,16 +6444,16 @@ struct PopoverView: View {
     /// the 14 days, in tile order whatever the focus and the tiles shown (the owner's: the strip does not change as the
     /// charts do); the Disk band has every pool's. At the solo level only the first.
     var stripBands: [(kind: Resource, blocks: [ResBlock])] {
-        guard resourcesUIOn, m.historyLoaded, !m.history.isEmpty || !m.isLocal, !m.reservations.isEmpty else { return [] }
+        guard m.historyLoaded, !m.history.isEmpty || !m.isLocal, !m.reservations.isEmpty else { return [] }
         let ks = Reservation.stripBands(m.reservations.map(\.res))
         return (store.compactLevel >= 4 ? Array(ks.prefix(1)) : ks).map { k in (k, m.blocks(for: k, pool: nil)) }
     }
 
     /// The big chart with its time labels: 140 pt and its axis, 118 at the tight level (§3.7.5).
-    var chartHeight: CGFloat { resourcesUIOn && store.compactLevel >= 3 ? 138 : 160 }
+    var chartHeight: CGFloat { store.compactLevel >= 3 ? 138 : 160 }
     /// The small charts: the other shown resources in tile order, the focus left out; none at the solo level.
     var smallRows: [Resource] {
-        guard resourcesUIOn, store.compactLevel < 4 else { return [] }
+        guard store.compactLevel < 4 else { return [] }
         let sel = store.selection(for: m)
         return sel.shown.filter { $0 != sel.focus }
     }
@@ -6669,7 +6473,7 @@ struct PopoverView: View {
                 Text("fetching…").font(.caption).foregroundStyle(.tertiary)
             } else if m.incidents.isEmpty && m.quiet.isEmpty {
                 Text("None recorded").font(.caption).foregroundStyle(.tertiary)
-            } else if resourcesUIOn && store.compactLevel >= 5, let inc = m.incidents.first {
+            } else if store.compactLevel >= 5, let inc = m.incidents.first {
                 // the last resort (§3.4.8): the list becomes one line
                 Button { store.open(inc) } label: {
                     Text("\(m.incidents.count) recorded · latest " + MemoryChart.when(inc.start) + (inc.open == true ? " · open" : "") + " ›")
@@ -6680,16 +6484,16 @@ struct PopoverView: View {
                 // a Linux tab: the quiet incidents fold into one grey row for the latest (03 §3.9 state 9). A render
                 // draws the rows without the scroll view, whose content ImageRenderer leaves out
                 if renderMode {
-                    linuxRows.frame(maxHeight: resourcesUIOn && store.compactLevel >= 1 ? 68 : 130, alignment: .top).clipped()
+                    linuxRows.frame(maxHeight: store.compactLevel >= 1 ? 68 : 130, alignment: .top).clipped()
                 } else {
-                    ScrollView { linuxRows }.frame(maxHeight: resourcesUIOn && store.compactLevel >= 1 ? 68 : 130)
+                    ScrollView { linuxRows }.frame(maxHeight: store.compactLevel >= 1 ? 68 : 130)
                 }
             } else {
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(m.incidents) { inc in incidentButton(inc) }
                     }
-                }.frame(maxHeight: resourcesUIOn && store.compactLevel >= 1 ? 68 : 130)
+                }.frame(maxHeight: store.compactLevel >= 1 ? 68 : 130)
             }
         }
     }
@@ -6767,9 +6571,9 @@ struct PopoverView: View {
 
     // MARK: Guided tour (click the chip's ? in the header)
 
-    /// The tour's steps; with the + (machinesUI) Machines is the fourth of five (roadmap 01 §3.12).
+    /// The tour's steps: Machines is the fourth of five (roadmap 01 §3.12).
     var tourSteps: [String] {
-        store.machinesUI ? ["Right now", "History", "Incidents", "Machines", "Actions"] : ["Right now", "History", "Incidents", "Actions"]
+        (["Right now", "History", "Incidents", "Machines", "Actions"])
     }
 
     func startTour() {
@@ -6805,19 +6609,13 @@ struct PopoverView: View {
             let chip = r["chip"] ?? .zero, top = r["topapp"] ?? CGRect(x: W - 120, y: zone.maxY - 30, width: 100, height: 30)
             let half = (W - 2 * m - 8) / 2
             return (zone, [
-                TourNote(title: resourcesUIOn ? "Is anything short?" : "Memory pressure",
-                         text: resourcesUIOn
-                            ? "The badge at the right names it: Memory tight, Disk low … or Normal, and the chip takes its colour. In the menu bar the chip is memory (colour and free GB); a ring or a disc on it means a disk needs attention. Hover the chip here to come back to this tour."
-                            : self.m.isLinux ? LinuxTab.tourNotes[0]
-                            : "The chip's colour is macOS memory pressure, and the badge on the right names it. The figure in the menu bar is free memory. Hover the chip to come back to this tour.",
+                TourNote(title: ("Is anything short?"),
+                         text: "The badge at the right names it: Memory tight, Disk low … or Normal, and the chip takes its colour. In the menu bar the chip is memory (colour and free GB); a ring or a disc on it means a disk needs attention. Hover the chip here to come back to this tour.",
                          left: m, width: half, above: false,
                          xs: [chip.midX], y: chip.maxY + 3, reach: zone.maxY - chip.maxY + 10),
-                TourNote(title: resourcesUIOn ? (tourNet ? "Five resources" : "Four resources") : "Live readings",
-                         text: resourcesUIOn
-                            ? (tourNet ? "Memory, CPU, GPU, disk and the internet line right now. " : "Memory, CPU, GPU and disk right now. ")
-                            + "Click a tile to see it alone; ⌘-click another to add it below. Click the one with the big chart again for its twelve biggest apps. One flag per tile says what needs you: critical, low, throttled, 2 waiting. Hover it for the rest."
-                            : self.m.isLinux ? LinuxTab.tourNotes[1]
-                            : "Updated every 30 seconds: the same figures as Activity Monitor. Click the biggest app for the twelve largest.",
+                TourNote(title: ((tourNet ? "Five resources" : "Four resources")),
+                         text: (tourNet ? "Memory, CPU, GPU, disk and the internet line right now. " : "Memory, CPU, GPU and disk right now. ")
+                            + "Click a tile to see it alone; ⌘-click another to add it below. Click the one with the big chart again for its twelve biggest apps. One flag per tile says what needs you: critical, low, throttled, 2 waiting. Hover it for the rest.",
                          left: m + half + 8, width: half, above: false,
                          xs: [top.midX], y: top.maxY + 3, reach: zone.maxY - top.maxY + 10),
             ])
@@ -6841,17 +6639,13 @@ struct PopoverView: View {
             let chartBottom = strip.minY - 22 - (r["rows"]?.height ?? 0)
             let alone = store.selection(for: store.machine).shown.count == 1
             return (zone, [timeRange,
-                TourNote(title: resourcesUIOn ? "The big chart, then what you added" : "Memory over time",
-                         text: resourcesUIOn
-                            ? (alone ? "Hover to read the values under the cursor. ⌘-click a tile to add a thin row of it here, on the same time axis."
-                                     : "The resource you clicked keeps the big chart. Each one you ⌘-click adds a thin row on the same time axis, so you see what else happened.")
-                            : "Hover to read the values and events under the cursor; try it now. The legend above the chart explains the colours: hover an entry for more.",
+                TourNote(title: ("The big chart, then what you added"),
+                         text: (alone ? "Hover to read the values under the cursor. ⌘-click a tile to add a thin row of it here, on the same time axis."
+                                     : "The resource you clicked keeps the big chart. Each one you ⌘-click adds a thin row on the same time axis, so you see what else happened."),
                          left: m, width: half, above: false,
                          xs: [plot.minX + 90], y: chartBottom, reach: zone.maxY - chartBottom + 10),
                 TourNote(title: "Reserved by agents",
-                         text: resourcesUIOn
-                            ? "Claude sessions and other agents reserve before heavy work and take turns (the oomph skill). One band per resource shown, one colour per agent: every reservation of one session has its colour. Height is the amount, hatched while it waits. Hover a block or a row to find it in every band."
-                            : "Claude sessions and other agents reserve memory before heavy work and take turns (the oomph skill). One block per reservation: its height the GB, hatched while it waited, stacked where they overlap. Hover a block for its peak and how it ended.",
+                         text: "Claude sessions and other agents reserve before heavy work and take turns (the oomph skill). One band per resource shown, one colour per agent: every reservation of one session has its colour. Height is the amount, hatched while it waits. Hover a block or a row to find it in every band.",
                          left: m + half + 8, width: half, above: false,
                          xs: [strip.midX + 60], y: strip.maxY + 2, reach: zone.maxY - strip.maxY + 11),
             ])
@@ -6924,17 +6718,11 @@ struct PopoverView: View {
             }
             .id(step)
             .transition(.opacity)
-            if store.machinesUI {
-                // the + sits where the bar floated: the bar has its own strip under the footer (§3.12)
-                tourBar(step)
-                    .padding(.bottom, 5)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            } else {
-                tourBar(step)
-                    .padding(.top, header.maxY - 13)
-                    .padding(.trailing, 12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            }
+            // the + sits where the bar floated: the bar has its own strip under the footer (§3.12)
+            tourBar(step)
+                .padding(.bottom, 5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            
         }
         .frame(width: size.width, height: size.height)
     }
@@ -7804,7 +7592,7 @@ struct CalloutArrow: Shape {
     }
 }
 
-// MARK: - Connecting and sharing (roadmap 01 §3.7–§3.10, R1b; behind machinesUI)
+// MARK: - Connecting and sharing (roadmap 01 §3.7–§3.10, R1b)
 
 /// What the popover's field holds, and the words it says (roadmap 01 §3.7). Pure, so that
 /// tools/vectors/connect.json can hold it to the CLI's reading of the same text
@@ -8126,7 +7914,7 @@ extension Store {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let n = ConnectInput.scheme.count
         // the scheme in any case (a URL's scheme is case-insensitive); ConnectInput reads it in lower case
-        guard machinesUI, t.count <= 400, t.count > n, t.prefix(n).lowercased() == ConnectInput.scheme else { return false }
+        guard t.count <= 400, t.count > n, t.prefix(n).lowercased() == ConnectInput.scheme else { return false }
         if busy || addProcess != nil { return false }  // an admin prompt or a pairing under way is not replaced
         let link = ConnectInput.scheme + String(t.dropFirst(n))
         let typed = draft.step == .start ? !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -8140,7 +7928,6 @@ extension Store {
 
     /// The + (and ⌘N): the popover, at the step the draft is at. `share` opens Share this Mac.
     func openConnect(share: Bool = false) {
-        guard machinesUI else { return }
         if !draft.alive { endAdd(); draft.reset() }
         known = MachineEntry.loadAll(machinesDir)
         if share || draft.step == .share { showShare() }
@@ -9135,7 +8922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         signal(SIGPIPE, SIG_IGN)  // a child that ended (the engine, a report) must not take the app with it
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         store.machine.reloadPoints()  // in the background: the first popup then opens with its chart ready
-        store.watchPath()             // the Network tile's "metered?" (behind resourcesUI)
+        store.watchPath()             // the Network tile's "metered?"
         item.button?.target = self
         item.button?.action = #selector(toggle)
         item.button?.imageScaling = .scaleNone
@@ -9257,7 +9044,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // a draft outlives a close: the popover comes back at its step (roadmap 01 §3.8 rule 2)
         // (Share this Mac only while a code it made is still good: after Done it no longer comes back)
         let d = store.draft
-        if store.machinesUI && (store.shareWaiting || d.step == .share && store.shareCodeValid ||
+        if (store.shareWaiting || d.step == .share && store.shareCodeValid ||
                                 d.alive && (d.step != .start && d.step != .share || !d.text.isEmpty)) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.store.openConnect() }
         }
@@ -9266,7 +9053,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// The popover on the +, or away. With `connectSheet` the popup shows a sheet instead (PopoverView).
     func showConnect(_ on: Bool) {
         guard !connectAsSheet else { return }
-        if !on || !isShown || !store.machinesUI {
+        if !on || !isShown {
             if popover?.isShown == true { popover?.performClose(nil) }
             return
         }
@@ -9318,7 +9105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             guard let self else { return }
             self.sizePending = false
             guard self.isShown, !self.choosingLevel else { return }
-            if resourcesUIOn, self.store.compactLevel < 5, let room = self.room(),
+            if self.store.compactLevel < 5, let room = self.room(),
                self.hosting.fittingSize.height > room {
                 self.chooseLevel(from: self.store.compactLevel + 1, animated: true)
             } else {
@@ -9392,7 +9179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// it is set; a screen too small for the full popup sees it shrink once.
     /// The panel keeps its frame while the levels are tried; the one chosen is placed at the end.
     func chooseLevel(from lv: Int = 0, animated: Bool = false) {
-        guard resourcesUIOn, let room = room() else { choosingLevel = false; return }
+        guard let room = room() else { choosingLevel = false; return }
         choosingLevel = true
         store.compactLevel = lv
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
@@ -9421,10 +9208,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func windowDidResignKey(_ n: Notification) {
-        // with the + the keyboard may move to its popover, and the panel may be held (§3.8 rule 3)
-        if store.machinesUI { keyMoved(); return }
-        // a sheet/alert attached to the panel takes key status; don't close for that
-        if panel.attachedSheet == nil { close() }
+        // the keyboard may move to the +'s popover, and the panel may be held (§3.8 rule 3): keyMoved decides
+        keyMoved()
     }
 
     func updateIcon() {
@@ -9435,7 +9220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // where Memory Used = App Memory + Wired + Compressed
         let availGB = c.map { max(0, $0.ram_gb - $0.app_gb - $0.wired_gb - $0.compressed_gb) }
         let label = availGB.map { $0 < 9.95 ? String(format: "%.1fG", $0) : String(format: "%.0fG", $0) }
-        if resourcesUIOn, running, let c {
+        if running, let c {
             // the chip's body is the verdict's memory level (02 §3.5, §15.13); a mark only for a critical disk:
             // a standing low disk stays on the capsule and the tile (D9)
             let cap = Verdict.capsule(c)
@@ -9558,7 +9343,7 @@ func renderPopup(to path: String, dark: Bool, ai: String = "", mirror: String? =
     if let dir = mirror { store.machines.append(MachineStore(mirror: dir)); store.selected = 1 }
     // with `-machinesUI YES`: the tabs of OOMPH_MACHINES_DIR, opened by the opening rule
     // (`-selectedMachine MID` is the remembered tab)
-    if mirror == nil && store.machinesUI {
+    if mirror == nil {
         store.local.refreshCurrent()
         store.local.loadIncidents()
         store.applyOpeningRule()
@@ -9566,7 +9351,7 @@ func renderPopup(to path: String, dark: Bool, ai: String = "", mirror: String? =
         let opened: Double = wallNow() - UserDefaults.standard.double(forKey: "openedAgo")
         for m in store.machines.dropFirst() { m.refreshCurrent(); m.markOpened(at: opened); m.loadIncidents() }
     }
-    if mirror == nil && store.machinesUI { renderConnect(store, ai) }
+    if mirror == nil { renderConnect(store, ai) }
     store.machine.refreshCurrent()
     store.machine.loadIncidents()
     if ai != "loading" { store.machine.reloadPoints(sync: true) }  // `--ai loading` draws the spinner
