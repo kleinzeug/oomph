@@ -3,6 +3,19 @@
 #   ./build-app.sh [DEST]      DEST defaults to ~/Applications
 # The version comes from git history (tools/version.sh) and is stamped into the bundle.
 # OOMPH_NO_KILL=1 leaves a running oomph alone (an in-app upgrade builds into a staging folder).
+#
+# CONTRACT, frozen by every released app: an in-app upgrade runs the installed app's own
+# oomph_upgrade.build(), which clones main and runs THIS script of the new tree. So whatever changes inside,
+# these hold for every release since in-app upgrades began (1.5.0); tools/selftest.py runs the real script
+# against them ("build-app.sh keeps its contract"):
+#   - the path build-app.sh at the repository's root, run by /bin/bash with the root as its folder
+#   - $1 is DEST; the bundle is DEST/oomph.app exactly, its program DEST/oomph.app/Contents/MacOS/oomph
+#     (installUpgrade moves that folder over the running app's)
+#   - OOMPH_NO_KILL=1 suppresses `pkill -x oomph`
+#   - progress arrives as lines that start with "==> "
+#   - it needs only what the old upgraders' tools() check: git, swiftc, a SwiftUI SDK, codesign, plutil
+#   - the new app accepts --after-upgrade
+# SWIFTC and CODESIGN may name stand-ins (the test's); unset, they are swiftc and codesign.
 set -euo pipefail
 cd "$(dirname "$0")"
 DEST="${1:-$HOME/Applications}"
@@ -12,9 +25,15 @@ trap 'rm -rf "$BUILD"' EXIT
 VER=$(tools/version.sh)
 COMMIT=$(tools/version.sh --commit)
 
+# every Swift file of the app in one swiftc call (sorted, so the build is the same everywhere); the deployment
+# target is Info.plist's, one place for it
+SOURCES=()
+while IFS= read -r f; do SOURCES+=("$f"); done < <(LC_ALL=C ls app/*.swift)
+MINOS=$(/usr/bin/plutil -extract LSMinimumSystemVersion raw app/Info.plist)
+
 echo "==> Compiling oomph $VER"
-swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-  -o "$BUILD/oomph" app/oomph.swift -framework AppKit -framework SwiftUI -framework Charts -framework Security
+"${SWIFTC:-swiftc}" -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos$MINOS" \
+  -o "$BUILD/oomph" "${SOURCES[@]}" -framework AppKit -framework SwiftUI -framework Charts -framework Security
 
 echo "==> Assembling the app bundle"
 [ -n "${OOMPH_NO_KILL:-}" ] || pkill -x oomph 2>/dev/null || true
@@ -36,6 +55,6 @@ mkdir -p "$R/skills/oomph" && cp skills/oomph/SKILL.md "$R/skills/oomph/"
 chmod 755 "$R/"*.sh "$R/"*.py
 
 echo "==> Signing (ad hoc)"
-codesign --force --sign - "$APP" >/dev/null
+"${CODESIGN:-codesign}" --force --sign - "$APP" >/dev/null
 echo "==> Built $APP"
 echo "$APP"

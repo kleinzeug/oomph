@@ -36,7 +36,7 @@ PY = ("daemon/oomph.py", "daemon/oomphd.py", "daemon/oomph_darwin.py", "daemon/o
       "daemon/oomph_ai.py",
       "daemon/oomph_upgrade.py", "daemon/oomph_top.py", "daemon/oomph_view.py", "daemon/oomph_net.py", "daemon/oomph_sync.py",
       "daemon/oomph_remote.py", "daemon/oomph_gpu.py", "daemon/oomph_traffic.py")
-SWIFT = ("app/oomph.swift",)
+SWIFT = tuple("app/" + n for n in sorted(os.listdir(os.path.join(ROOT, "app"))) if n.endswith(".swift"))  # build-app.sh's glob
 HELP_DOCS = ("daemon/oomph.py", "daemon/oomph_upgrade.py")  # module docstrings printed as help
 SUBCOMMANDS = {"status", "report", "incidents", "incident", "html", "upgrade", "ai-report", "ai-check",
                "check", "session", "wait", "run", "reserve", "amend", "release", "reservations", "hook",
@@ -178,8 +178,9 @@ def literal_findings(rel, lits, allow):
 
 def brand_values():
     py = re.search(r'^BRAND = "([^"]*)"', read("daemon/oomph.py"), re.M)
-    sw = re.search(r'^let brand = "([^"]*)"', read("app/oomph.swift"), re.M)
-    de = re.search(r'^let descriptor = "([^"]*)"', read("app/oomph.swift"), re.M)
+    app = "".join(read(f) for f in SWIFT)
+    sw = re.search(r'^let brand = "([^"]*)"', app, re.M)
+    de = re.search(r'^let descriptor = "([^"]*)"', app, re.M)
     return py and py.group(1), sw and sw.group(1), de and de.group(1)
 
 

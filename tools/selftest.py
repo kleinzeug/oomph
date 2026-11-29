@@ -1959,6 +1959,50 @@ if MAC:  # upgrades need macOS (xcrun git, the app build)
 else:
     print("skip  upgrades need macOS (xcrun git, the app build)")
 
+# build-app.sh keeps its contract (AI-UPGRADE-1): every released app's upgrade runs main's script, so the real one
+# runs here, with a stand-in compiler and signer (seconds, no app built), OOMPH_NO_KILL=1 and a pkill that fails
+# loudly, and the bundle is checked as installUpgrade and the bundled CLI need it
+if MAC:
+    bd = tempfile.mkdtemp(prefix="oomph-buildapp-")
+    stub = os.path.join(bd, "bin")
+    os.makedirs(stub)
+    for name, body in (("swiftc", 'while [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; touch "$1"; }; shift; done\n'),
+                       ("codesign", "exit 0\n"),
+                       ("pkill", 'echo "pkill called despite OOMPH_NO_KILL" >&2; exit 99\n')):
+        with open(os.path.join(stub, name), "w") as f:
+            f.write("#!/bin/bash\n" + body)
+        os.chmod(os.path.join(stub, name), 0o755)
+    rb = subprocess.run(["/bin/bash", os.path.join(ROOT, "build-app.sh"), os.path.join(bd, "dest")], cwd=ROOT,
+                        capture_output=True, text=True, timeout=120,
+                        env=dict(os.environ, OOMPH_NO_KILL="1", SWIFTC=os.path.join(stub, "swiftc"),
+                                 CODESIGN=os.path.join(stub, "codesign"), PATH=stub + ":" + os.environ.get("PATH", "")))
+    appd = os.path.join(bd, "dest", "oomph.app", "Contents")
+    steps = [x[4:] for x in rb.stdout.splitlines() if x.startswith("==> ")]
+    try:
+        plist = subprocess.run(["/usr/bin/plutil", "-convert", "json", "-o", "-", os.path.join(appd, "Info.plist")],
+                               capture_output=True, text=True).stdout
+        info = json.loads(plist or "{}")
+    except ValueError:
+        info = {}
+    want_v = subprocess.run([os.path.join(ROOT, "tools", "version.sh")], capture_output=True, text=True).stdout.strip()
+    stamped = re.search(r'(?m)^VERSION = "([^"]*)"', open(os.path.join(appd, "Resources", "oomph.py")).read()) \
+        if os.path.isfile(os.path.join(appd, "Resources", "oomph.py")) else None
+    shipped = sorted(n for n in os.listdir(os.path.join(appd, "Resources")) if n.endswith(".py")) \
+        if os.path.isdir(os.path.join(appd, "Resources")) else []
+    check(rb.returncode == 0 and "pkill called" not in rb.stderr and steps[:1] == ["Compiling oomph %s" % want_v] and
+          steps[-1:] == ["Built %s" % os.path.join(bd, "dest", "oomph.app")] and
+          os.path.isfile(os.path.join(appd, "MacOS", "oomph")) and
+          info.get("CFBundleShortVersionString") == want_v and len(info.get("OOMPHCommit") or "") == 40 and
+          stamped is not None and stamped.group(1) == want_v and
+          shipped == sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and
+                            n.endswith(".py")) and
+          os.path.isfile(os.path.join(appd, "Resources", "skills", "oomph", "SKILL.md")) and
+          all(os.path.isfile(os.path.join(appd, "Resources", n)) for n in ("install.sh", "uninstall.sh",
+                                                                           "local.oomph.daemon.plist")),
+          "build-app.sh keeps its contract: DEST/oomph.app, \"==> \" steps, no pkill under OOMPH_NO_KILL, the version "
+          "in Info.plist and oomph.py, every module and the skill (%s; %s)" % (steps, rb.stderr[-200:].strip()))
+    shutil.rmtree(bd, ignore_errors=True)
+
 # --- M1 (1.9.1): CPU, GPU, I/O and disks in the samples; status, check, resources, ps, volumes (roadmap 02 §4, §5, §7)
 FIX = os.path.join(ROOT, "tools", "fixtures")
 
@@ -3031,7 +3075,8 @@ check("every user's processes" in buf.getvalue() and "your own" not in buf.getva
       "oomph ps --gpu without the logger: the note says the GPU covers every user (%r)" % buf.getvalue().strip()[-90:])
 check("`OOMPH top` is a full-screen dashboard for people" in skill and "OOMPH status --json" in skill and
       "OOMPH top --once" in skill, "SKILL.md: oomph top is for people; agents use status --json or top --once")
-swift99 = open(os.path.join(ROOT, "app", "oomph.swift")).read()
+swift99 = "".join(open(os.path.join(ROOT, "app", n)).read()  # every file build-app.sh compiles
+                  for n in sorted(os.listdir(os.path.join(ROOT, "app"))) if n.endswith(".swift"))
 gets99 = [m_.start() for m_ in re.finditer(r"Keychain\.get\(", swift99)]
 fn99 = swift99.find("func reportToken(")
 check(len(gets99) == 1 and fn99 != -1 and fn99 < gets99[0] < swift99.find("\n    }\n", fn99) and
