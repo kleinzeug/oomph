@@ -1118,17 +1118,17 @@ def mirror_reservations(ledger_dir, now):
 # ------------------------------------------------------------------ machines (04 §3.7, §4.7)
 FILE_CAPS = {"status.json": 64 << 10, "sync.json": 1 << 20, "machine.json": 64 << 10, "current.json": CURRENT_CAP}
 BOOK_CAP = 4 << 20
-SYNC_BACKOFF = (1, 2, 4, 8, 15, 30, 60)
 FEED_KEEP_S = 60.0          # another machine's feed (its history) is kept this long after its tab was left
 UNDO_S = 6.0
 HIDE_S = 30.0               # a forget machines.json never shows (an event lost, the sync child gone): its tab back
 
 
-def sync_module():
-    """oomph_sync, when it is installed beside this program (1.10): machine tabs exist only then."""
+def machines_module():
+    """oomph_machines, the machines' pure helpers (MACHINES-5: this program reads the mirrors and never loads the sync
+    engine or the wire), when it is installed beside this program: machine tabs exist only then."""
     try:
-        import oomph_sync
-        return oomph_sync
+        import oomph_machines
+        return oomph_machines
     except Exception:
         return None
 
@@ -1292,8 +1292,8 @@ class Machines:
         st, sy, mj = f("status.json"), f("sync.json"), f("machine.json")
         off = num_or(sy.get("offset_s"), 0.0)
         off = off if abs(off) < 366 * 86400 else 0.0
-        have = [s_ for s_ in (sy.get("have") or []) if S._span(s_)] if isinstance(sy.get("have"), list) else []
-        gone = [s_ for s_ in (sy.get("gone") or []) if S._span(s_)] if isinstance(sy.get("gone"), list) else []
+        have = [s_ for s_ in (sy.get("have") or []) if S.span(s_)] if isinstance(sy.get("have"), list) else []
+        gone = [s_ for s_ in (sy.get("gone") or []) if S.span(s_)] if isinstance(sy.get("gone"), list) else []
         system = mj.get("os_version") if isinstance(mj.get("os_version"), str) else e.get("os_version")
         if not system and (mj.get("os") or e.get("os")) == "linux":
             system = "Linux"
@@ -1322,6 +1322,7 @@ class SyncChild:
     def __init__(self, argv, wake=None):
         self.argv, self.p, self.attempt, self.next_at = argv, None, 0, 0.0
         self.started = None
+        self.backoff = machines_module().BACKOFF   # (oomph remote sync's own: one schedule, MACHINES-5)
         self.wake = wake or (lambda failed: None)
         self.failed = collections.deque(maxlen=8)
 
@@ -1335,7 +1336,7 @@ class SyncChild:
         except OSError:
             self.p = None
             self.attempt += 1
-            self.next_at = nowm + SYNC_BACKOFF[min(self.attempt, len(SYNC_BACKOFF) - 1)]
+            self.next_at = nowm + self.backoff[min(self.attempt, len(self.backoff) - 1)]
             return False
         threading.Thread(target=self._read, args=(self.p.stdout,), daemon=True).start()
         self.started = nowm
@@ -1400,7 +1401,7 @@ class SyncChild:
         lasted = self.started is not None and nowm - self.started >= 30
         self.close()
         self.attempt = 0 if lasted else self.attempt + 1
-        self.next_at = nowm + SYNC_BACKOFF[min(max(self.attempt - 1, 0), len(SYNC_BACKOFF) - 1)]
+        self.next_at = nowm + self.backoff[min(max(self.attempt - 1, 0), len(self.backoff) - 1)]
         return True
 
     def quit(self):
@@ -2919,7 +2920,7 @@ class App:
         if kind == "pair":
             c = ov.get("code", "")
             for ch in text.upper().translate(str.maketrans("OIL", "011")):
-                if ch in self.S.net.CODE_ALPHABET and len(c) < 12:
+                if ch in self.S.CODE_ALPHABET and len(c) < 12:
                     c += ch
             ov["code"], ov["error"] = c, None
             return
@@ -3147,7 +3148,7 @@ class App:
             self.pending_select = mm["mid"]
             if o.get("new") is True:
                 name = mm.get("name") if isinstance(mm.get("name"), str) else back.get("target") or "?"
-                short = view.fit(name.split(".")[0] if not self.S._is_ip(name) else name, 32)
+                short = view.fit(name.split(".")[0] if not self.S.is_ip(name) else name, 32)
                 about = (" %s " % view.MIDDOT).join(x for x in (
                     mm.get("os_version") if isinstance(mm.get("os_version"), str) else None,
                     "%.0f GB" % mm["ram_gb"] if num_or(mm.get("ram_gb"), None) else None,
@@ -3628,7 +3629,7 @@ def cmd_top(args, out=None, env=None):
     auto = {"color": color == "auto", "theme": theme == "auto", "glyphs": glyphs == "auto"}
     machines, start, kept, note = None, "local", False, "ignored: %s" % " ".join(ignored)[:60] if ignored else None
     why = no_tabs_reason(readonly)
-    S = sync_module() if why is None else None
+    S = machines_module() if why is None else None
     if S is not None:
         machines = Machines(S.machines_dir(), S)
         machines.refresh(now if now is not None else time.time())
@@ -3689,7 +3690,7 @@ def once_machine(asked, span, now=None):
     """--once --machine NAME: that tab's frame, read as the dashboard's worker reads it (its mirror,
     never measured here); this machine's own frame for its own name. A string says why not."""
     why = no_tabs_reason(None)
-    S = sync_module() if why is None else None
+    S = machines_module() if why is None else None
     if S is None:
         return "--machine: no other machines here (%s)" % (why or "oomph remote is not installed")
     wall = float(now) if now is not None else time.time()

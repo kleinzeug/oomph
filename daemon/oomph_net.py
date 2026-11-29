@@ -56,6 +56,7 @@ import time
 import zlib
 
 import oomph
+from oomph_machines import PORT, CLIENT_ID, CODE_ALPHABET, _UNSAFE, clean, norm_code  # noqa: F401  (MACHINES-5)
 
 
 def _ssl():
@@ -77,7 +78,6 @@ INCIDENT_FILES = ("syslog.txt",)     # what `incident_file` serves of an inciden
 FILE_CHUNK = 192 << 10               # ... in chunks of this many bytes
 FILE_CAP = 8 << 20                   # ... of at most this many
 AI_CAP = "ai"                        # in caps only when this machine allows AI analysis of its data (D7; off by default)
-PORT = 6674                          # O-M-P-H on a phone's keypad
 ROLE = "_oomph"                      # the share service's account and its group of its own (macOS)
 LABEL = "local.oomph.share"
 SHARE_PLIST = "/Library/LaunchDaemons/%s.plist" % LABEL
@@ -95,8 +95,6 @@ ALLOW_V4_IN_V6 = (("2001::/32", "Teredo"), ("2002::/16", "6to4"), ("64:ff9b::/96
                   ("64:ff9b:1::/48", "NAT64"), ("::ffff:0:0/96", "IPv4-mapped"))  # IPv6 ranges that stand for IPv4 hosts
 WRITE_S = 30                         # a peer that does not read for this long is dropped
 CIPHERS = "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256"
-CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"   # Crockford's base32: 12 of them are 60 bits
-CLIENT_ID = re.compile(r"c-[0-9a-f]{8}")
 LINE_PRE = 4 << 10                   # a client's line before the session is open ...
 LINE_IN = 64 << 10                   # ... and after
 LINE_OUT = 1 << 20                   # a server's line
@@ -120,7 +118,6 @@ INCIDENT_ID = re.compile(r"\d{8}-\d{6}")
 DAY_FILE = re.compile(r"samples-(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?")
 # Characters that never reach a file or a screen from the wire: C0 and C1 controls, the
 # bidirectional controls and the line and paragraph separators (roadmap 01 §4.3).
-_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩  ]")
 
 
 class Closed(Exception):
@@ -276,11 +273,6 @@ def write_all(fd, data):
 
 
 # ------------------------------------------------------------------ what leaves the machine
-def clean(s, cut):
-    """Display text from another machine: unsafe characters out, at most `cut` characters."""
-    return _UNSAFE.sub("", s)[:cut]
-
-
 def scrub(v, cut=200, depth=4, n=64):
     """Any JSON value reduced to what may travel: objects with string keys (at most n of them),
     lists of at most n items, finite numbers, bools, None and strings cut to `cut` characters,
@@ -1350,15 +1342,6 @@ def _b64(x, n):
 
 def new_code():
     return "".join(secrets.choice(CODE_ALPHABET) for _ in range(12))
-
-
-def norm_code(s):
-    """A code as someone typed it (any case, dashes and spaces, O for 0, I or L for 1) as its 12
-    characters, or None."""
-    if not isinstance(s, str) or len(s) > 64:
-        return None
-    c = re.sub(r"[\s-]", "", s).upper().translate(str.maketrans("OIL", "011"))
-    return c if len(c) == 12 and all(x in CODE_ALPHABET for x in c) else None
 
 
 def show_code(c):

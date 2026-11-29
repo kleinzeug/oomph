@@ -1495,7 +1495,7 @@ def test_pty(base):
         V.press(ui, "up", model, V.layout(model, 80, 24))
         m1 = T.load_model("1h", NOW, log_dir=log, live=False)
         m1.update(host=model["host"], os=model["os"])
-        tabs = T.no_tabs_reason(None) is None and T.sync_module() is not None
+        tabs = T.no_tabs_reason(None) is None and T.machines_module() is not None
         want = V.render(T.with_tabs(m1) if tabs else m1, 80, 24, caps, ui)   # (with machines: its own tab and the +, 04 §3.7)
         why = vt.shows(want, caps)
         p.send("q", wait=0.1)
@@ -2236,7 +2236,7 @@ def test_machines_units(base):
           "machines: the sync child's output is read off the terminal's loop (a 1 MB burst ends unread by it); a "
           "failure is kept for a note (%s %d %s)" % (ended, len(woke), evs))
     mdir = topfixture.write_machines(os.path.join(base, "m"), pid=os.getpid())
-    S = T.sync_module()
+    S = T.machines_module()
     M = T.Machines(mdir, S)
     M.refresh(NOW)
     gpu = "m-90a1b2c3d4e5f607"

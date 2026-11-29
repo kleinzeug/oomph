@@ -46,8 +46,11 @@ import zlib
 
 import oomph
 import oomph_net as net
+from oomph_machines import (  # noqa: F401  (MACHINES-5: the pure helpers, shared with oomph top; re-exported here)
+    BACKOFF, ENTRY_KEYS, FP, HOST, LINK, MID, USER, is_ip, label, machines_dir, parse_link, parse_target, show_target,
+    span, valid_entry)
+_span, _is_ip = span, is_ip
 
-MID = re.compile(r"m-[0-9a-f]{16}(-[0-9a-f]{8})?")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 WINDOW_S = 6 * 3600            # holes are fetched in windows this long, newest first
 RECENT_S = 24 * 3600           # ... the last day before anything older
@@ -494,10 +497,6 @@ class Mirror:
 def _not_root():
     if os.geteuid() == 0:
         raise SyncError("root", "oomph remote refuses to run as root")
-
-
-def machines_dir():
-    return os.environ.get("OOMPH_MACHINES_DIR") or os.path.join(oomph.STATE_DIR, "machines")
 
 
 # ------------------------------------------------------------------ the client
@@ -1033,10 +1032,6 @@ class Sync:
         self.m.put_json("", "sync.json", self.state)
 
 
-def _span(s):
-    return isinstance(s, list) and len(s) == 2 and all(oomph._num(x, 0, 1e11) for x in s) and s[0] <= s[1]
-
-
 def status(mirror, state, error=None, detail=None, machine=None, started=None):
     """status.json as a run leaves it (roadmap 01 §5.7): nobody is syncing any more (`idle`),
     and `was` says what the link last was."""
@@ -1102,9 +1097,6 @@ def sync_once(argv, into=None, max_bytes=net.PAGE):
 
 
 # ------------------------------------------------------------------ addresses (roadmap 01 §7.3, §8)
-HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
-USER = re.compile(r"[A-Za-z_][A-Za-z0-9._-]{0,31}")
-FP = re.compile(r"sha256:[0-9a-f]{64}")
 TCP_ADDR_S, TCP_ALL_S, TLS_S = 3, 8, 10   # per address, for all addresses, for the handshake
 NOTES_KEPT = (64, 4 << 20)                 # notifications kept whole during a call: count, bytes
 TRIGGERS = ("events", "ledger", "incident", "machine", "bye")   # ... and past that by name, once each
@@ -1114,7 +1106,6 @@ FORGET_S = 30                              # forget's unpairing there may take t
 ASK_S = 15 * 60                            # the identity question waits for its answer this long (01 §3.8 rule 4)
 HEARTBEAT_S = 5                            # a live link rewrites status.json this often (the app's 10 s rule)
 LIVE_RESET_S = 30                          # a connection that lasted this long resets the backoff
-BACKOFF = (1, 2, 4, 8, 15, 30, 60)
 ENGINE_IDLE_S = 60                         # the engine stays this long after the popup closed (D8)
 MAX_MACHINES = 12
 EXIT_STOPPED, EXIT_OFFLINE, EXIT_ATTENTION = 0, 1, 3
@@ -1122,62 +1113,6 @@ ATTENTION = ("identity_changed", "revoked", "incompatible", "ssh")   # needs_att
 OFFLINE_ERRORS = ("refused", "turned_away", "timeout", "dns", "not_oomph", "busy", "local_network_denied")
 
 
-def parse_target(s):
-    """{"transport", "user", "host", "port"} of what someone typed: HOST[:PORT] or [IPv6]:PORT for
-    a shared Mac (TCP), USER@HOST or ssh://[USER@]HOST[:PORT] for ssh. ValueError for anything
-    else: host and user match strict patterns before they can become an argument (no leading dash,
-    no space or control character, no option smuggled in as an address)."""
-    if not isinstance(s, str) or not 0 < len(s) <= 300:
-        raise ValueError("not an address")
-    ssh = s.startswith("ssh://")
-    if ssh:
-        s = s[6:].rstrip("/")
-    user = None
-    if "@" in s:
-        user, _, s = s.rpartition("@")
-        ssh = True
-        if not USER.fullmatch(user):
-            raise ValueError("not a user name: use letters, digits, . _ -")
-    port = None
-    m = re.fullmatch(r"\[([0-9A-Fa-f:.]+(?:%[A-Za-z0-9._-]{1,16})?)\](?::(\d{1,5}))?", s)
-    if m:
-        host, port = m.group(1), m.group(2)
-    elif s.count(":") >= 2:
-        host = s
-    if m or s.count(":") >= 2:
-        addr, _, zone = host.partition("%")
-        if "%" in host and (ssh or not re.fullmatch(r"[A-Za-z0-9._-]{1,16}", zone)):
-            raise ValueError("not an address: a scope (%%en0) only for a shared Mac, of letters and digits")
-        ipaddress.IPv6Address(addr)
-    else:
-        host, _, p = s.partition(":")
-        port = p or None
-        if not HOST.fullmatch(host) or host.endswith(".."):
-            raise ValueError("not a host name or address")
-    if port is not None:
-        if not re.fullmatch(r"\d{1,5}", port) or not 0 < int(port) < 65536:
-            raise ValueError("not a port")
-        port = int(port)
-    return {"transport": "ssh" if ssh else "tcp", "user": user, "host": host,
-            "port": port if port or ssh else net.PORT}
-
-
-LINK = re.compile(r"oomph://([A-Za-z0-9 -]{12,24})@([^/@\s]{1,300})/?")
-
-
-def parse_link(s):
-    """A pairing link (`oomph://K7QF-2M9X-D4TR@studio.local:6674`, what Share this Mac shows): (the
-    target, HOST[:PORT] as parse_target takes it for a shared Mac, and the code's 12 characters).
-    ValueError for anything else. A link only fills in: whoever reads it still decides to pair."""
-    m = LINK.fullmatch(s.strip()) if isinstance(s, str) else None
-    if not m:
-        raise ValueError("not a pairing link")
-    code, target = net.norm_code(m.group(1)), m.group(2)
-    if code is None:
-        raise ValueError("not a pairing code")
-    if parse_target(target)["transport"] != "tcp":
-        raise ValueError("a pairing link names a shared Mac, not an ssh login")
-    return target, code
 
 
 def short_fp(fp):
@@ -1185,14 +1120,6 @@ def short_fp(fp):
     `oomph share status` there."""
     h = fp[7:] if isinstance(fp, str) and fp.startswith("sha256:") else ""
     return " ".join(h[i:i + 4].upper() for i in range(0, 16, 4)) if len(h) >= 16 else ""
-
-
-def show_target(e):
-    if e.get("transport") == "ssh":
-        return "%s%s%s" % (e["user"] + "@" if e.get("user") else "", e.get("host"),
-                           ":%d" % e["port"] if e.get("port") else "")
-    h = e.get("host") or ""
-    return ("[%s]" % h if ":" in h else h) + (":%d" % e["port"] if e.get("port") not in (None, net.PORT) else "")
 
 
 def ssh_argv(host, user=None, port=None):
@@ -1231,44 +1158,6 @@ def _put(d, name, data, mode):
     finally:
         os.close(fd)
 
-
-ENTRY_KEYS = ("mid", "id", "name", "label", "transport", "host", "port", "user", "addrs", "fp", "client", "os",
-              "os_version", "arch", "ram_gb", "version", "caps", "added", "last_connected", "last_selected",
-              "pinned", "order")
-
-
-def valid_entry(e):
-    """A machines.json entry as this code trusts it: a mirror name of the fixed pattern, an address
-    that passes parse_target, a fingerprint and a client id of theirs; display fields cleaned."""
-    if not (isinstance(e, dict) and isinstance(e.get("mid"), str) and MID.fullmatch(e["mid"]) and
-            e.get("transport") in ("tcp", "ssh") and isinstance(e.get("host"), str)):
-        return None
-    try:
-        t = parse_target(("ssh://" if e["transport"] == "ssh" else "") +
-                         ("%s@" % e["user"] if e.get("user") else "") +
-                         ("[%s]" % e["host"] if ":" in e["host"] else e["host"]) +
-                         (":%d" % e["port"] if isinstance(e.get("port"), int) else ""))
-    except (ValueError, TypeError):
-        return None
-    out = {k: e.get(k) for k in ENTRY_KEYS}
-    out.update(host=t["host"], user=t["user"], port=t["port"])
-    out["fp"] = e.get("fp") if isinstance(e.get("fp"), str) and FP.fullmatch(e["fp"]) else None
-    out["client"] = e.get("client") if isinstance(e.get("client"), str) and net.CLIENT_ID.fullmatch(e["client"]) else None
-    out["addrs"] = [a for a in (e.get("addrs") if isinstance(e.get("addrs"), list) else [])
-                    if isinstance(a, str) and (HOST.fullmatch(a) or _is_ip(a))][:16]
-    for k in ("id", "name", "label", "os", "os_version", "arch", "version"):
-        out[k] = net.clean(e[k], 64) if isinstance(e.get(k), str) else None
-    out["caps"] = [net.clean(c, 32) for c in e.get("caps") or [] if isinstance(c, str)][:32]
-    out["pinned"] = e.get("pinned") is True
-    return out
-
-
-def _is_ip(a):
-    try:
-        ipaddress.ip_address(a)
-        return True
-    except ValueError:
-        return False
 
 
 class Book:
@@ -1401,10 +1290,6 @@ class Ask(SyncError):
                            "history and trust the new key)." % (label(known), oomph.BRAND, known["mid"], label(known)),
                            known={"mid": known["mid"], "label": net.clean(str(label(known)), 64)})
         self.known = known
-
-
-def label(e):
-    return e.get("label") or e.get("name") or e.get("host") or e.get("mid")
 
 
 # ------------------------------------------------------------------ connecting (roadmap 01 §5.2, §5.3, §6.2)

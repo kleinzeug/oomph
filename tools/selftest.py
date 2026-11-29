@@ -1309,6 +1309,15 @@ for where, got, left_out in MOD_LISTS:
     check(got == want, "the module list in %s names every shipped module (missing %s, unknown %s)" % (
         where, sorted(want - got) or "none", sorted(got - want) or "none"))
 
+# MACHINES-5: oomph top reads the machines through oomph_machines alone: neither the sync engine nor the wire (and
+# their crypto and compression modules) in a dashboard with a 40 MB budget
+_mt = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, %r); import oomph, oomph_top; "
+                      "oomph_top.Machines(oomph_top.machines_module().machines_dir(), oomph_top.machines_module()); "
+                      "print(sorted(m for m in ('oomph_sync', 'oomph_net', 'lzma', 'bz2', 'hmac', 'ssl') if m in "
+                      "sys.modules))" % os.path.join(ROOT, "daemon")], capture_output=True, text=True, timeout=60)
+check(_mt.returncode == 0 and _mt.stdout.strip() == "[]", "oomph top's machine tabs load neither oomph_sync nor "
+      "oomph_net (%s%s)" % (_mt.stdout.strip(), _mt.stderr.strip()[-200:]))
+
 # ARCH-5: the parts take the host's names by name; a name of the host defined again in a part means something else
 # there, so a new one must be a decision (these are the facades the host keeps and the part implements)
 def _top_defs(path):
