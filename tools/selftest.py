@@ -1818,10 +1818,11 @@ if MAC:  # install.sh needs macOS (BSD tools, launchd)
     os.symlink(os.path.join(lib, "oomph.py"), binp)
     A, B = flat_source("A", "1.8.5", ""), flat_source("B", "1.8.6", "\n<!-- installed with 1.8.6 -->\n")
     rc, msg = sh(os.path.join(A, "install.sh"))
-    ls = lambda: sorted(os.listdir(lx))  # noqa: E731
+    ls = lambda: sorted(x for x in os.listdir(lx) if x != "oomph_pyc")  # noqa: E731  (the prefix: CLI-A-1)
     ver = lambda: subprocess.run([binp, "version"], capture_output=True, text=True, timeout=30).stdout.strip()  # noqa: E731
     check(rc == 0 and os.readlink(lib) == "oomph-1.8.5" and ls() == ["oomph", "oomph-1.8.4", "oomph-1.8.5"] and
-          ver() == "1.8.5" and os.path.realpath(binp) == os.path.join(os.path.realpath(lx), "oomph-1.8.5", "oomph.py"),
+          ver() == "1.8.5" and os.path.realpath(binp) == os.path.join(os.path.realpath(lx), "oomph-1.8.5", "oomph") and
+          os.path.isfile(os.path.join(lx, "oomph_pyc", lx.lstrip("/"), "oomph-1.8.5", "oomph_top.cpython-39.pyc")),
           "install over the old layout: the real directory moves aside, the link points at the new version (%s)"
           % (msg.splitlines()[-1:] if rc == 0 else msg[-300:]))
     rc, msg = sh(os.path.join(A, "install.sh"))
@@ -2073,7 +2074,9 @@ if MAC:
                             n.endswith(".py")) and
           os.path.isfile(os.path.join(appd, "Resources", "skills", "oomph", "SKILL.md")) and
           ('VERSION = "%s"' % want_v) in open(os.path.join(appd, "Resources", "oomph")).read() and
-          os.path.isfile(os.path.join(appd, "Resources", "__pycache__", "oomph.%s.pyc" % sys.implementation.cache_tag))
+          os.path.isfile(os.path.join(appd, "Resources", "__pycache__", "oomph.%s.pyc" % subprocess.run(
+              ["/usr/bin/python3", "-c", "import sys; print(sys.implementation.cache_tag)"], capture_output=True,
+              text=True).stdout.strip()))
           and
           all(os.path.isfile(os.path.join(appd, "Resources", n)) for n in ("install.sh", "uninstall.sh",
                                                                            "local.oomph.daemon.plist")),

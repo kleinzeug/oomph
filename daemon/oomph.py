@@ -8493,7 +8493,7 @@ def doctor():
         pst = None
     if pst is not None and (pst.st_uid != 0 or pst.st_mode & 0o022 or not stat.S_ISDIR(pst.st_mode)):
         add("bytecode", "warn", "%s, the bytecode every installed command runs, is not root's alone (owner %d, mode %o): "
-            "whoever can write it can change what oomph runs" % (pre, pst.st_uid, pst.st_mode & 0o7777),
+            "whoever can write it can change what %s runs" % (pre, pst.st_uid, pst.st_mode & 0o7777, BRAND),
             "sudo rm -rf %s; sudo ./install.sh" % pre)
     if inst and os.path.isfile(os.path.join(lib, "oomph.py")) and not pyc:
         add("bytecode", "note", "the installed copy (%s) has no bytecode: every command compiles from source, "
