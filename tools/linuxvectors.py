@@ -356,7 +356,7 @@ def l3_rules(inp, exp):
         if series != want or av != ("%s GB" % hi if lo == hi else "%s–%s GB" % (lo, hi)):
             bad.append("hover %r: %r" % (c, a))
         some = [p["some"] for p in c["points"] if "some" in p]
-        if (st is None) != (not some) or some and not st.startswith(LinuxTabPct(min(some)).split(" ")[0]):
+        if (st is None) != (not some) or some and not st.startswith(view.stall_pct(min(some)).split(" ")[0]):
             bad.append("hover %r: the Stalled line %r" % (c, st))
         if some and any(p.get("limit", 0) >= 0.05 for p in c["points"]) and "at a limit" not in st:
             bad.append("hover %r: stall time at a limit not said: %r" % (c, st))
@@ -366,8 +366,8 @@ def l3_rules(inp, exp):
     return bad
 
 
-def LinuxTabPct(x):
-    return "%.1f %%" % x if x < 9.95 else "%.0f %%" % x
+# the terminal's shorter label for an app label, where it has one (PARITY-6: an exact map, not first words)
+TOP_LABEL = {"Swap used / size": "Swap / size", "zram used / size": "zram / size", "Stalled on memory": "Stalled"}
 
 
 def top_agrees(who, s, cells):
@@ -384,9 +384,11 @@ def top_agrees(who, s, cells):
     bad = []
     for i in range(7):
         val, lab = top[i][0], top[i][1]
-        want_v, want_l = cells[i][1].replace("—", g["dash"]), cells[i][0]
-        same_l = lab == want_l or want_l.startswith(lab.split(" / ")[0].split()[0]) or (i == 4 and lab == "zram / size")
-        if not val.startswith(want_v) or not same_l:
+        want_v, app_l = cells[i][1].replace("—", g["dash"]), cells[i][0].split(" · ")[0]   # (the app's · host …: a tip)
+        same_l = lab == TOP_LABEL.get(app_l, app_l)
+        # the same figure; the stall tile alone may add what was taken out at a limit ("+97 %", the terminal's extra)
+        same_v = val == want_v or i == 6 and re.fullmatch(re.escape(want_v) + r" \+\d+(\.\d)? %", val)
+        if not same_v or not same_l:
             bad.append("%s: oomph top's tile %d is %r %r, the app's %r %r" % (who, i, val, lab, want_v, want_l))
     want_g = (cells[7][3] or "").replace("#1 ", "")
     got_g = top[7][1].replace("#1 ", "") if len(top) > 7 else "–"     # no group yet: the terminal drops the tile
