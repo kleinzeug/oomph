@@ -24,7 +24,28 @@ class Result:
         return [x for x in self.stdout.splitlines() if any(m in x for m in marks)]
 
 
-def run_suite(tool, label=None, timeout=300, args=(), drop=(), drop_prefix=None, keep=(), forward=True):
+class Pool:
+    """Suites that share nothing, run side by side (TESTS-4): start() them all, then take() each in table order, which
+    waits for it and prints its lines and its timing whole, as if it had run alone."""
+
+    def __init__(self, workers=None):
+        import concurrent.futures
+        self.ex = concurrent.futures.ThreadPoolExecutor(max_workers=workers or min(4, os.cpu_count() or 2))
+        self.futs = {}
+
+    def start(self, tool, label, **kw):
+        self.futs[(tool, label)] = self.ex.submit(run_suite, tool, label, quiet=True, **kw)
+
+    def take(self, tool, label):
+        r = self.futs.pop((tool, label)).result()
+        for line in r.stdout.splitlines():
+            if line.startswith(FORWARD):
+                print("%9s: %s" % (label, line), flush=True)
+        print(r.summary, flush=True)
+        return r
+
+
+def run_suite(tool, label=None, timeout=300, args=(), drop=(), drop_prefix=None, keep=(), forward=True, quiet=False):
     """Run tools/<tool> under this interpreter (-I -B -u) and return a Result. `drop`: variables taken out of the
     environment; `drop_prefix`: every variable with that prefix, except those in `keep`. `label`: forward the
     suite's ok/FAIL/skip lines prefixed with it as they arrive (None: forward nothing). A suite that outlives
@@ -41,7 +62,7 @@ def run_suite(tool, label=None, timeout=300, args=(), drop=(), drop_prefix=None,
         for raw in iter(stream.readline, b""):
             line = raw.decode("utf-8", "replace")
             into.append(line)
-            if show and label is not None and forward and line.startswith(FORWARD):
+            if show and label is not None and forward and not quiet and line.startswith(FORWARD):
                 print("%9s: %s" % (label, line.rstrip("\n")), flush=True)
         stream.close()
 
@@ -63,11 +84,14 @@ def run_suite(tool, label=None, timeout=300, args=(), drop=(), drop_prefix=None,
     if timed_out:
         rc = rc or 1
         stderr += "\ntimed out after %d s" % timeout
+    res = Result(rc, stdout, stderr, secs, timed_out)
     if label is not None:
         lines = stdout.splitlines()
         n_ok = sum(1 for x in lines if x.startswith("ok "))
         n_skip = sum(1 for x in lines if x.startswith("skip "))
         n_fail = sum(1 for x in lines if x.startswith("FAIL"))
-        print("%9s: %d ok, %d skip, %d FAIL in %.1f s%s" % (label, n_ok, n_skip, n_fail, secs,
-                                                           " (timed out)" if timed_out else ""), flush=True)
-    return Result(rc, stdout, stderr, secs, timed_out)
+        res.summary = "%9s: %d ok, %d skip, %d FAIL in %.1f s%s" % (label, n_ok, n_skip, n_fail, secs,
+                                                                    " (timed out)" if timed_out else "")
+        if not quiet:
+            print(res.summary, flush=True)
+    return res
