@@ -3644,11 +3644,13 @@ CONNECT_WORDS = {
 def connect_message(code, target, detail="", side=None):
     """The connect dialog's words for what `oomph remote add --json` answered: the app's (01 §3.7's
     table), with "this Mac" read as "this computer"."""
-    host = target.rpartition("@")[2]
-    if host.startswith("ssh://"):
-        host = host[6:]
-    h = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-    n = h.split(".")[0] or h
+    host = target[6:] if target.startswith("ssh://") else target
+    host = host.rpartition("@")[2]
+    # the app's ConnectInput.host and shortName (PARITY-3): brackets and port off, and only ".local" dropped, so
+    # 10.0.4.23 stays itself and atlas.example.com is not cut to "atlas"
+    v6 = re.match(r"^\[([^\]]+)\](?::\d{1,5})?$", host)
+    h = v6.group(1) if v6 else host.split(":", 1)[0] if host.count(":") == 1 else host
+    n = h[:-6] if h.endswith(".local") and len(h) > 6 else h
     b = BRAND or "?"
     if code == "not_oomph":
         if "@" in target or target.startswith("ssh://"):

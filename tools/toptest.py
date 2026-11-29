@@ -1150,6 +1150,14 @@ def test_connect_rows():
           "isn't oomph" in V.connect_message("not_oomph", "x.local") and
           "not installed" in V.connect_message("not_oomph", "sam@atlas", "oomph is not installed on atlas"),
           "connect: 01 §3.7's sentences, this Mac read as this computer")
+    # PARITY-3: the app's host rules: an IP address is not cut at its first dot, brackets and port go, a domain stays
+    busy4 = V.connect_message("busy", "10.0.4.23")
+    late6 = V.connect_message("timeout", "[fe80::1]:6674")
+    fq = V.connect_message("incompatible", "sam@atlas.example.com", side="old")
+    check(busy4.startswith("10.0.4.23 ") and "fe80::1" in late6 and "[" not in late6 and ":6674" not in late6 and
+          fq.startswith("atlas.example.com's "),
+          "connect: hosts as the app reads them: 10.0.4.23 whole, [fe80::1]:6674 as fe80::1, atlas.example.com "
+          "uncut (%r, %r, %r)" % (busy4[:30], late6[:30], fq[:30]))
 
 
 # 04 §8's row expectations for what was a golden frame before the list closed: (what, mirror selected, width,

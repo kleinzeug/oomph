@@ -7942,7 +7942,7 @@ enum ConnectInput {
                 return detail.contains("not installed") ? "\(brand) is not installed on \(h). Install it there, then try again."
                     : "The \(brand) on \(h) is too old for remote access. Update it there."
             }
-            return "Something answers on port \(port(target)) there, but it isn't oomph."
+            return "Something answers on port \(port(target)) there, but it isn't \(brand)."
         case "pair_failed":
             return "That code wasn't accepted. Codes work once, for 10 minutes, and five wrong tries void them. Get a new one there."
         case "incompatible":
