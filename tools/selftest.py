@@ -123,7 +123,7 @@ if MAC:
             db.sample()
         del spawned[:]
         db.sample()
-        steady = list(spawned)
+        steady = [x for x in spawned if x != "diskutil"]   # (asked once per disk, one a sample, until each answered)
         idle_reg = {"name": "Apple M", "now": 0, "mem": 0, "alloc": 0, "usage": True, "clients": {1: (os.getpid(), 5000)}}
         real_reg, regs = P.gpu_registry, []
         P.gpu_registry = lambda: regs.append(1) or [dict(idle_reg, clients=dict(idle_reg["clients"]))]
@@ -1370,7 +1370,7 @@ check([view.nice_top(r * 1.1) for r in (8, 16, 36, 64)] == [10, 20, 40, 72] and
       "top: the y axis tops out at a round value over 1.1 x RAM and the peak (8 → 10, 16 → 20, 36 → 40, 64 → 72)")
 check([view.gfmt(x) for x in (5.97, 6.02, 5.5, 16)] == ["6G", "6G", "5.5G", "16G"],
       "top: a label's gigabytes round to the nearest whole within 0.05 (5.97 was \"5G\", VIEW-9)")
-fa = view.Frame(12, 1, ascii_only=True)
+fa = view.Frame(16, 1, ascii_only=True)
 fa.put(0, 0, "13:13–13:27 ·")
 check(fa.text().rstrip() == "13:13-13:27 -", "top: in the ASCII glyph set every put says its punctuation in ASCII (the "
       "inspect title read \"13:13?13:27\", VIEW-5): %r" % fa.text().rstrip())

@@ -310,16 +310,16 @@ class Meter:
         # GPU_REGISTRY_IDLE_S, its figures held meanwhile. The clients' times are cumulative, so a longer interval
         # between two reads gives the same shares: busy divides by the registry's own interval, not the sample's.
         busy_now = fig[0] if fig else self.gpu_busy
-        if prev and self.gpu_last is not None and prev.get("gpu_t") is not None and \
-                t - prev["gpu_t"] < GPU_REGISTRY_IDLE_S and busy_now is not None and busy_now < GPU_IDLE_PCT:
+        if prev and self.gpu_last is not None and prev.get("gpu_up") is not None and \
+                up - prev["gpu_up"] < GPU_REGISTRY_IDLE_S and busy_now is not None and busy_now < GPU_IDLE_PCT:
             out["gpu"] = [dict(g) for g in self.gpu_last]
             if fig and out["gpu"] and out["gpu"][0].get("unified"):
                 out["gpu"][0].update(util=round(fig[0], 1), active=round(fig[1], 1), src="ioreport")
-            self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": prev["gpu"], "gpu_t": prev["gpu_t"],
+            self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": prev["gpu"], "gpu_up": prev["gpu_up"],
                          "disk": disk}
             return out, use
         devs = self._get("gpu_registry")
-        rdt = t - prev["gpu_t"] if prev and prev.get("gpu_t") is not None else dt
+        rdt = up - prev["gpu_up"] if prev and prev.get("gpu_up") is not None else dt   # (dt is the uptime's too)
         gstate = [{cid: c for cid, c in d["clients"].items()} for d in devs] if devs else []
         self.gpu_busy = None
         if devs:
@@ -361,9 +361,13 @@ class Meter:
         elif devs == []:
             out["gpu"] = []
         self.gpu_last = [dict(g) for g in out["gpu"]] if devs is not None and "gpu" in out else None
-        utils = [g["util"] for g in out.get("gpu") or () if isinstance(g.get("util"), (int, float))]
-        self.gpu_busy = max(utils) if utils else (0.0 if devs == [] else None)
-        self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": gstate, "gpu_t": t if devs is not None else None,
+        # idle is judged by a measured figure only (the clients' busy time or IOReport's), never by the driver's
+        # instantaneous one, which the safety net above may be distrusting: then the registry is read every sample
+        utils = [g["util"] for g in out.get("gpu") or () if g.get("src") in ("clients", "ioreport")
+                 and isinstance(g.get("util"), (int, float))]
+        self.gpu_busy = max(utils) if utils and len(utils) == len(out.get("gpu") or ()) else \
+            (0.0 if devs == [] else None)
+        self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": gstate, "gpu_up": up if devs is not None else None,
                      "disk": disk}
         return out, use
 
