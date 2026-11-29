@@ -205,6 +205,7 @@ These are to be settled during implementation and logged below:
 | Release | Hook | Logger sample | Ledger child skipped | Share server per tick | MCP footprint |
 |---|---|---|---|---|---|
 | 1.15.7 (review) | 163 ms | 142-150 ms | no | about 61 ms | 33-45 MB |
+| 1.15.7 installed, `tools/measure.py` (the gates' method) | 198 ms | not reported (the logger reports `sample_ms` from 1.15.10) | no | 70.2 ms | 50.0 MB |
 
 ## The decisions this review works under
 
