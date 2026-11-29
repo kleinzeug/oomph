@@ -233,3 +233,8 @@ def cmd_upgrade(args):
         else:
             print("oomph upgrade: %s" % e, file=sys.stderr)
         return 3
+    except Exception as e:  # noqa: B902  any other failure reaches the app with its reason (AI-UPGRADE-2)
+        if js or sub == "build":
+            emit(error="%s: %s" % (type(e).__name__, e))
+            return 1
+        raise

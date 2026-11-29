@@ -29,7 +29,28 @@ PROVIDER_NAMES = {"claude": "Claude", "openai": "OpenAI", "ollama": "Ollama"}
 
 
 class AIError(Exception):
-    pass
+    """A failure with a reason the app shows; `code`: the provider's HTTP status, when it answered with one."""
+
+    def __init__(self, msg, code=None):
+        Exception.__init__(self, msg)
+        self.code = code
+
+
+def retry_after(value, default):
+    """Seconds to wait from a Retry-After header: a number of seconds or an HTTP date (AI-UPGRADE-2: a date raised
+    ValueError inside the retry path), between 0 and 60; `default` when it is absent or neither."""
+    if not value:
+        return default
+    try:
+        return max(0.0, min(float(value), 60.0))
+    except ValueError:
+        pass
+    try:
+        import email.utils
+        when = email.utils.parsedate_to_datetime(value)
+        return max(0.0, min(when.timestamp() - time.time(), 60.0))
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return default
 
 
 def emit(**kw):
@@ -648,10 +669,13 @@ def http_json(url, body, headers, timeout=600, method="POST"):
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
-            raw = e.read().decode(errors="replace")
+            try:
+                raw = e.read().decode(errors="replace")
+            except OSError:  # the error's body cut off: its status still says what happened
+                raw = ""
             retry = e.code in (408, 409, 429, 500, 502, 503, 504, 529)
             if retry and attempt < 3:
-                wait = float(e.headers.get("retry-after") or (2 ** attempt * 3))
+                wait = retry_after(e.headers.get("retry-after"), 2 ** attempt * 3)
                 emit(progress="Provider busy (%d), retrying in %ds" % (e.code, wait))
                 time.sleep(min(wait, 60))
                 continue
@@ -660,12 +684,16 @@ def http_json(url, body, headers, timeout=600, method="POST"):
                 msg = (j.get("error") or {}).get("message") if isinstance(j.get("error"), dict) else j.get("error")
             except ValueError:
                 msg = None
-            raise AIError("%s returned %d: %s" % (url.split("/")[2], e.code, (msg or raw or e.reason)[:400]))
+            raise AIError("%s returned %d: %s" % (url.split("/")[2], e.code, (msg or raw or e.reason)[:400]), e.code)
         except urllib.error.URLError as e:
             if attempt < 2:
                 time.sleep(3)
                 continue
             raise AIError("can't reach %s: %s" % (url.split("/")[2], e.reason))
+        except ValueError as e:  # a 200 that isn't JSON: a proxy's or captive portal's page (JSONDecodeError)
+            raise AIError("%s answered with something that isn't JSON (%s)" % (url.split("/")[2], e))
+        except OSError as e:  # a stall past the timeout (socket.timeout), a dropped or reset connection
+            raise AIError("no answer from %s within %d s (%s: %s)" % (url.split("/")[2], timeout, type(e).__name__, e))
     raise AIError("no response from %s" % url)
 
 
@@ -798,7 +826,7 @@ class Ollama:
         try:
             r = http_json(self.base + "/api/chat", body, self.headers, timeout=900)
         except AIError as e:
-            if self.use_tools and "tool" in str(e).lower():
+            if self.use_tools and e.code == 400 and "does not support tools" in str(e).lower():
                 self.use_tools = False  # this model can't call tools: answer from the briefing
                 emit(progress="%s can't use tools — analysing the briefing only" % self.model)
                 return self.turn(final=True)
@@ -1026,6 +1054,9 @@ def cmd_ai_check(args):
     except AIError as e:
         emit(error=str(e))
         return 3
+    except Exception as e:  # noqa: B902  any other failure reaches the app with its reason (AI-UPGRADE-2)
+        emit(error="%s: %s" % (type(e).__name__, e))
+        return 1
     emit(ok=True, provider=pk, model=m)
     return 0
 
@@ -1111,6 +1142,9 @@ def cmd_ai_report(args):
     except KeyboardInterrupt:
         emit(error="aborted")
         return 130
+    except Exception as e:  # noqa: B902  any other failure reaches the app with its reason (AI-UPGRADE-2)
+        emit(error="%s: %s" % (type(e).__name__, e))
+        return 1
     emit(done=out, seconds=round(time.time() - t0), tool_calls=len(log))
     if "--open" in args:
         if rm:  # only where there is a desktop (not over ssh)

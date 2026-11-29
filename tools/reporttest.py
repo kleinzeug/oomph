@@ -1153,6 +1153,49 @@ def run(tmp):
     check("running" in said[0] and "NOT RUNNING" not in said[0] and "NOT RUNNING" in said[1],
           "status --machine: its logger running when its sample is fresh, 12 s past the local rule too")
 
+    # AI-UPGRADE-2: a provider that stalls, answers with a page that isn't JSON, or asks to retry at an HTTP date
+    # fails with a reason (an AIError the app shows), never an exception the app only reports as an exit code
+    import http.server  # noqa: E402
+    import threading  # noqa: E402
+
+    class Odd(http.server.BaseHTTPRequestHandler):
+        hits = []
+
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            Odd.hits.append(self.path)
+            self.rfile.read(int(self.headers.get("content-length") or 0))
+            if self.path == "/slow":
+                time.sleep(2.5)
+            if self.path == "/date" and Odd.hits.count("/date") == 1:
+                self.send_response(429)
+                self.send_header("Retry-After", "Wed, 21 Oct 2015 07:28:00 GMT")   # long past: no wait
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"<html>captive portal</html>" if self.path == "/html" else b'{"ok": true}')
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Odd)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % srv.server_address[1]
+    said = []
+    for path in ("/slow", "/html", "/date"):
+        try:
+            said.append(("ok", oomph_ai.http_json(base + path, {}, {}, timeout=1)))
+        except oomph_ai.AIError as e:
+            said.append(("AIError", str(e)[:60]))
+        except Exception as e:  # noqa: B902
+            said.append((type(e).__name__, str(e)[:60]))
+    srv.shutdown()
+    check(said[0][0] == "AIError" and "no answer" in said[0][1] and said[1][0] == "AIError" and "isn't JSON" in said[1][1]
+          and said[2] == ("ok", {"ok": True}) and oomph_ai.retry_after("7", 3) == 7 and oomph_ai.retry_after("x", 3) == 3,
+          "AI: a stalled answer and a page that isn't JSON fail with a reason; Retry-After as an HTTP date is waited "
+          "on, not a crash (%s)" % said)
+
     print("\n%s" % ("FAILED (%d)" % len(failures) if failures else "all remote report checks passed"))
     return 1 if failures else 0
 
