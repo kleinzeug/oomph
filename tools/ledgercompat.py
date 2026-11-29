@@ -227,16 +227,15 @@ def agent_is(a, key):
     """An agent as this code writes it: the key, and from 1.11.0 its palette slot (02 §3.8.4)."""
     return isinstance(a, dict) and a.get("key") == key and isinstance(a.get("slot"), int) and set(a) == {"key", "slot"}
 OTHER_NS = 4026531836 if new._own_ns() != 4026531836 else 4026531837  # never this process's (Linux: the host's)
-V2_FIELDS = ("v", "res", "res_granted", "waiting_on", "hold", "base", "last", "watch_also", "watch_names", "user",
-             "scope", "agent")
+V2_FIELDS = ("v", "res", "res_granted", "waiting_on", "hold", "base", "last", "user", "scope", "agent")
+# (watch_also and watch_names went in 1.16.0, never written by anyone: CLI-B-6)
 
 
 def v2_ledger():
     t = round(NOW - 600, 1)
     vec = {"id": "r1", "key": "r1@%d" % t, "v": 2, "state": "granted", "purpose": "cargo test -j8",
            "project": "/work/atlas", "holder": {"pid": ME, "start": START, "kind": "session", "uid": 501},
-           "agent": AGENT, "user": "x", "scope": "host", "watch": ME, "watch_also": [{"pid": ME, "start": START}],
-           "watch_names": ["ollama"], "ttl": 1800.0, "requested": t, "seen": t, "granted": t, "expires": t + 1800,
+           "agent": AGENT, "user": "x", "scope": "host", "watch": ME, "ttl": 1800.0, "requested": t, "seen": t, "granted": t, "expires": t + 1800,
            "res": {"ram": {"ask": 2.0, "got": 2.0}, "cpu": {"ask": 8, "min": 4, "got": 6, "used": 5.2, "peak": 6.0},
                    "disk": {"ask": 20, "got": 20, "used": 1.5, "peak": 1.5, "pool": "data", "w": 1.5},
                    "mem": {"got": 2.0, "used": 0.0, "peak": 0.0, "tree": 0.0, "dev": 0.0}},
@@ -609,7 +608,7 @@ x = V(dict(base, v=2, res=dict({"cpu": {"got": 1}, "Bad Name": {"got": 1}, "disk
 check(list(x["res"]) == ["cpu"] + ["r%02d" % i for i in range(new.RES_MAX - 1)] and x["res"]["r03"] == {"got": 3},
       "D res: at most %d resources, a later one only by a lowercase name, typed like the known" % new.RES_MAX)
 x = V(dict(base, v=2, res="x", agent={"key": "3F9A0C21"}, waiting_on=["cpu", 5], hold=list("abcdefghijklmnopq"),
-           watch_also=[{"pid": -1}], watch_names=["x" * 33], user="u" * 65, scope=7, res_granted=1e300,
+           user="u" * 65, scope=7, res_granted=1e300,
            base={"t": "x"}, holder={"pid": ME, "uid": -1, "ns": "x"}))
 check(set(new.V2_LEASE) & set(x) == {"v"} and set(x["holder"]) == {"pid", "start", "kind"},
       "D mistyped v2 fields of a lease are absent, the lease stays (%s)" % sorted(set(new.V2_LEASE) & set(x)))

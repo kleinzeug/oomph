@@ -4571,8 +4571,8 @@ def _segments(x):
 #     used_gb / peak_gb / baseline_gb stay as the memory mirrors 1.8 readers read; gb is 0 for a
 #     lease without memory), `res_granted` (the time a vector-aware evaluator granted it: a v2
 #     lease granted without it was granted by old code), `waiting_on` and `hold` (pool ids),
-#     `base` and `last` (counters), `segments[].res` (amounts), `watch_also` [{pid, start}] and `watch_names` (more trees
-#     charged to it), `holder.uid`, `holder.ns` (the holder's pid namespace: absent = the
+#     `base` and `last` (counters), `segments[].res` (amounts) (`watch_also` and `watch_names`, more trees to charge,
+#     went in 1.16.0 unwritten: CLI-B-6), `holder.uid`, `holder.ns` (the holder's pid namespace: absent = the
 #     reader's), `user` (the account's name), `scope` ("host" or a cgroup), `agent` {key, slot};
 #   history record: `event` "grant", `res` {resource: amount, "disk_pool", "gpu_dev", and from 1.15 net_gb,
 #     net_up_gb and "net_network"} and `peak` {resource: amount; net_gb, net_up_gb: GB moved}, `v`, `agent`, `user`,
@@ -4589,7 +4589,6 @@ _ID = re.compile(r"[\x21-\x7e]{1,80}")    # pool and device ids: compared as str
 _AGENT = re.compile(r"[0-9a-f]{8}")
 _SESSION = re.compile(r"\d{1,10}@\d{1,15}")
 AGENT_SLOTS = 6                           # the agent palette (02 §3.8.3)
-WATCH_MAX, NAME_MAX = 8, 32               # watch_also / watch_names entries, characters of a name
 MERGE_KEEP = ("res", "peak", "v", "agent", "user")  # what a later history record without them does not undo
 
 
@@ -4679,16 +4678,6 @@ def _counters(x):
     return {k: x[k] for k in _COUNTERS if _num(x.get(k), 0, 1e15)} or None
 
 
-def _watch_also(x):
-    if not (isinstance(x, list) and len(x) <= WATCH_MAX):
-        return None
-    out = [{"pid": w["pid"], "start": w.get("start") if _int(w.get("start"), 0, 1e15) else None}
-           for w in x if isinstance(w, dict) and _pid(w.get("pid"))]
-    return out if len(out) == len(x) else None
-
-
-def _names(x):
-    return x if isinstance(x, list) and len(x) <= WATCH_MAX and all(_str(NAME_MAX)(n) for n in x) else None
 
 
 def _agent(x):
@@ -4714,7 +4703,7 @@ def _sessions(x):
 
 
 V2_LEASE = {"v": _ver, "res": _res, "res_granted": lambda x: x if _t(x) else None, "waiting_on": _pool_ids,
-            "hold": _pool_ids, "base": _counters, "last": _counters, "watch_also": _watch_also, "watch_names": _names,
+            "hold": _pool_ids, "base": _counters, "last": _counters,
             "user": _str(64), "scope": _str(200), "agent": _agent}
 V2_RECORD = {"v": _ver, "res": lambda x: _rec_amounts(x, True), "peak": _rec_amounts, "agent": _agent,
              "user": _str(64), "note": _str(400)}
@@ -5397,16 +5386,21 @@ def _children(procs):
     return ch
 
 
-def _tree_gb(procs, children, root):
-    stack, seen, tot = [root], set(), 0
+def tree_pids(procs, children, roots):
+    """The pids of the process trees at `roots` that are in `procs` (CLI-B-6: one walk, where five were written out:
+    memory, cores, disk writes, the GPU and the network each had its own)."""
+    stack, seen = [x for x in roots if x is not None], set()
     while stack:
         x = stack.pop()
         if x in seen or x not in procs:
             continue
         seen.add(x)
-        tot += procs[x]["fp"]
         stack.extend(children.get(x, []))
-    return tot / (1024 ** 3)
+    return seen
+
+
+def _tree_gb(procs, children, root):
+    return sum(procs[x]["fp"] for x in tree_pids(procs, children, (root,))) / (1024 ** 3)
 
 
 def _retire(L, r, outcome, now, at=None):
@@ -5449,16 +5443,7 @@ def _retire(L, r, outcome, now, at=None):
 
 def _tree_cpu(procs, children, root):
     """Cores the process tree at `root` keeps busy: the sum of its processes' rates (`cpu`, given by the logger)."""
-    stack, seen, tot = [root], set(), 0.0
-    while stack:
-        x = stack.pop()
-        if x in seen or x not in procs:
-            continue
-        seen.add(x)
-        c = procs[x].get("cpu")
-        tot += c if _num(c, 0, CPU_MAX) else 0.0
-        stack.extend(children.get(x, []))
-    return tot
+    return sum(c for c in (procs[x].get("cpu") for x in tree_pids(procs, children, (root,))) if _num(c, 0, CPU_MAX))
 
 
 def _normalize(L):
@@ -5603,16 +5588,7 @@ def _charge_cpu(L, procs, children, now=None):
 
 def _tree_w(procs, children, root):
     """MB/s the process tree at `root` writes to disk: the sum of its processes' rates (`w`, given by the logger)."""
-    stack, seen, tot = [root], set(), 0.0
-    while stack:
-        x = stack.pop()
-        if x in seen or x not in procs:
-            continue
-        seen.add(x)
-        w = procs[x].get("w")
-        tot += w if _num(w, 0, 1e7) else 0.0
-        stack.extend(children.get(x, []))
-    return tot
+    return sum(w for w in (procs[x].get("w") for x in tree_pids(procs, children, (root,))) if _num(w, 0, 1e7))
 
 
 def _charge_disk(L, s, procs, children, now):

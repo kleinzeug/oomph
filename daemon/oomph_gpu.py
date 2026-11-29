@@ -272,7 +272,7 @@ def _gpu_grant(r, gp, key, view, now, procs=None, children=None):
         if k == "vram":
             r["res"][k]["unified"] = not gp["nvidia"]
             if gp["nvidia"] and procs is not None and c.get("procs"):
-                mine = [c["procs"][p][0] for p in _tree_pids(procs, children or {}, [p for p in _watched(r) if p])
+                mine = [c["procs"][p][0] for p in tree_pids(procs, children or {}, [p for p in _watched(r) if p])
                         if p in c["procs"]]
                 if mine and None not in mine and sum(mine) > 0:  # [N/A]: no base, as there is no `used`
                     r["res"][k]["base"] = round(sum(mine) / 1024.0, 2)
@@ -287,21 +287,9 @@ def _gpu_grant(r, gp, key, view, now, procs=None, children=None):
         c["ugb"] = c.get("ugb", 0.0) + gp["vram"]["ask"]
 
 
-def _tree_pids(procs, children, roots):
-    """The pids of the process trees at `roots` (those in the table)."""
-    stack, seen = list(roots), set()
-    while stack:
-        x = stack.pop()
-        if x in seen or x not in procs:
-            continue
-        seen.add(x)
-        stack.extend(children.get(x, []))
-    return seen
-
-
 def _watched(r):
-    """The roots of the process trees charged to a lease: what it watches, and `watch_also` (02 §6.2)."""
-    return [r.get("watch")] + [w["pid"] for w in r.get("watch_also") or () if isinstance(w, dict) and _pid(w.get("pid"))]
+    """The roots of the process trees charged to a lease: what it watches (02 §6.2)."""
+    return [r.get("watch")]
 
 
 def _charge_gpu(L, s, procs, children, now, rated):
@@ -326,7 +314,7 @@ def _charge_gpu(L, s, procs, children, now, rated):
     trees = {}
     for gk, rs in groups.items():
         rs.sort(key=lambda x: x[0]["granted"])
-        trees[gk] = _tree_pids(procs, children, [p for r, _ in rs for p in _watched(r) if p is not None])
+        trees[gk] = tree_pids(procs, children, [p for r, _ in rs for p in _watched(r) if p is not None])
     for (key, w), rs in groups.items():
         pids = trees[(key, w)]
         if rs[0][1]["nvidia"]:
