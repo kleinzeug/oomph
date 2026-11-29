@@ -2805,7 +2805,10 @@ final class Store: ObservableObject {
                 if let m = machines.first(where: { $0.mid == id }) {
                     m.refreshCurrent()
                     let what = (o["what"] as? [String]) ?? []
-                    if what.contains("samples") || what.contains("ledger") || what.contains("events") { m.reloadPoints() }
+                    // only the tab on show reads its history again; another reloads when selected (select → refreshAll):
+                    // every followed machine's tick re-parsed its days, shown or not (APP-A-4)
+                    if what.contains("samples") || what.contains("ledger") || what.contains("events"),
+                       machines.indices.contains(selected), machines[selected] === m { m.reloadPoints() }
                     if what.contains("incidents") { m.loadIncidents() }
                 }
             case "machines":
