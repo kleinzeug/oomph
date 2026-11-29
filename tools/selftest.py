@@ -1192,6 +1192,39 @@ bl = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "br
                     text=True, timeout=60)
 check(bl.returncode == 0, "brandlint: prose and identifiers kept apart (%s)" % bl.stdout.strip().splitlines()[-1:])
 
+# ARCH-9: the shipped modules are named by hand in eight places; each must name every daemon/oomph*.py (and the
+# extension-less launcher daemon/oomph once it exists) minus its declared exclusions, so a new module fails here
+# at once instead of with an ImportError on an installed machine at first use
+
+
+def _mods(rel, start, end, pat=r"(oomph\w*\.py)"):
+    t = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+    i = t.find(start)
+    j = t.find(end, i + len(start)) if i >= 0 else -1
+    return set(re.findall(pat, t[i:j])) if i >= 0 and j >= 0 else {"<%r not found>" % start}
+
+
+ALL_MODS = {n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and n.endswith(".py")}
+if os.path.isfile(os.path.join(ROOT, "daemon", "oomph")):
+    ALL_MODS.add("oomph")
+MOD_LISTS = (  # (where, the names it holds, what it leaves out on purpose)
+    ("install.sh", _mods("install.sh", 'inst -m 755 "$SRC/oomphd.py"', '"$NEW/"'), set()),
+    ("build-app.sh", _mods("build-app.sh", "cp daemon/oomphd.py", '"$R/"'), set()),
+    ("linux/install.sh", _mods("linux/install.sh", "for f in oomph.py", "; do"), {"oomph_darwin.py", "oomph_ioreport.py"}),
+    ("build.yml py_compile", _mods(".github/workflows/build.yml", "py_compile daemon/", "tools/selftest.py",
+                                   r"daemon/(oomph\w*\.py)"), set()),
+    ("build.yml bundle check", _mods(".github/workflows/build.yml", "for f in install.sh uninstall.sh", "; do"), set()),
+    ("brandlint PY", _mods("tools/brandlint.py", "PY = (", ")\n"), set()),
+    ("selftest flat_source", _mods("tools/selftest.py", "\n    def flat_source(", "shutil.copy("), set()),
+    ("roottest code copy", _mods("tools/roottest.py", 'for f in ("oomph.py", "oomphd.py"', "):"),
+     {"oomph_ai.py", "oomph_upgrade.py"}),
+    ("README layout", _mods("README.md", "daemon/oomphd.py ", "daemon/local.oomph.daemon.plist",
+                            r"daemon/(oomph\w*\.py)"), set()))
+for where, got, left_out in MOD_LISTS:
+    want = {m for m in ALL_MODS - left_out if m != "oomph" or where in ("install.sh", "build-app.sh")}
+    check(got == want, "the module list in %s names every shipped module (missing %s, unknown %s)" % (
+        where, sorted(want - got) or "none", sorted(got - want) or "none"))
+
 # --- strict options: an option this oomph doesn't know is refused, never taken for gigabytes (since 1.12.0 it
 # knows --cpu, since 1.14.0 --gpu: --npu stands in for an option from a newer oomph)
 oomph._sample_override = lambda: dict(fixed)

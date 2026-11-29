@@ -927,6 +927,8 @@ daemon/oomph_traffic.py           internet traffic (1.15): parsing nettop and ss
 daemon/oomph_net.py               the wire protocol and `oomph serve --stdio` (read only)
 daemon/oomph_sync.py              `oomph remote sync`: the client, coverage and the mirror writer
 daemon/oomph_remote.py            `oomph --machine NAME …`: another machine read here, its reports drawn here (1.14.2)
+daemon/oomph_ai.py                AI reports: a model reads the logs with read-only tools (`oomph ai-report`)
+daemon/oomph_upgrade.py           upgrades from GitHub: check, changelog, build (`oomph upgrade`)
 daemon/local.oomph.daemon.plist   the LaunchDaemon job
 app/oomph.swift                   the menu-bar app (AppKit + SwiftUI + Swift Charts)
 app/Info.plist
