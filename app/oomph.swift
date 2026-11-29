@@ -1921,6 +1921,9 @@ final class MachineStore: ObservableObject {
     @Published var reservations: [ResBlock] = []
     var liveReservations: [Reservation] { Reservation.listOrder(reservations.map(\.res).filter(\.live), flagsFirst: resourcesUIOn) }
     private var eventsStamp = ""
+    // the history log merged, and the stamp it was read at (APP-A-5; on loadQueue, as the cache)
+    private var historyStamp = ""
+    private var historyMerged: (byKey: [String: Reservation], events: [String: String])?
     @Published var incidents: [Incident] = []
     /// A Linux machine's quiet incidents (containers at their own limit, 03 §5.6), newest first: one folded grey
     /// row, never unseen, never on the tab's badge.
@@ -1932,7 +1935,7 @@ final class MachineStore: ObservableObject {
 
     // history loading runs on its own queue; the cache and its decoder belong to that queue
     private let loadQueue = DispatchQueue(label: "local.oomph.history", qos: .userInitiated)
-    /// Per file: its identity (a mirror replaces whole files by renaming), how far it was read, its points.
+    /// Per file: its identity (a mirror renames a rewritten day over it, and appends new rows in place), how far it was read, its points.
     private var cache: [String: (ino: UInt64, offset: UInt64, pts: [Point])] = [:]
     private let loadDecoder = JSONDecoder()
     private var loading = false, loadAgain = false
@@ -2203,11 +2206,20 @@ final class MachineStore: ObservableObject {
     /// logger retires leases itself, and while it is not connected the blocks end where knowledge
     /// ends instead of running on to now.
     private func loadReservations(now: Double) -> [ResBlock] {
-        let records = readShared(ledgerDir + "/reservations.jsonl", cap: historyCap, tail: true)
+        // the history log is read and merged again only when its stamp changed (APP-A-5); the ledger, the clock and
+        // the holders' liveness are applied every time, so a dead holder's lease still ends at once
+        let hp = ledgerDir + "/reservations.jsonl"
+        let a = try? FileManager.default.attributesOfItem(atPath: hp)
+        let stamp = "\(a?[.size] ?? 0)/\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)/\(a?[.systemFileNumber] ?? 0)"
+        if stamp != historyStamp || historyMerged == nil {
+            historyMerged = Store.mergeHistory(readShared(hp, cap: historyCap, tail: true))
+            historyStamp = stamp
+        }
         let ledger = readShared(ledgerDir + "/ledger.json", cap: ledgerCap)
             .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
         let local = isLocal
-        let rs = Store.mergeReservations(records: records, ledger: ledger, now: now,
+        let rs = Store.mergeReservations(history: historyMerged?.byKey ?? [:], events: historyMerged?.events ?? [:],
+                                         ledger: ledger, now: now,
                                          holderGone: { pid in local && !noLiveness && kill(pid, 0) != 0 && errno == ESRCH })
         if resourcesUIOn {
             waitingLoaded = Tile.waiting((ledger["leases"] as? [[String: Any]]) ?? [])
@@ -2303,7 +2315,7 @@ final class MachineStore: ObservableObject {
         return out.sorted { $0.t < $1.t }
     }
 
-    /// A file's identity: the cache keys on it, because a mirror replaces whole files by renaming.
+    /// A file's identity: the cache keys on it, because a mirror renames a rewritten day over its name (new rows are appended).
     private func inode(_ path: String) -> UInt64 {
         var st = stat()
         return lstat(path, &st) == 0 ? UInt64(st.st_ino) : 0
@@ -2793,7 +2805,10 @@ final class Store: ObservableObject {
                 if let m = machines.first(where: { $0.mid == id }) {
                     m.refreshCurrent()
                     let what = (o["what"] as? [String]) ?? []
-                    if what.contains("samples") || what.contains("ledger") || what.contains("events") { m.reloadPoints() }
+                    // only the tab on show reads its history again; another reloads when selected (select → refreshAll):
+                    // every followed machine's tick re-parsed its days, shown or not (APP-A-4)
+                    if what.contains("samples") || what.contains("ledger") || what.contains("events"),
+                       machines.indices.contains(selected), machines[selected] === m { m.reloadPoints() }
                     if what.contains("incidents") { m.loadIncidents() }
                 }
             case "machines":
@@ -2906,6 +2921,13 @@ final class Store: ObservableObject {
     /// `oomph top` does the same (oomph_view.merge_reservations; tools/vectors/chart.json).
     static func mergeReservations(records: Data?, ledger: [String: Any], now: Double,
                                   holderGone: (Int32) -> Bool) -> [Reservation] {
+        let h = mergeHistory(records)
+        return mergeReservations(history: h.byKey, events: h.events, ledger: ledger, now: now, holderGone: holderGone)
+    }
+
+    /// The history log's records merged per reservation (APP-A-5: what depends only on the file, kept while its
+    /// stamp is the same; the ledger, the clock and the holders' liveness are applied to it each time).
+    static func mergeHistory(_ records: Data?) -> (byKey: [String: Reservation], events: [String: String]) {
         var byKey: [String: Reservation] = [:]
         var events: [String: String] = [:]
         if let d = records {
@@ -2927,6 +2949,12 @@ final class Store: ObservableObject {
             }
             for k in order { if let o = merged[k], let r = Reservation(o) { byKey[k] = r } }
         }
+        return (byKey, events)
+    }
+
+    static func mergeReservations(history: [String: Reservation], events: [String: String], ledger: [String: Any],
+                                  now: Double, holderGone: (Int32) -> Bool) -> [Reservation] {
+        var byKey = history
         for h in (ledger["history"] as? [[String: Any]]) ?? [] {
             if let r = Reservation(h), byKey[r.id] == nil { byKey[r.id] = r }
         }
@@ -9193,10 +9221,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func tick() {
         store.local.refreshCurrent()
-        store.local.loadIncidents()
+        // while the popup is closed, This Mac's incidents are read again only when their folder changed (a new
+        // incident) or the logger names another open one (APP-B-11: listed and decoded every 10 s before); the
+        // opening rule still sees a new one, as the folder's stamp moves with it
+        let a = try? FileManager.default.attributesOfItem(atPath: logDir + "/incidents")
+        let stamp = "\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)/\(store.local.current?.daemon?.incident ?? "")"
+        if isShown || stamp != incidentsStamp {
+            incidentsStamp = stamp
+            store.local.loadIncidents()
+        }
         if isShown { store.machine.reloadPoints(); DispatchQueue.main.async { self.position(animated: true) } }
         updateIcon()
     }
+    private var incidentsStamp = ""
+    private var chipKey = ""
 
     @objc func toggle() {
         if isShown { close(); return }
@@ -9402,15 +9440,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             // a standing low disk stays on the capsule and the tile (D9)
             let cap = Verdict.capsule(c)
             let body: Pressure = cap.memory == 2 ? .critical : cap.memory == 1 ? .warn : .normal
-            item.button?.image = ChipIcon.make(running: true, pressure: body, label: label, mark: cap.disk == 2 ? 2 : 0)
+            // the chip is drawn again only when what it shows changed (APP-B-11), the appearance included
+            let key = "r/\(body.rawValue)/\(label ?? "")/\(cap.disk == 2 ? 2 : 0)/\(item.button?.effectiveAppearance.name.rawValue ?? "")"
+            if key != chipKey || item.button?.image == nil {
+                chipKey = key
+                item.button?.image = ChipIcon.make(running: true, pressure: body, label: label, mark: cap.disk == 2 ? 2 : 0)
+            }
             let t = Tile.facts(c, cap)
             item.button?.toolTip = "\(brand) — \(cap.text)\n\(label ?? "?") memory free · pressure \(p.label.lowercased())"
                 + "\nCPU \(t[.cpu]!.reading) · GPU \(t[.gpu]!.reading) · Disk \(t[.disk]!.reading)"
                 + (t[.net]!.reading.hasPrefix("↓") ? " · Network \(t[.net]!.reading) Mbit/s" : "")   // a 1.15 logger's
             return
         }
-        let img = ChipIcon.make(running: running, pressure: p, label: label)
-        item.button?.image = img
+        let key = "\(running)/\(p.rawValue)/\(label ?? "")/\(item.button?.effectiveAppearance.name.rawValue ?? "")"
+        if key != chipKey || item.button?.image == nil {
+            chipKey = key
+            item.button?.image = ChipIcon.make(running: running, pressure: p, label: label)
+        }
         item.button?.toolTip = running
             ? "\(brand) — \(label ?? "?") physical memory free · pressure \(p.label)"
             : "\(brand) — logging is OFF (click to activate)"

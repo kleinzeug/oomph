@@ -887,8 +887,7 @@ def multires_cols(cols, now):
                 best, bv = k, v
         p = dict(t=T[best], wired=W[best], app=A[best], comp=C[best], swap=S[best], away=bool(AW[best]), kills=K[best])
         if R:
-            rows = [res_row(R, k) for k in range(i, j + 1)]
-            p.update(rows[best - i] if j == i else view.res_agg(rows))
+            p.update(res_row(R, best) if j == i else res_agg_cols(R, i, j))
         if j > i:
             p["away"] = any(AW[i:j + 1])
             p["kills"] = sum(K[i:j + 1])
@@ -896,6 +895,32 @@ def multires_cols(cols, now):
         j = i - 1
     out.reverse()
     return out
+
+
+_RES_IX = {key: n for n, key in enumerate(view.RES_POINT)}
+
+
+def res_agg_cols(R, i, j):
+    """view.res_agg over samples i..j of the typed arrays, without a dict per sample (TOP-3): the same figures in
+    the same order of summation, so the same floats (toptest holds multires_cols to view.multires)."""
+    rng = range(i, j + 1)
+
+    def vals(key, ks=rng):
+        c = R[_RES_IX[key]]
+        return [c[k] for k in ks if c[k] == c[k]]          # NaN is None in a point: left out
+
+    def mean(xs):
+        return sum(xs) / len(xs) if xs else None
+    G, F, NB = R[_RES_IX["gpu"]], R[len(view.RES_POINT)], R[len(view.RES_POINT) + 1]
+    full = next((bool(F[k]) for k in reversed(rng) if G[k] == G[k]), False)
+    gm, dk, nd, nu = vals("gmem"), vals("disk"), vals("nd"), vals("nu")
+    nk0 = NB[i] >> 1
+    return {"nd": mean(nd), "nu": mean(nu), "ndp": max(nd) if nd else None, "nup": max(nu) if nu else None,
+            "nf": all(NB[k] & 1 for k in rng),
+            "nk": nk0 if all(NB[k] >> 1 == nk0 for k in rng) else view.NET_MIXED,
+            "cpu": mean(vals("cpu")), "sys": mean(vals("sys")),
+            "gpu": mean([G[k] for k in rng if G[k] == G[k] and bool(F[k]) == full]), "gfull": full,
+            "gmem": max(gm) if gm else None, "disk": min(dk) if dk else None}
 
 
 def res_row(R, k):

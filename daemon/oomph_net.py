@@ -523,6 +523,7 @@ class Server:
         self.open = False
         self.subscribed = set()
         self.tail = {}
+        self.ledger_sent, self.ledger_due, self.ledger_hist = (None, -1e9), False, False   # MACHINES-4
         self.session = session          # a Session over TLS (pair or auth needed); None over a pipe
         self.ai = ai_allowed() if ai is None else ai
         self.ai_watch = ai_watch        # over a pipe (SSH): an AiWatch, so `share ai off` reaches the session
@@ -640,17 +641,29 @@ class Server:
         last = _day_after(_day(to))
         files = [(d, f) for d, f in files if first <= d <= last]
 
+        def payload(s):
+            b = dumps(make(s))
+            return b if len(b) <= item else None
+
         def rows():
+            # MACHINES-3: a row's time from its first bytes (the logger writes `{"t":NUMBER,` first); the whole row is
+            # parsed and slimmed only when the page takes it (a payload thunk). A row without that strict prefix is
+            # parsed at once, as before; one that the full parse then refuses is dropped from the page
             for d, path in files:
                 for line in file_lines(path, ITEM["sample_raw"]):
                     if line is None:
                         yield None, d, None  # too long to look at: not a row anyone can name
                         continue
+                    m = _T_PREFIX.match(line, 0, 48)
+                    if m:
+                        t = float(m.group(1))
+                        if oomph._t(t):
+                            yield t, d, (lambda line=line, t=t: _full_row(line, t, payload))
+                        continue
                     s = _untrusted(line)
                     if not isinstance(s, dict) or not oomph._t(s.get("t")):
                         continue
-                    b = dumps(make(s))
-                    yield s["t"], d, (b if len(b) <= item else None)
+                    yield s["t"], d, payload(s)
         page = _page(rows, after, to, cap, day_counted=True)
         vouch = self.vouch()
         page["to"] = page.pop("last_t") if page["more"] else min(to, vouch)
@@ -694,13 +707,18 @@ class Server:
         page["to"] = page.pop("last_t")
         return page
 
-    def rpc_ledger(self, p):
+    def _snapshot(self):
+        """The ledger as it travels: leases, state and its short history (MACHINES-4: the live note builds it
+        once, not packed, unpacked and parsed again)."""
         L = oomph._valid_ledger(oomph.loads_untrusted(self.ledger_file("ledger.json", oomph.LIMITS["ledger"])))
-        snap = {"leases": [], "state": {}, "history": []}
-        if L is not None:
-            snap = {"leases": [lease_out(r) for r in L["leases"]][:oomph.LIMITS["leases_n"] * 4],
-                    "state": {k: v for k, v in L["state"].items() if isinstance(k, str)},
-                    "history": [finished_out(h) for h in L["history"]]}
+        if L is None:
+            return {"leases": [], "state": {}, "history": []}
+        return {"leases": [lease_out(r) for r in L["leases"]][:oomph.LIMITS["leases_n"] * 4],
+                "state": {k: v for k, v in L["state"].items() if isinstance(k, str)},
+                "history": [finished_out(h) for h in L["history"]]}
+
+    def rpc_ledger(self, p):
+        snap = self._snapshot()
         truncated = 0
         while True:
             data = pack([dumps(snap)])
@@ -1016,9 +1034,19 @@ class Server:
                             rows.append(scrub(e))
                 if rows:
                     out.append(_note("events", {"events": rows}))
-        if "ledger" in self.subscribed and new["ledger"] != old.get("ledger"):
-            snap = json.loads(unpack(self.rpc_ledger({})["data"])[0])
-            out.append(_note("ledger", {"leases": snap["leases"], "state": snap["state"]}))
+        if "ledger" in self.subscribed and (new["ledger"] != old.get("ledger") or self.ledger_due):
+            # MACHINES-4: a note when the leases or the history changed; a change of `state` alone (every evaluation)
+            # at most once per LEDGER_STATE_S, as the tick's current sample carries the fresh figures anyway.
+            # `history` says whether the client must fetch the reservations again (older clients ignore it)
+            hist = (old.get("ledger") or (None, None))[1] != new["ledger"][1] or self.ledger_hist
+            snap = self._snapshot()
+            key = dumps(snap["leases"])
+            nowm = time.monotonic()
+            if hist or key != self.ledger_sent[0] or nowm - self.ledger_sent[1] >= LEDGER_STATE_S:
+                out.append(_note("ledger", {"leases": snap["leases"], "state": snap["state"], "history": hist}))
+                self.ledger_sent, self.ledger_due, self.ledger_hist = (key, nowm), False, False
+            else:
+                self.ledger_due, self.ledger_hist = True, hist
         if "incidents" in self.subscribed and new["incidents"] != old.get("incidents"):
             ids = self.incident_ids()
             if ids:
@@ -1084,6 +1112,19 @@ def _max_bytes(x):
     return min(max(x, 4096), PAGE) if isinstance(x, int) and not isinstance(x, bool) else PAGE
 
 
+LEDGER_STATE_S = 5.0   # a ledger note for a change of its state alone, at most this often (MACHINES-4)
+_T_PREFIX = re.compile(rb'\{"t": ?(-?[0-9]{1,12}(?:\.[0-9]{1,6})?),')
+_DROP = object()
+
+
+def _full_row(line, t, payload):
+    """A probed row's payload, parsed now: _DROP when the full parse refuses it or reads another time."""
+    s = _untrusted(line)
+    if not isinstance(s, dict) or s.get("t") != t:
+        return _DROP
+    return payload(s)
+
+
 def _page(make_rows, after, to, max_bytes, day_counted=False):
     """One page of rows after the cursor `after` = (t, k): the rows that follow the k-th row of time
     t in file order, whatever their times (k = 0: from the first row whose time is t or later).
@@ -1125,6 +1166,10 @@ def _page(make_rows, after, to, max_bytes, day_counted=False):
             started = True
         if t is not None and to is not None and t > to:
             continue
+        if callable(p):   # a row whose payload is made only now that it is taken (MACHINES-3)
+            p = p()
+            if p is _DROP:
+                continue
         if p is not None and taken and raw + len(p) > 4 * max_bytes:
             more = True
             break

@@ -5141,10 +5141,11 @@ class Ledger:
         _not_remote("writing the ledger")
         self.dir = LEDGER_DIR
         self.dfd = _ledger_dir(create=True)
+        self.pending, self.pending_t = [], None   # history records of this session, written once at its end
         try:
             self.fd = _lock(self.dfd, self.wait)
             try:
-                self.data = _read_ledger_at(self.dfd)
+                self.data = _read_ledger_at(self.dfd, writer=True)
             except BaseException:
                 os.close(self.fd)
                 raise
@@ -5158,6 +5159,11 @@ class Ledger:
         global _held
         try:
             if et is None:
+                if self.pending:  # one rewrite of the log for the whole session (CLI-B-3: one per record before)
+                    try:
+                        _write_history(self.data, self.dfd, self.pending, self.pending_t)
+                    except (OSError, LedgerError):
+                        pass  # the log is a record, not the ledger: never let it block coordination
                 try:
                     _replace(self.dfd, "ledger.json", json.dumps(self.data, indent=1).encode())
                 except OSError as x:
@@ -5169,12 +5175,13 @@ class Ledger:
         return False
 
 
-def _read_ledger_at(dfd):
+def _read_ledger_at(dfd, writer=False):
     L = _valid_ledger(loads_untrusted(read_bounded("ledger.json", LIMITS["ledger"], dfd, shared=True)))
     if L is None:
-        # a fresh (or lost) ledger: continue the numbering of the history log, so ids don't repeat; made by
-        # vector-aware code, so of version 2 (set at creation only, 02 §6.2)
-        L = {"v": 2, "seq": _history_max_seq(dfd), "leases": [], "history": []}
+        # a fresh (or lost) ledger: the writer continues the numbering of the history log, so ids don't repeat
+        # (a reader never uses `seq`: it no longer parses the whole log for it, CLI-B-3); made by vector-aware
+        # code, so of version 2 (set at creation only, 02 §6.2)
+        L = {"v": 2, "seq": _history_max_seq(dfd) if writer else 0, "leases": [], "history": []}
     return L
 
 
@@ -5293,7 +5300,12 @@ def _append_history(L, recs, now):
     _not_root("writing the history log")
     if _held is None:
         raise LedgerError("the history log is written under the ledger lock only")
-    dfd = _held.dfd
+    _held.pending += recs          # written when the session ends (Ledger.__exit__), all at once
+    _held.pending_t = now
+
+
+def _write_history(L, dfd, recs, now):
+    """_append_history's write, once per locked session."""
     data = read_bounded(HISTORY_FILE, LIMITS["history"], dfd, tail=True, shared=True)
     cutoff = now - HISTORY_DAYS * 86400
     lines = []
@@ -5768,6 +5780,24 @@ def _evaluate(L, s, procs, now, rated=False, net=None):
     and disk writes are charged. Reservations on a pool that is gone end first (_volumes_gone).
     With a network part in the ledger the line each way is two rate pools (oomph_traffic.net_begin: `net` the
     logger's interval); the network is the sample's (_decide_inputs reads it before the lock: never inside it)."""
+    _retire_gone(L, procs, now)
+    _normalize(L)
+    _give_slots(L, now)  # the agent's colour (D11), before any grant record is written
+    _volumes_gone(L, s, now)
+    anygpu = any(_gpu_parts(r) for r in L["leases"])  # oomph_gpu is loaded only then (_G)
+    if anygpu:
+        _G()._gpus_gone(L, s, now)
+    T = _T() if any(_net_parts(r) for r in L["leases"]) else None  # the line (NET 12.8–12.10), only then
+    nv = T.net_begin(L, s, procs, now, net) if T else None
+
+    children = _charge(L, s, procs, now, rated, anygpu)
+    a = _admit(L, s, procs, now, children, anygpu, T, nv)
+    _summarize_state(L, a, now, T, nv)
+
+
+def _retire_gone(L, procs, now):
+    """_evaluate's first phase (CLI-B-5): everything of a boot before the last goes; then each lease whose holder is
+    gone, that expired, or a request that stopped asking (lapsed) is retired."""
     keep = []
     bid = _boot_id()
     if bid and L.get("boot") and L["boot"] != bid:  # written before the last boot: no holder is alive
@@ -5794,15 +5824,11 @@ def _evaluate(L, s, procs, now, rated=False, net=None):
         else:
             keep.append(r)
     L["leases"] = keep
-    _normalize(L)
-    _give_slots(L, now)  # the agent's colour (D11), before any grant record is written
-    _volumes_gone(L, s, now)
-    anygpu = any(_gpu_parts(r) for r in L["leases"])  # oomph_gpu is loaded only then (_G)
-    if anygpu:
-        _G()._gpus_gone(L, s, now)
-    T = _T() if any(_net_parts(r) for r in L["leases"]) else None  # the line (NET 12.8–12.10), only then
-    nv = T.net_begin(L, s, procs, now, net) if T else None
 
+
+def _charge(L, s, procs, now, rated, anygpu):
+    """_evaluate's second phase: what each grant's processes use is charged to it (memory grown since the grant,
+    and with the logger's rates its cores, disk writes and GPU); returns the process tree it walked."""
     # Memory a grant's processes have added since it was granted counts against the grant, so
     # it isn't counted twice (once as used, once as reserved). Grants watching the same process
     # tree share its growth in grant order.
@@ -5825,7 +5851,12 @@ def _evaluate(L, s, procs, now, rated=False, net=None):
     if anygpu:
         _G()._charge_gpu(L, s, procs, children, now, rated)
     _advice_stale(L, now)
+    return children
 
+
+def _admit(L, s, procs, now, children, anygpu, T, nv):
+    """_evaluate's third phase: queued requests are granted in arrival order, pool by pool, or wait (the rules in
+    _evaluate's docstring); grant records go to the history log. Returns what the state block is made of."""
     v = verdict(s)
     free = free_physical_gb(s)
     margin = margin_for(s)
@@ -5965,6 +5996,15 @@ def _evaluate(L, s, procs, now, rated=False, net=None):
             _append_history(L, recs, now)
         except (OSError, LedgerError):
             pass  # the log is a record, not the ledger
+    return {"v": v, "free": free, "margin": margin, "outstanding": outstanding, "avail": avail, "cpu": cpu,
+            "disks": disks, "gview": gview}
+
+
+def _summarize_state(L, a, now, T, nv):
+    """_evaluate's last phase: the ledger's `state` block, what can still be reserved of each pool (from _admit's
+    figures `a`), for the answers and the readers."""
+    v, free, margin, outstanding, avail = a["v"], a["free"], a["margin"], a["outstanding"], a["avail"]
+    cpu, disks, gview = a["cpu"], a["disks"], a["gview"]
     L["state"] = {"t": round(now, 1), "level": v["level"], "free_gb": free, "margin_gb": round(margin, 1),
                   "reserved_gb": round(outstanding, 1), "available_gb": round(avail, 1),
                   "cpu_cap": cpu["cap"], "cpu_margin": cpu["margin"], "cpu_reserved": round(cpu["reserved"], 1),
@@ -7008,10 +7048,10 @@ def reservation_history(since_s=24 * 3600, limit=50):
     newest first: what each reserved, what it really used at its peak, and how it ended."""
     now = time.time() + CLOCK_S  # another machine's now, by its clock (--machine)
     last = {rec["key"]: rec for rec in merge_history(read_history()) if _rec_time(rec) >= now - since_s}
-    for h in read_ledger()["history"]:  # finished before the log existed
+    L = read_ledger()   # once (it was read twice)
+    for h in L["history"]:  # finished before the log existed
         if h.get("ended", 0) >= now - since_s:
             last.setdefault(_key(h), h)
-    L = read_ledger()
     live = [dict(r, holder=r["holder"].get("kind")) for r in L["leases"]]
     for r in live:
         last.pop(_key(r), None)

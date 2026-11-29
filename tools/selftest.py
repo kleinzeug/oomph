@@ -3986,32 +3986,45 @@ check("On other resources: 40 GB disk reserved · 1 waiting for CPU" in txt4 and
 check(" CPU│" not in txt5 and "6 cores" not in txt5 and "0.0G" in txt5,
       "oomph top with the resources off: the strip and the list as before (a reservation without memory shows 0.0G)")
 
+# TESTS-4: the sub-suites that share nothing run side by side (each its own folders and ports), taken below in table
+# order with their lines printed whole; toptest, sharetest (deadlines) and this file's own timing checks stay alone
+POOL = testkit.Pool()
+POOL.start("gputest.py", "gpu", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_GPU_RESERVATIONS"))
+POOL.start("traffictest.py", "traffic", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR"))
+POOL.start("netrestest.py", "netres", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS"))
+POOL.start("quotatest.py", "metered", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS", "TMPDIR", "XDG_RUNTIME_DIR"))
+POOL.start("netviewtest.py", "network view", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS", "TMPDIR", "XDG_RUNTIME_DIR"))
+POOL.start("nettest.py", "net", timeout=600, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR"))
+POOL.start("reporttest.py", "report", timeout=600, drop_prefix="OOMPH_")
+POOL.start("linuxtest.py", "linux", timeout=900, drop_prefix="OOMPH_", keep=("OOMPH_LINUXTEST_STRICT",))
+
+
 # GPU reservations (1.14, roadmap 02 §6.5.1): the switch, a Mac's GPU, NVIDIA cards as pools (tools/gputest.py)
-r = testkit.run_suite("gputest.py", "gpu", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_GPU_RESERVATIONS"))
+r = POOL.take("gputest.py", "gpu")
 check(r.returncode == 0, "GPU reservations (tools/gputest.py): %s" % r.last())
 
 # internet traffic (NET step N1, 1.15): nettop's and ss's rows, LAN or internet, deltas, identity, networks.json,
 # oomph net, ps --net, the network line (tools/traffictest.py)
-r = testkit.run_suite("traffictest.py", "traffic", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR"))
+r = POOL.take("traffictest.py", "traffic")
 check(r.returncode == 0, "internet traffic (tools/traffictest.py): %s" % r.last())
 
 # network reservations (NET step N2, 1.15): the pools net.down and net.up, elastic grants, unmanaged ones, the switch
 # net_reservations, the network changing under a grant, over and idle, oomph run's limiter flags (tools/netrestest.py)
-r = testkit.run_suite("netrestest.py", "netres", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS"))
+r = POOL.take("netrestest.py", "netres")
 check(r.returncode == 0, "network reservations (tools/netrestest.py): %s" % r.last())
 
 # metered networks (NET step N3, 1.15): the periods, the logger's day counters (netdays.json), net.quota, quota
 # admission and amend, oomph net metered, the network line, the hook's line once per session and period, the capsule
-r = testkit.run_suite("quotatest.py", "metered", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS", "TMPDIR", "XDG_RUNTIME_DIR"))
+r = POOL.take("quotatest.py", "metered")
 check(r.returncode == 0, "metered networks (tools/quotatest.py): %s" % r.last())
 
 # how the network is shown (NET step N4, 1.15): the fifth tile in every state, a lease's network parts as rows and a
 # band, the scales, the mirror's current sample, oomph top's frames of the network fixture in every glyph set
-r = testkit.run_suite("netviewtest.py", "network view", timeout=300, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_STATE_DIR", "OOMPH_NET_RESERVATIONS", "TMPDIR", "XDG_RUNTIME_DIR"))
+r = POOL.take("netviewtest.py", "network view")
 check(r.returncode == 0, "the network shown (tools/netviewtest.py): %s" % r.last())
 
 # the protocol core: serve --stdio, remote sync --once, coverage, the mirror (tools/nettest.py, a file of its own)
-r = testkit.run_suite("nettest.py", "net", timeout=600, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR"))
+r = POOL.take("nettest.py", "net")
 check(r.returncode == 0, "the protocol core (tools/nettest.py): %s" % r.last())
 
 # the connect popover's reading of what is typed or pasted agrees with the CLI's (1.10.2, tools/vectors/connect.json)
@@ -4089,20 +4102,21 @@ rd = next((ast.literal_eval(x.split("=", 1)[1].split("#")[0].strip())
 check(all(k in rd and rd[rd.index(k) + 1] == "NO" for k in ("-aiOn", "-machinesUI", "-resourcesUI")),
       "renderfixture pins the app's switches off (-aiOn, -machinesUI, -resourcesUI NO): never this Mac's own settings")
 
-# remote machines (1.10.0): the peer gate, pairing and tokens, TLS, the share commands, remote over TCP and ssh,
-# the engine (tools/sharetest.py, a file of its own)
-r = testkit.run_suite("sharetest.py", "share", timeout=600, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_SHARE_DIR", "OOMPH_MACHINES_DIR"))
-check(r.returncode == 0, "remote machines (tools/sharetest.py): %s" % r.last())
-
 # another machine read here (1.14.2, R2): full samples and incident files, `--machine`, reports drawn here, and the
 # gate: a report over hostile strings has only the template's elements (tools/reporttest.py, a file of its own)
-r = testkit.run_suite("reporttest.py", "report", timeout=600, drop_prefix="OOMPH_")
+r = POOL.take("reporttest.py", "report")
 check(r.returncode == 0, "another machine read here (tools/reporttest.py): %s" % r.last())
 
 # Linux for agents (1.9.4): the Linux backend on recorded machines, here too; the exit codes of the CLI on this
 # system (the same table on a Mac and on Linux); on Linux the live backend and linux/install.sh (tools/linuxtest.py)
-r = testkit.run_suite("linuxtest.py", "linux", timeout=900, drop_prefix="OOMPH_", keep=("OOMPH_LINUXTEST_STRICT",))
+r = POOL.take("linuxtest.py", "linux")
 check(r.returncode == 0, "Linux for agents (tools/linuxtest.py): %s" % r.last())
+
+# (after the pooled suites: its deadline checks run on a machine at rest)
+# remote machines (1.10.0): the peer gate, pairing and tokens, TLS, the share commands, remote over TCP and ssh,
+# the engine (tools/sharetest.py, a file of its own)
+r = testkit.run_suite("sharetest.py", "share", timeout=600, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_SHARE_DIR", "OOMPH_MACHINES_DIR"))
+check(r.returncode == 0, "remote machines (tools/sharetest.py): %s" % r.last())
 
 print("\n%s — logs in %s" % ("FAILED (%d)" % len(failures) if failures else "all checks passed", LOG))
 sys.exit(1 if failures else 0)

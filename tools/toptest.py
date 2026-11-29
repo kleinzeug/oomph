@@ -1389,10 +1389,34 @@ class Pty:
                 if until and until in self.out:
                     return
 
-    def send(self, *keys, wait=0.25):
+    def settle(self, cap, quiet=0.06):
+        """Read until the program has written something and then been quiet for `quiet` s, or `cap` s passed
+        (TESTS-6: a fixed wait after every key cost about 24 s of the run). A frame is ended by its
+        synchronized-output close, so a quiet spell after one is the frame done."""
+        end, got, last = time.time() + cap, False, time.time()
+        while time.time() < end and not self.closed:
+            r, _, _ = select.select([self.master], [], [], 0.02)
+            if r:
+                try:
+                    d = os.read(self.master, 65536)
+                except OSError:
+                    return
+                if not d:
+                    return
+                self.out += d
+                got, last = True, time.time()
+            elif got and time.time() - last >= quiet:
+                return
+
+    def send(self, *keys, wait=0.25, settle=True):
+        """Each key, then its answer: settled (written and quiet) within `wait`, or a fixed `wait` with
+        settle=False, where a test shows that nothing is written."""
         for k in keys:
             os.write(self.master, KEYS.get(k, k.encode() if isinstance(k, str) else k))
-            self.pump(wait)
+            if settle:
+                self.settle(wait)
+            else:
+                self.pump(wait)
 
     def wait(self, secs=5):
         """The program's exit code (negative: a signal), or None if it is still running after secs."""
@@ -1826,7 +1850,7 @@ def test_pty_machines(base):
             os.write(p.master, ch.encode())
         appeared = wait_until(lambda: "from-the-app" in screen(p), 4, p)
         p.send("enter", wait=0.5)
-        shown = "from-the-app · " in screen(p)
+        shown = wait_until(lambda: "from-the-app · " in screen(p), 3, p)   # (its tab comes with the worker's next step)
         check(appeared and shown, "machines: a machine added by the app appears; 0 lists every machine, typing filters, "
                                   "enter shows it")
         p.send("X", wait=0.4)
