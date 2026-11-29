@@ -90,7 +90,7 @@ def _loads(line):
     return json.loads(line, parse_constant=_no_constant)
 
 
-def _num(x, default=0.0):
+def num_or(x, default=0.0):
     """A finite number, else `default` (1e999 parses as infinity; an int too big for a float is none)."""
     if isinstance(x, bool) or not isinstance(x, (int, float)):
         return default
@@ -168,12 +168,12 @@ def _lines(path):
 def _point(s, res=False):
     """The seven keys the chart needs, from one sample; with `res` (the resources on) also the other
     resources (view.RES_POINT: None where the sample has no reading)."""
-    t = _num(s.get("t"), None)
+    t = num_or(s.get("t"), None)
     if t is None:
         return None
-    p = dict(t=float(t), wired=_num(s.get("wired_gb")), app=_num(s.get("app_gb")), comp=_num(s.get("compressed_gb")),
-             swap=_num(s.get("swap_used_gb")), away=oomph.is_away(s) if isinstance(s.get("away"), dict) else False,
-             kills=int(_num(s.get("jetsam_kills"), 0)))
+    p = dict(t=float(t), wired=num_or(s.get("wired_gb")), app=num_or(s.get("app_gb")), comp=num_or(s.get("compressed_gb")),
+             swap=num_or(s.get("swap_used_gb")), away=oomph.is_away(s) if isinstance(s.get("away"), dict) else False,
+             kills=int(num_or(s.get("jetsam_kills"), 0)))
     if res:
         p.update(res_point(s))
     return p
@@ -189,9 +189,9 @@ def res_point(s):
     g = gl[0] if gl and isinstance(gl[0], dict) else {}
     d, _ = view.tile_pool(s)
     nb = s.get("net") if isinstance(s.get("net"), dict) else None
-    return {"cpu": _num(c.get("busy"), None), "sys": _num(c.get("sys"), None), "gpu": _num(g.get("util"), None),
-            "gfull": g.get("src") == "ioreport", "gmem": _num(g.get("mem_gb"), None),
-            "disk": _num(d.get("free_gb"), None) if d else _num(s.get("disk_free_gb"), None),
+    return {"cpu": num_or(c.get("busy"), None), "sys": num_or(c.get("sys"), None), "gpu": num_or(g.get("util"), None),
+            "gfull": g.get("src") == "ioreport", "gmem": num_or(g.get("mem_gb"), None),
+            "disk": num_or(d.get("free_gb"), None) if d else num_or(s.get("disk_free_gb"), None),
             "nd": _f32(view.net_rate(nb, "down_mbps")), "nu": _f32(view.net_rate(nb, "up_mbps")),
             "nf": bool(nb) and nb.get("src") == "flows", "nk": view.net_key(nb)}
 
@@ -230,12 +230,12 @@ def resource_facts(model, s):
     gl = s.get("gpu") if isinstance(s.get("gpu"), list) else []
     g = gl[0] if gl and isinstance(gl[0], dict) else {}
     d, _ = view.tile_pool(s)
-    busy, sys_ = _num(c.get("busy"), None), _num(c.get("sys"), None)
+    busy, sys_ = num_or(c.get("busy"), None), num_or(c.get("sys"), None)
     nd, nu, _ = view.net_pools(s)
     nb = s.get("net") if isinstance(s.get("net"), dict) else None
-    rf = {"n": _num(c.get("n"), None), "sys": sys_, "user": busy - (sys_ or 0.0) if busy is not None else None,
-          "util": _num(g.get("util"), None), "full": g.get("src") == "ioreport", "gmem": _num(g.get("mem_gb"), None),
-          "free": _num(d.get("free_gb"), None) if d else _num(s.get("disk_free_gb"), None),
+    rf = {"n": num_or(c.get("n"), None), "sys": sys_, "user": busy - (sys_ or 0.0) if busy is not None else None,
+          "util": num_or(g.get("util"), None), "full": g.get("src") == "ioreport", "gmem": num_or(g.get("mem_gb"), None),
+          "free": num_or(d.get("free_gb"), None) if d else num_or(s.get("disk_free_gb"), None),
           "pool": str(d.get("name") or d.get("id") or "") if d else None,
           "pool_id": d.get("id") if d and isinstance(d.get("id"), str) else None,
           # the network (NET 12.15): its figures each way, what of the download agents can share, the rates now
@@ -282,7 +282,7 @@ def readings(s):
     """What the frame shows of a sample."""
     p = s.get("pressure")
     pressure = {1: "Normal", 2: "Warning", 4: "Critical"}.get(p, "Normal") if isinstance(p, int) else "Normal"
-    groups = [(str(x.get("name") or "?"), _num(x.get("mb")) / 1024.0, int(_num(x.get("n"), 1)))
+    groups = [(str(x.get("name") or "?"), num_or(x.get("mb")) / 1024.0, int(num_or(x.get("n"), 1)))
               for x in _list(s.get("groups")) if isinstance(x, dict)]
     claude = []
     for x in _list(s.get("claude")):
@@ -291,28 +291,28 @@ def readings(s):
             home = os.path.expanduser("~")
             cwd = str(x.get("cwd") or "?")
             cwd = "~" + cwd[len(home):] if home != "/" and cwd.startswith(home + "/") else cwd
-            claude.append((x.get("pid"), cwd, _num(x.get("mb")) / 1024.0, int(_num(x.get("n"), 1)),
-                           "%s %.1fG" % (big.get("name"), _num(big.get("mb")) / 1024.0) if big.get("name") else ""))
-    top = [(int(_num(x.get("pid"), 0)), str(x.get("name") or "?"), _num(x.get("mb")) / 1024.0, str(x.get("g") or ""),
-            int(_num(x.get("s"), 0)) if x.get("s") is not None else None)
+            claude.append((x.get("pid"), cwd, num_or(x.get("mb")) / 1024.0, int(num_or(x.get("n"), 1)),
+                           "%s %.1fG" % (big.get("name"), num_or(big.get("mb")) / 1024.0) if big.get("name") else ""))
+    top = [(int(num_or(x.get("pid"), 0)), str(x.get("name") or "?"), num_or(x.get("mb")) / 1024.0, str(x.get("g") or ""),
+            int(num_or(x.get("s"), 0)) if x.get("s") is not None else None)
            for x in _list(s.get("top"))[:25] if isinstance(x, dict)]
     a = s.get("away") if isinstance(s.get("away"), dict) else {}
-    ram, app, wired, comp = (_num(s.get(k)) for k in ("ram_gb", "app_gb", "wired_gb", "compressed_gb"))
-    out = dict(app=app, comp=comp, wired=wired, swap=_num(s.get("swap_used_gb")), swap_total=_num(s.get("swap_total_gb")),
-               ram=ram, disk=_num(s.get("disk_free_gb")),
-               idle=None if _num(a.get("idle_s"), None) is None else int(a["idle_s"]),  # None: not known (Linux)
+    ram, app, wired, comp = (num_or(s.get(k)) for k in ("ram_gb", "app_gb", "wired_gb", "compressed_gb"))
+    out = dict(app=app, comp=comp, wired=wired, swap=num_or(s.get("swap_used_gb")), swap_total=num_or(s.get("swap_total_gb")),
+               ram=ram, disk=num_or(s.get("disk_free_gb")),
+               idle=None if num_or(a.get("idle_s"), None) is None else int(a["idle_s"]),  # None: not known (Linux)
                display_on=a.get("display_on") if isinstance(a.get("display_on"), bool) else None,
                pressure=pressure, free=max(0.0, ram - app - wired - comp),
                unowned=s.get("unowned_gb") if isinstance(s.get("unowned_gb"), (int, float)) else None,
-               procs=int(_num(s.get("procs"), 0)) or None, groups=groups, claude=claude, top=top)
+               procs=int(num_or(s.get("procs"), 0)) or None, groups=groups, claude=claude, top=top)
     # the busiest names on the internet line and its processes (NET 12.16: the `a` panel with the network shown)
     # a name's process count 1 … 9999 as the app clamps it (another machine's value may be anything: 1e300, N4-3)
-    nn = [(str(x.get("name") or "?"), _num(view.net_rate(x, "down")), _num(view.net_rate(x, "up")),
-           int(min(max(_num(x.get("n"), 1), 1), 9999))) for x in _list(s.get("net_names"))[:5] if isinstance(x, dict)]
+    nn = [(str(x.get("name") or "?"), num_or(view.net_rate(x, "down")), num_or(view.net_rate(x, "up")),
+           int(min(max(num_or(x.get("n"), 1), 1), 9999))) for x in _list(s.get("net_names"))[:5] if isinstance(x, dict)]
     if nn:
         out["net_names"] = [(n, d + u, k, d, u) for n, d, u, k in sorted(nn, key=lambda x: -(x[1] + x[2]))]
-        out["top_net"] = [(int(_num(x.get("pid"), 0)), str(x.get("name") or "?"), _num(view.net_rate(x, "down")),
-                           _num(view.net_rate(x, "up")), str(x.get("g") or ""))
+        out["top_net"] = [(int(num_or(x.get("pid"), 0)), str(x.get("name") or "?"), num_or(view.net_rate(x, "down")),
+                           num_or(view.net_rate(x, "up")), str(x.get("g") or ""))
                           for x in _list(s.get("top_net"))[:8] if isinstance(x, dict)]
     if s.get("os") == "linux":
         out["linux"] = linux_facts(s)
@@ -336,19 +336,19 @@ def linux_facts(s):
     zram, zswap = ms.get("zram") is True, ms.get("zswap") is True
 
     def pct(x, default=None):       # a share in %: a mirror's file is another machine's, so bounded here
-        v = _num(x, None)
+        v = num_or(x, None)
         return default if v is None else min(max(v, 0.0), 100.0)
     some = pct(p.get("mem_some"))
     f = dict(desktop=m.get("kind") in ("desktop", "laptop"), psi=ms.get("psi") is not False and some is not None,
              some=some, full=pct(p.get("mem_full"), 0.0), comp=zram or zswap,
              limit=pct(lim.get("some"), 0.0), limit_who=next((str(c)[:64] for c in _list(lim.get("cgroups"))), None),
-             cgroup=sc.get("kind") == "cgroup", host=_num(sc.get("host_ram_gb"), None),
+             cgroup=sc.get("kind") == "cgroup", host=num_or(sc.get("host_ram_gb"), None),
              all_procs=d.get("all_procs") is not False and ms.get("all_procs") is not False,
              free_pct=pct(s.get("free_pct")), kills=ms.get("kills") if isinstance(ms.get("kills"), str) else None)
-    f["swapfiles"] = int(min(max(_num(s.get("swapfiles"), 0), 0), 999))   # (the legend's Swap: as LinuxTab.Facts)
-    f["zram_only"] = zram and not zswap and not f["swapfiles"] and _num(s.get("swap_total_gb")) < 0.05
-    if f["zram_only"] and all(_num(lx.get(k), None) is not None for k in ("zram_disk_gb", "kswap_total_gb", "kswap_free_gb")):
-        f["zram"] = (max(0.0, lx["kswap_total_gb"] - lx["kswap_free_gb"] - _num(s.get("swap_used_gb"))), lx["zram_disk_gb"])
+    f["swapfiles"] = int(min(max(num_or(s.get("swapfiles"), 0), 0), 999))   # (the legend's Swap: as LinuxTab.Facts)
+    f["zram_only"] = zram and not zswap and not f["swapfiles"] and num_or(s.get("swap_total_gb")) < 0.05
+    if f["zram_only"] and all(num_or(lx.get(k), None) is not None for k in ("zram_disk_gb", "kswap_total_gb", "kswap_free_gb")):
+        f["zram"] = (max(0.0, lx["kswap_total_gb"] - lx["kswap_free_gb"] - num_or(s.get("swap_used_gb"))), lx["zram_disk_gb"])
     return f
 
 
@@ -380,17 +380,17 @@ def _card_summary(summ):
     mk = summ.get("most_killed") if isinstance(summ.get("most_killed"), dict) else {}
     return {"peak_pressure": str(summ["peak_pressure"])[:20] if isinstance(summ.get("peak_pressure"), str) else None,
             "peak_at": str(summ["peak_at"])[:32] if isinstance(summ.get("peak_at"), str) else None,
-            "max_swap_used_gb": _num(summ.get("max_swap_used_gb"), None),
-            "max_swap_total_gb": _num(summ.get("max_swap_total_gb"), None),
-            "most_killed": [(str(k)[:40], int(_num(v, 0))) for k, v in list(mk.items())[:4]],
+            "max_swap_used_gb": num_or(summ.get("max_swap_used_gb"), None),
+            "max_swap_total_gb": num_or(summ.get("max_swap_total_gb"), None),
+            "most_killed": [(str(k)[:40], int(num_or(v, 0))) for k, v in list(mk.items())[:4]],
             "risers": pairs(summ.get("group_risers"), "name",
-                            lambda x: _num(x.get("rise_mb"), None) and _num(x.get("rise_mb")) / 1024.0, 3),
-            "on_top": pairs(summ.get("groups_at_peak"), "name", lambda x: _num(x.get("mb")) / 1024.0, 4),
-            "sessions": pairs(summ.get("claude_at_peak"), "cwd", lambda x: _num(x.get("mb")) / 1024.0, 2),
-            "away_fraction": _num(summ.get("away_fraction"), None),
-            "cpu": _num(summ.get("max_cpu_busy"), None), "cpu_n": _num(summ.get("cpu_n"), None),
-            "gpu_util": _num(summ.get("max_gpu_util"), None), "gpu_busy": _num(summ.get("max_gpu_busy"), None),
-            "data_free": _num((summ.get("min_free_gb") if isinstance(summ.get("min_free_gb"), dict) else {}).get("data"),
+                            lambda x: num_or(x.get("rise_mb"), None) and num_or(x.get("rise_mb")) / 1024.0, 3),
+            "on_top": pairs(summ.get("groups_at_peak"), "name", lambda x: num_or(x.get("mb")) / 1024.0, 4),
+            "sessions": pairs(summ.get("claude_at_peak"), "cwd", lambda x: num_or(x.get("mb")) / 1024.0, 2),
+            "away_fraction": num_or(summ.get("away_fraction"), None),
+            "cpu": num_or(summ.get("max_cpu_busy"), None), "cpu_n": num_or(summ.get("cpu_n"), None),
+            "gpu_util": num_or(summ.get("max_gpu_util"), None), "gpu_busy": num_or(summ.get("max_gpu_busy"), None),
+            "data_free": num_or((summ.get("min_free_gb") if isinstance(summ.get("min_free_gb"), dict) else {}).get("data"),
                               None)}
 
 
@@ -405,8 +405,8 @@ def incident_of(inc, iid, d=None):
     rid = str(inc.get("id") or iid)
     report = os.path.join(d, iid, "report.html") if d else None
     return dict(id=rid if INCIDENT_ID.match(rid) else iid, start=float(inc["start"]),
-                end=_num(inc.get("end"), None) if isinstance(inc.get("end"), (int, float)) else None,
-                open=inc.get("open") is True, kills=int(_num(summ.get("jetsam_kills"), 0)),
+                end=num_or(inc.get("end"), None) if isinstance(inc.get("end"), (int, float)) else None,
+                open=inc.get("open") is True, kills=int(num_or(summ.get("jetsam_kills"), 0)),
                 desc=reasons[0] if reasons else "", reasons=[r for r in reasons if r][:3], nreasons=len(reasons),
                 summary=_card_summary(summ), dir=os.path.join(d, iid) if d else None,
                 report=report if report and os.path.isfile(report) else None, quiet=inc.get("quiet") is True)
@@ -528,7 +528,7 @@ def event_text(e):
     k = e.get("kind")
 
     def num(key):
-        return _num(e.get(key))
+        return num_or(e.get(key))
     if k == "pressure_change":
         return "pressure %s → %s" % (_word(PRESSURE_WORD, e.get("old"), e.get("old")), _word(PRESSURE_WORD, e.get("new"), e.get("new")))
     if k == "pressure_flapping":
@@ -546,7 +546,7 @@ def event_text(e):
     if k == "unowned_memory_cleared":
         return "unowned memory cleared"
     if k == "disk_low":
-        if isinstance(e.get("name"), str) and _num(e.get("free_gb"), None) is not None:
+        if isinstance(e.get("name"), str) and num_or(e.get("free_gb"), None) is not None:
             return "disk low: %s %.1f GB free" % (e["name"], num("free_gb"))
         return "disk low: %.1f GB free" % num("disk_free_gb")
     if k == "disk_filling":
@@ -554,7 +554,7 @@ def event_text(e):
     if k == "volume":
         return "disk %s: %s" % (_word(VOLUME_WORD, e.get("what"), "changed"), _vol_name(e))
     if k == "thermal":
-        return "thermal %s → %s" % tuple(oomph.THERMAL.get(int(_num(e.get(x), -1)), "?") for x in ("old", "new"))
+        return "thermal %s → %s" % tuple(oomph.THERMAL.get(int(num_or(e.get(x), -1)), "?") for x in ("old", "new"))
     if k == "cpu_saturated":
         return "cores saturated: %.1f of %.0f busy for %.0f min" % (num("busy"), num("n"), num("minutes"))
     if k == "cpu_saturated_cleared":
@@ -578,7 +578,7 @@ def chart_event(e, memo=None):
     """One line of events.jsonl as the app's ChartEvent has it (None: not shown): a view.ChartEv of t,
     kind, text, alarming, and what the hover card adds up (kills, top, seconds). `memo` shares the
     strings that repeat (kinds and words) between the events of one load."""
-    if not isinstance(e, dict) or _num(e.get("t"), None) is None:
+    if not isinstance(e, dict) or num_or(e.get("t"), None) is None:
         return None
     try:
         text = event_text(e)
@@ -594,9 +594,9 @@ def chart_event(e, memo=None):
     else:
         top = e.get("top") if kind == "jetsam" and isinstance(e.get("top"), dict) else {}   # (jetsam's is added up)
         top = {str(k)[:64]: v for k, v in list(top.items())[:32] if isinstance(v, int) and not isinstance(v, bool)}
-        kills = int(_num(e.get("kills")))
+        kills = int(num_or(e.get("kills")))
     return view.ChartEv(float(e["t"]), kind, text, kind in ALARMING and not oomph.calm_event(e), kills, top or None,
-                        _num(e.get("seconds")) or 0)
+                        num_or(e.get("seconds")) or 0)
 
 
 def load_events(log_dir, n=40, chart=False):
@@ -639,7 +639,7 @@ def load_reservations(now, with_state=False):
     if not with_state:
         return res, None
     st = (v.get("ledger") or {}).get("state")
-    st = {k: _num(st.get(k), None) for k in ("free_gb", "margin_gb")} if isinstance(st, dict) else {}
+    st = {k: num_or(st.get(k), None) for k in ("free_gb", "margin_gb")} if isinstance(st, dict) else {}
     return res, None, st
 
 
@@ -651,7 +651,7 @@ def ledger_figures(st, s):
         if s and not isinstance(st.get("free_gb"), (int, float)):
             st["free_gb"] = oomph.free_physical_gb(s)
         if s and not isinstance(st.get("margin_gb"), (int, float)):
-            st["margin_gb"] = s["margin_gb"] if _num(s.get("margin_gb"), None) is not None else oomph.margin_for(s)
+            st["margin_gb"] = s["margin_gb"] if num_or(s.get("margin_gb"), None) is not None else oomph.margin_for(s)
     except (KeyError, TypeError, ValueError):
         pass
     return st
@@ -694,7 +694,7 @@ def load_model(span="24h", now=None, log_dir=None, live=True, rv=None):
                 s = None
     else:
         d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
-        interval = _num(d.get("interval"), 30) or 30
+        interval = num_or(d.get("interval"), 30) or 30
         if now - s["t"] > 3 * interval + 15:
             logger, logger_t = "silent", s["t"]
     sp = view.SPANS.get(span)
@@ -1079,7 +1079,7 @@ class Feed:
                 first, pv = (live[0]["t"] if live else None), None
         elif s is not None:
             d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
-            interval = _num(d.get("interval"), 30) or 30
+            interval = num_or(d.get("interval"), 30) or 30
             if now - s["t"] > 3 * interval + 15:
                 logger, logger_t = "silent", s["t"]
         cur = readings(s) if s else None
@@ -1175,7 +1175,7 @@ def cur_summary(c, now):
     if not isinstance(c, dict) or not oomph._t(c.get("t")):
         return None
     d = c.get("daemon") if isinstance(c.get("daemon"), dict) else {}
-    interval = _num(d.get("interval"), 30) or 30
+    interval = num_or(d.get("interval"), 30) or 30
     inc = d.get("incident")
     return dict(pressure=_pressure(c), t=float(c["t"]), interval=interval, silent=now - c["t"] > 3 * interval + 15,
                 incident=inc if isinstance(inc, str) and inc else None)
@@ -1220,7 +1220,7 @@ class Machines:
         with self.hidden_lock:
             hidden = set(self.hidden)
         pinned = [e for e in self.entries if e["pinned"] and not e.get("forgetting") and e["mid"] not in hidden]
-        return sorted(pinned, key=lambda e: (_num(e.get("order"), 0), _num(e.get("added"), 0)))[:view.MAX_TABS]
+        return sorted(pinned, key=lambda e: (num_or(e.get("order"), 0), num_or(e.get("added"), 0)))[:view.MAX_TABS]
 
     def refresh(self, wall):
         changed = False
@@ -1279,7 +1279,7 @@ class Machines:
             return False
         if st.get("state") == "idle":
             return st.get("was") == "live"
-        upd = _num(st.get("updated"), None)
+        upd = num_or(st.get("updated"), None)
         return st.get("state") in ("live", "catching_up") and upd is not None and wall - upd < view.LIVE_FRESH_S
 
     def reopen(self, wall):
@@ -1290,7 +1290,7 @@ class Machines:
         S, mid = self.S, e["mid"]
         f = lambda n: self.files.get((mid, n)) if isinstance(self.files.get((mid, n)), dict) else {}
         st, sy, mj = f("status.json"), f("sync.json"), f("machine.json")
-        off = _num(sy.get("offset_s"), 0.0)
+        off = num_or(sy.get("offset_s"), 0.0)
         off = off if abs(off) < 366 * 86400 else 0.0
         have = [s_ for s_ in (sy.get("have") or []) if S._span(s_)] if isinstance(sy.get("have"), list) else []
         gone = [s_ for s_ in (sy.get("gone") or []) if S._span(s_)] if isinstance(sy.get("gone"), list) else []
@@ -1303,7 +1303,7 @@ class Machines:
                     status=st, pid_alive=self.alive.get(mid, False), cur=cur_summary(f("current.json"), wall + off),
                     sync=dict(offset_s=off, synced=sy.get("synced") if isinstance(sy.get("synced"), dict) else {},
                               have=[tuple(x) for x in have], gone=[tuple(x) for x in gone],
-                              oldest=_num(sy.get("oldest") if sy.get("oldest") is not None else mj.get("oldest"), None)),
+                              oldest=num_or(sy.get("oldest") if sy.get("oldest") is not None else mj.get("oldest"), None)),
                     known=have[-1][1] if have else None, opened=self.opened.get(mid),
                     version=net_clean(version, 24), system=net_clean(system, 24), os=e.get("os"))
 
@@ -3150,7 +3150,7 @@ class App:
                 short = view.fit(name.split(".")[0] if not self.S._is_ip(name) else name, 32)
                 about = (" %s " % view.MIDDOT).join(x for x in (
                     mm.get("os_version") if isinstance(mm.get("os_version"), str) else None,
-                    "%.0f GB" % mm["ram_gb"] if _num(mm.get("ram_gb"), None) else None,
+                    "%.0f GB" % mm["ram_gb"] if num_or(mm.get("ram_gb"), None) else None,
                     "%s %s" % (oomph.CMD, mm["version"]) if isinstance(mm.get("version"), str) else None) if x)
                 self.ui["overlay"] = {"kind": "name", "mid": mm["mid"], "name": view.fit(name, 32), "text": short,
                                       "text0": short, "fresh": True, "about": view.fit(about, 60)}

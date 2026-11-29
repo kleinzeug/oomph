@@ -372,13 +372,13 @@ def _avail(s):
     """What is available on a Linux machine (03 §3.9): oomph.available_gb, rounded; None where it is not a
     finite figure (a mirror's sample is another machine's: no NaN or inf reaches the provider)."""
     v = oomph.available_gb(s)
-    return round(v, 1) if oomph._fin(v) else None
+    return round(v, 1) if oomph._finite(v) else None
 
 
 def _stall(bucket):
     """The highest stall time of a step (PSI's memory "some" over 10 s, in %), None where it is not measured.
     Finite numbers only, as _Summary.add takes them (the tool result is strict JSON)."""
-    v = [x["psi"]["mem_some"] for x in bucket if isinstance(x.get("psi"), dict) and oomph._fin(x["psi"].get("mem_some"))]
+    v = [x["psi"]["mem_some"] for x in bucket if isinstance(x.get("psi"), dict) and oomph._finite(x["psi"].get("mem_some"))]
     return max(v) if v else None
 
 

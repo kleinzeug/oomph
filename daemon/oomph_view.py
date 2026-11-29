@@ -1263,7 +1263,7 @@ def selection_apply(sel, focus, gesture, res, avail):
     return shown, focus, "none"
 
 
-def _n(x):
+def num_or_none(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
 
 
@@ -1296,7 +1296,7 @@ def tile_pool(s):
     """The pool the Disk tile shows: the one that holds the home folder or the temp directory, else the
     first watched one, else the first; None for a sample without `disks` (the tile reads disk_free_gb)."""
     pools = [d for d in (s.get("disks") if isinstance(s.get("disks"), list) else []) if isinstance(d, dict)
-             and _n(d.get("free_gb")) is not None]
+             and num_or_none(d.get("free_gb")) is not None]
     for want in (lambda d: any(r in ("home", "tmp") for r in (d.get("roles") if isinstance(d.get("roles"), list) else [])),
                  lambda d: d.get("watch") is True, lambda d: True):
         for d in pools:
@@ -1309,7 +1309,7 @@ def _busiest(rows, key):
     """The biggest consumer by name: rows grouped by app (`g`, else the name), summed."""
     tot, order = {}, []
     for x in rows if isinstance(rows, list) else []:
-        if isinstance(x, dict) and _n(x.get(key)) is not None:
+        if isinstance(x, dict) and num_or_none(x.get(key)) is not None:
             name = str(x.get("g") or x.get("name") or "")
             if name and name not in tot:
                 order.append(name)
@@ -1345,7 +1345,7 @@ def linux_memory(s, t, used, ram, groups):
     name = next((str(x.get("name")) for x in groups if isinstance(x, dict) and x.get("name")), None)
     t["top"] = linux_group(name) if seen and name else None
     p = s.get("psi") if isinstance(s.get("psi"), dict) else {}
-    some, full = _n(p.get("mem_some")), _n(p.get("mem_full")) or 0.0
+    some, full = num_or_none(p.get("mem_some")), num_or_none(p.get("mem_full")) or 0.0
     if t["flag"] is None and m.get("kind") not in ("desktop", "laptop") and ms.get("psi") is not False \
             and some is not None and (some >= 10 or full >= 5):
         t["flag"] = "stalled"
@@ -1362,8 +1362,8 @@ def tiles(s, cap, waiting=None, recent=None, hint=False):
     of rank 1 to 6."""
     waiting = waiting or {}
     out = {}
-    ram = _n(s.get("ram_gb")) or 0.0
-    used = sum(_n(s.get(k)) or 0.0 for k in ("app_gb", "wired_gb", "compressed_gb"))
+    ram = num_or_none(s.get("ram_gb")) or 0.0
+    used = sum(num_or_none(s.get(k)) or 0.0 for k in ("app_gb", "wired_gb", "compressed_gb"))
     lv = cap.get("memory", 0)
     groups = s.get("groups") if isinstance(s.get("groups"), list) else []
     out["memory"] = {"reading": "%.1f / %.0f GB" % (used, ram), "short": "%.1f/%.0f GB" % (used, ram),
@@ -1373,8 +1373,8 @@ def tiles(s, cap, waiting=None, recent=None, hint=False):
     if s.get("os") == "linux":
         linux_memory(s, out["memory"], used, ram, groups)
     c = s.get("cpu") if isinstance(s.get("cpu"), dict) else {}
-    n, busy = _n(c.get("n")), _n(c.get("busy"))
-    flag = "throttled" if (_n(c.get("therm")) or 0) >= 2 else "busy" if n and busy is not None and busy >= 0.9 * n \
+    n, busy = num_or_none(c.get("n")), num_or_none(c.get("busy"))
+    flag = "throttled" if (num_or_none(c.get("therm")) or 0) >= 2 else "busy" if n and busy is not None and busy >= 0.9 * n \
         else None
     out["cpu"] = {"reading": "%.1f / %d cores" % (busy, n) if n and busy is not None else "–",
                   "short": "%.1f/%d" % (busy, n) if n and busy is not None else None,
@@ -1382,7 +1382,7 @@ def tiles(s, cap, waiting=None, recent=None, hint=False):
                   "top": _busiest(s.get("top_cpu"), "cpu")}
     gl = s.get("gpu") if isinstance(s.get("gpu"), list) else []
     g = gl[0] if gl and isinstance(gl[0], dict) else {}
-    util, mem, full = _n(g.get("util")), _n(g.get("mem_gb")), g.get("src") == "ioreport"
+    util, mem, full = num_or_none(g.get("util")), num_or_none(g.get("mem_gb")), g.get("src") == "ioreport"
     reading = "–"
     if util is not None:
         reading = "%.0f %%%s" % (util, "" if full else " busy") + (" · %.1f GB" % mem if mem is not None else "")
@@ -1391,7 +1391,7 @@ def tiles(s, cap, waiting=None, recent=None, hint=False):
                   "flag": "busy" if full and util is not None and util >= 90 else None, "level": 0,
                   "top": _busiest(s.get("top_gpu"), "gpu")}
     d, pools = tile_pool(s)
-    free = _n(d.get("free_gb")) if d else _n(s.get("disk_free_gb"))
+    free = num_or_none(d.get("free_gb")) if d else num_or_none(s.get("disk_free_gb"))
     dl = cap.get("disk", 0)
     flag = "critical" if dl == 2 else "low" if dl == 1 else None
     if flag is None:
@@ -1404,7 +1404,7 @@ def tiles(s, cap, waiting=None, recent=None, hint=False):
     reading = "–" if free is None else "%.0f GB free" % free
     if d is not None and len(pools) > 1:
         reading += " · " + mid_fit(d.get("name") or d.get("id") or "?", 12)
-    total = _n(d.get("total_gb")) if d else None
+    total = num_or_none(d.get("total_gb")) if d else None
     out["disk"] = {"reading": reading, "short": "–" if free is None else "%.0f GB" % free,
                    "meter": min(1.0, free / total) if free is not None and total else 0.0,
                    "flag": flag, "level": dl, "top": _busiest(s.get("top_io"), "w")}
@@ -1440,7 +1440,7 @@ def mbps(x):
 
 
 def _fig(x, lo, hi):
-    x = _n(x)
+    x = num_or_none(x)
     return x if x is not None and lo <= x <= hi else None
 
 
@@ -1554,7 +1554,7 @@ def axis_start(oldest, first_point, now):
 
 def net_scale(top):
     """The network chart's scale (12.15): 0 to the first 1, 2, 5 × 10ⁿ Mbit/s at or above `top`, at least 1."""
-    top = max(_n(top) or 0.0, 1.0)
+    top = max(num_or_none(top) or 0.0, 1.0)
     e = 10 ** math.floor(math.log10(top))
     return next(m * e for m in (1, 2, 5, 10) if m * e >= top - 1e-9)
 
@@ -2662,7 +2662,7 @@ def band_top(tallest, k, line=None):
     disk go on in steps up to 64 TB; the network's what the line has to share (`line`: its figure less the margin,
     NET 12.15: a block's height is got / (cap − margin)), else net_scale's steps."""
     if k == "net":
-        return line if _n(line) is not None and line >= max(tallest, 1.0) else net_scale(tallest)
+        return line if num_or_none(line) is not None and line >= max(tallest, 1.0) else net_scale(tallest)
     if k == "disk" and tallest > 256:
         return next((t for t in (384, 512, 768, 1024, 1536, 2048, 3072, 4096, 8192, 16384, 32768, 65536)
                      if t >= tallest), tallest)

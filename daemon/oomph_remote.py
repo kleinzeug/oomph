@@ -67,13 +67,13 @@ def _retype(v, key, top, depth=0, parent=None):
         return oomph._NOT
     if key == "user":  # cpu.user is a share of time; daemon.user (a Linux logger's account) and the rest names
         if parent == "cpu":
-            return v if v is None or oomph._fin(v) else oomph._NOT
+            return v if v is None or oomph._finite(v) else oomph._NOT
         return v if v is None or isinstance(v, str) else oomph._NOT
     if key in ("from", "to"):  # net.quota's period as times; an incident summary's window as ISO text
-        return v if v is None or isinstance(v, str) or oomph._fin(v) else oomph._NOT
+        return v if v is None or isinstance(v, str) or oomph._finite(v) else oomph._NOT
     if key == "measures":  # the logger's words for how it measures: names of methods, flags (daemon.machine)
         return {k: x for k, x in list(v.items())[:64] if isinstance(k, str) and (
-            x is None or isinstance(x, (str, bool)) or oomph._fin(x))} if isinstance(v, dict) else oomph._NOT
+            x is None or isinstance(x, (str, bool)) or oomph._finite(x))} if isinstance(v, dict) else oomph._NOT
     if top and key in TYPED_DICT or not top and key in TYPED_DICT - {"cpu"}:
         if not isinstance(v, dict):
             return oomph._NOT
@@ -85,7 +85,7 @@ def _retype(v, key, top, depth=0, parent=None):
     elif key in TYPED_INT:
         return v if v is None or isinstance(v, int) and not isinstance(v, bool) and abs(v) < 2 ** 53 else oomph._NOT
     elif key in TYPED_NUM or key.endswith("_gb"):
-        return v if v is None or oomph._fin(v) else oomph._NOT
+        return v if v is None or oomph._finite(v) else oomph._NOT
     elif key in TYPED_STR:
         return v if v is None or isinstance(v, str) else oomph._NOT
     elif key in TYPED_BOOL:
@@ -99,7 +99,7 @@ def _retype(v, key, top, depth=0, parent=None):
         items = [_retype_dict(x, depth + 1, key) if isinstance(x, dict) else _retype(x, "", False, depth + 1) for x in v[:4096]]
         return [x for x in items if x is not oomph._NOT and (not need or isinstance(x, dict) and
                                                        all(x.get(k) is not None for k in need))]
-    return v if v is None or isinstance(v, (str, bool)) or oomph._fin(v) else oomph._NOT
+    return v if v is None or isinstance(v, (str, bool)) or oomph._finite(v) else oomph._NOT
 
 
 def _retype_dict(v, depth, parent=None):
@@ -148,7 +148,7 @@ def typed_current(s):
     """typed_sample of a current sample, or None when one of what it is judged by (TYPED_CURRENT) is
     missing, or its pressure is not a level."""
     s = typed_sample(s)
-    ok = s is not None and all(oomph._fin(s.get(k)) for k in TYPED_CURRENT) and \
+    ok = s is not None and all(oomph._finite(s.get(k)) for k in TYPED_CURRENT) and \
         isinstance(s["pressure"], int) and 0 <= s["pressure"] <= 4
     return s if ok else None
 
@@ -179,7 +179,7 @@ def _typed_summary(summ):
     out = {}
     for k, v in summ.items():
         if k == "min_free_gb":
-            v = {d: x for d, x in list(v.items())[:64] if isinstance(d, str) and oomph._fin(x)} \
+            v = {d: x for d, x in list(v.items())[:64] if isinstance(d, str) and oomph._finite(x)} \
                 if isinstance(v, dict) else oomph._NOT
         elif k == "onset" and isinstance(v, dict):
             p = v.get("pressure")

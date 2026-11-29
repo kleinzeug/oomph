@@ -756,9 +756,9 @@ class _Risers:
             if p["mb"] > r[1]:
                 r[1], r[2] = p["mb"], s["t"]
             if s.get("cpu") is not None:        # a sample of 1.9.1 or newer: a rate it omits is zero
-                r[5] = _more(r[5], p["cpu"] if _fin(p.get("cpu")) else 0.0)
+                r[5] = _more(r[5], p["cpu"] if _finite(p.get("cpu")) else 0.0)
             if s.get("gpu"):
-                r[6] = _more(r[6], p["gpu"] if _fin(p.get("gpu")) else 0.0)
+                r[6] = _more(r[6], p["gpu"] if _finite(p.get("gpu")) else 0.0)
 
     def result(self, limit=10):
         rows = []
@@ -802,22 +802,24 @@ def _peak_key(s):
     return (s.get("pressure", 0), s.get("swap_used_gb", 0), s.get("app_gb", 0) + s.get("compressed_gb", 0))
 
 
-def _fin(x):
+def _finite(x):
+    """A finite number, not a bool, of any size (CLI-A-9: the number checks are _finite, _num with a range, and
+    num_or_none for the value itself; _t, _pid and _int are the narrower ones)."""
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
 def available_gb(s):
     """What is available on a Linux machine (03 §3.9, the canonical figure): RAM less app, kernel and
     compressed memory; None where the sample has no RAM figure."""
-    if not _fin(s.get("ram_gb")):
+    if not _finite(s.get("ram_gb")):
         return None
-    return max(0.0, s["ram_gb"] - sum(s[k] for k in ("app_gb", "wired_gb", "compressed_gb") if _fin(s.get(k))))
+    return max(0.0, s["ram_gb"] - sum(s[k] for k in ("app_gb", "wired_gb", "compressed_gb") if _finite(s.get(k))))
 
 
 def cpu_busy(s):
     """(cores busy, cores) of a sample, or None: a sample before 1.9.1, or the first after a gap."""
     c = s.get("cpu")
-    if isinstance(c, dict) and _fin(c.get("busy")):
+    if isinstance(c, dict) and _finite(c.get("busy")):
         return c["busy"], c.get("n") if isinstance(c.get("n"), int) and not isinstance(c.get("n"), bool) else None
     return None
 
@@ -831,8 +833,8 @@ def gpu_reading(s):
     g = g[0] if isinstance(g, list) and g and isinstance(g[0], dict) else None
     if g is None:
         return None
-    mem = g.get("mem_gb") if _fin(g.get("mem_gb")) else None
-    if not _fin(g.get("util")):
+    mem = g.get("mem_gb") if _finite(g.get("mem_gb")) else None
+    if not _finite(g.get("util")):
         return (None, None, mem) if mem is not None else None
     return ("util" if g.get("src") == "ioreport" else "busy", g["util"], mem)
 
@@ -840,7 +842,7 @@ def gpu_reading(s):
 def disk_pools_of(s):
     """The pools of a sample's disks block that have an id and a free space."""
     d = s.get("disks")
-    return [p for p in d if isinstance(p, dict) and isinstance(p.get("id"), str) and _fin(p.get("free_gb"))] \
+    return [p for p in d if isinstance(p, dict) and isinstance(p.get("id"), str) and _finite(p.get("free_gb"))] \
         if isinstance(d, list) else []
 
 
@@ -854,7 +856,7 @@ def by_names(rows, field, n=5):
     the biggest first (a sample older than `cpu_names`, or the GPU's few rows)."""
     out = {}
     for r in rows if isinstance(rows, list) else ():
-        if isinstance(r, dict) and _fin(r.get(field)):
+        if isinstance(r, dict) and _finite(r.get(field)):
             a = out.setdefault(str(r.get("name") or "?")[:64], [0.0, 0])
             a[0] += r[field]
             a[1] += 1
@@ -863,7 +865,7 @@ def by_names(rows, field, n=5):
 
 def names_text(rows, field, fmt):
     """`yes ×14 11.8, cc1plus ×3 2.4`: grouped rows in words, a count only where a name has several."""
-    return ", ".join("%s%s %s" % (r.get("name", "?"), " ×%d" % r["n"] if _fin(r.get("n")) and r["n"] > 1 else "",
+    return ", ".join("%s%s %s" % (r.get("name", "?"), " ×%d" % r["n"] if _finite(r.get("n")) and r["n"] > 1 else "",
                                   fmt % (r.get(field) or 0)) for r in rows if isinstance(r, dict))
 
 
@@ -902,7 +904,7 @@ class _Summary:
             if av is not None:
                 self.avail = _less(self.avail, av)
             p = s.get("psi") if isinstance(s.get("psi"), dict) else {}
-            if _fin(p.get("mem_some")):
+            if _finite(p.get("mem_some")):
                 self.psi = _more(self.psi, p["mem_some"])
         self.away += is_away(s)
         self.swap = _more(self.swap, s.get("swap_used_gb", 0))
@@ -934,10 +936,10 @@ class _Summary:
         nb = s.get("net") if isinstance(s.get("net"), dict) else None
         for d in ("down", "up") if nb else ():
             v, k = nb.get(d + "_mbps"), d if nb.get("src") == "flows" else "if_" + d
-            if _fin(v) and v >= 0 and (k not in self.net or v > self.net[k][0]):
+            if _finite(v) and v >= 0 and (k not in self.net or v > self.net[k][0]):
                 self.net[k] = (v, s)
         for w in s.get("top_io") or () if isinstance(s.get("top_io"), list) else ():
-            if isinstance(w, dict) and _fin(w.get("w")) and isinstance(w.get("name"), str):
+            if isinstance(w, dict) and _finite(w.get("w")) and isinstance(w.get("name"), str):
                 k = w["name"][:64]
                 if k in self.writers or len(self.writers) < 500:
                     r = self.writers.setdefault(k, [0.0, s["t"]])
@@ -1350,7 +1352,7 @@ class _View:
         if s.get("os") == "linux":
             self.lin = True
             self.comp = self.comp or (s.get("compressed_gb") or 0) > 0
-            self.swap = self.swap or any(_fin(s.get(k)) and s[k] > 0       # as LinuxTab.Facts and oomph top
+            self.swap = self.swap or any(_finite(s.get(k)) and s[k] > 0       # as LinuxTab.Facts and oomph top
                                          for k in ("swap_total_gb", "swap_used_gb", "swapfiles"))
             a = s.get("away") if isinstance(s.get("away"), dict) else {}
             self.presence = self.presence or a.get("idle_s") is not None or a.get("display_on") is not None
@@ -1392,14 +1394,14 @@ class _View:
             if g[0]:
                 a[g[0]] = _more(a.get(g[0]), g[1])
                 self.res[g[0]] = True
-            if g[0] == "util" and _fin(g0.get("active")):
+            if g[0] == "util" and _finite(g0.get("active")):
                 a["busy"] = _more(a.get("busy"), g0["active"])
                 self.res["busy"] = True
             for k, src in (("gmem", "mem_gb"), ("galloc", "mem_alloc_gb")):
-                if _fin(g0.get(src)):
+                if _finite(g0.get(src)):
                     a[k] = _more(a.get(k), g0[src])
                     self.res["gmem"] = True
-            if _fin(g0.get("mem_limit_gb")):
+            if _finite(g0.get("mem_limit_gb")):
                 self.res["glim"] = _more(self.res.get("glim"), g0["mem_limit_gb"])
         for p in disk_pools_of(s):
             if p.get("watch") and len(self.pools) < 8 or p["id"] in self.pools:
@@ -1640,7 +1642,7 @@ def _resource_panels(view, draw, marks, bands, rng):
             draw, [("in use", lambda p: p.get("gmem"), "var(--k4)"), ("allocated", lambda p: p.get("galloc"), "var(--k5)")],
             False, marks, bands, refline=res.get("glim"), reflabel="working-set limit", height=160, **rng))
     for pid, (name, low, crit) in list(view.pools.items())[:4]:
-        refs = [(v, lab) for v, lab in ((low, "low"), (crit, "critical")) if _fin(v)]
+        refs = [(v, lab) for v, lab in ((low, "low"), (crit, "critical")) if _finite(v)]
         out.append("<h2>Free space on %s (GB)</h2><div class=card>%s</div>" % (_e(name), _svg_chart(
             draw, [("free", (lambda p, pid=pid: (p.get("free") or {}).get(pid)), "var(--k3)")], False, marks, bands,
             refs=refs, height=140, **rng)))
@@ -2044,10 +2046,10 @@ def _event_detail(e):
         name = next((e[k] for k in ("name", "mount", "pool") if isinstance(e.get(k), str) and e[k]), "a disk")
         what = e.get("what")
         return "%s %s%s" % (name, VOLUME_WHAT.get(what, "changed") if isinstance(what, str) else "changed",
-                            " (%d changes)" % e["changes"] if _fin(e.get("changes")) and e["changes"] > 1 else "")
+                            " (%d changes)" % e["changes"] if _finite(e.get("changes")) and e["changes"] > 1 else "")
     if e.get("kind") == "cpu_saturated" and isinstance(e.get("top"), dict):
         cnt = e.get("top_n") if isinstance(e.get("top_n"), dict) else {}
-        rows = [{"name": k, "cpu": v, "n": cnt.get(k)} for k, v in e["top"].items() if _fin(v)]
+        rows = [{"name": k, "cpu": v, "n": cnt.get(k)} for k, v in e["top"].items() if _finite(v)]
         e = {k: v for k, v in e.items() if k not in ("top", "top_n")}
         return ", ".join(["%s=%s" % (k, v) for k, v in e.items() if k not in ("t", "iso", "kind")] +
                          (["busiest: " + names_text(rows, "cpu", "%.1f")] if rows else []))[:300]
@@ -2185,7 +2187,7 @@ def cmd_status(c=None):
         line("disk", "%.0f GB free" % c["disk_free_gb"])
     for label, text in res + network_lines(c, True) if logger_measures(c) else ():  # `check --measure` would measure this machine
         line(label, "not in its latest sample" if REMOTE is not None and "--measure" in text else text)
-    you = ["idle %ss" % a["idle_s"]] if _n(a.get("idle_s")) is not None else []  # none on Linux (no display session)
+    you = ["idle %ss" % a["idle_s"]] if num_or_none(a.get("idle_s")) is not None else []  # none on Linux (no display session)
     you += ["display %s" % ("on" if a["display_on"] else "off")] if a.get("display_on") is not None else []
     line("you", " · ".join(you + ["locked" if a.get("locked") else "unlocked", "sleep held by %s" % (
         ", ".join(a.get("sleep_preventers") or []) or "nobody")]))
@@ -2196,7 +2198,7 @@ def cmd_status(c=None):
         print("  %6.1f GB  %s (%d)" % (g["mb"] / 1024, fit_group(g["name"], w - 19), g["n"]))
     for title, key, field, fmt in (("busiest (cores)", "top_cpu", "cpu", "%7.2f   "), ("GPU (%)", "top_gpu", "gpu", "%7.1f   "),
                                    ("writing to disk (MB/s)", "top_io", "w", "%7.2f   ")):
-        rows = [r for r in (c.get(key) or [])[:5] if isinstance(r, dict) and _n(r.get(field)) is not None]
+        rows = [r for r in (c.get(key) or [])[:5] if isinstance(r, dict) and num_or_none(r.get(field)) is not None]
         if rows:
             print("\n%s:" % title)
             for r in rows:
@@ -2245,7 +2247,7 @@ def _status_linux(c, d, age, alive, line, w):
     for g in (c.get("groups") or [])[:8]:
         print("  %6.1f GB  %s (%d)" % (g["mb"] / 1024, fit_group(term_text(g["name"]), w - 19), g["n"]))
     for title, key, field, fmt in (("busiest (cores)", "top_cpu", "cpu", "%7.2f   "), ("GPU (%)", "top_gpu", "gpu", "%7.1f   ")):
-        rows = [r for r in (c.get(key) or [])[:5] if isinstance(r, dict) and _n(r.get(field)) is not None]
+        rows = [r for r in (c.get(key) or [])[:5] if isinstance(r, dict) and num_or_none(r.get(field)) is not None]
         if rows:
             print("\n%s:" % title)
             for r in rows:
@@ -2360,7 +2362,7 @@ def cmd_report(args):
         g = (worst.get("groups") or [{}])[0]
         size = " %.1fG" % (g.get("mb", 0) / 1024)
         if lin:
-            st = [x["psi"]["mem_some"] for x in r if isinstance(x.get("psi"), dict) and _fin(x["psi"].get("mem_some"))]
+            st = [x["psi"]["mem_some"] for x in r if isinstance(x.get("psi"), dict) and _finite(x["psi"].get("mem_some"))]
             print("%-8s %-8s %6.1f %6.1f %6.1f %6.0f %5d %6s  %s%s" % (
                 datetime.datetime.fromtimestamp(r[0]["t"]).strftime("%H:%M"), PRESSURE.get(worst.get("pressure", 0)),
                 worst["app_gb"], available_gb(worst) or 0, worst["swap_used_gb"], worst["disk_free_gb"],
@@ -3409,7 +3411,7 @@ NOT_READ = "not read by the logger this time (`oomph check --measure` reads it n
 _VOL_ID = re.compile(r"vol:[0-9A-Fa-f-]{8,64}")
 
 
-def _n(x):
+def num_or_none(x):
     """A number oomph could have written, else None (samples are read from files)."""
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
 
@@ -3467,10 +3469,10 @@ def disk_rows(s, pinned=frozenset()):
     pinned pool that has none of its own."""
     out = []
     for d in s.get("disks") if isinstance(s.get("disks"), list) else []:
-        if not isinstance(d, dict) or not isinstance(d.get("id"), str) or _n(d.get("free_gb")) is None:
+        if not isinstance(d, dict) or not isinstance(d.get("id"), str) or num_or_none(d.get("free_gb")) is None:
             continue
         d = dict(d, pinned=d["id"] in pinned)
-        if d["pinned"] and not d.get("watch") and _n(d.get("total_gb")):
+        if d["pinned"] and not d.get("watch") and num_or_none(d.get("total_gb")):
             low, crit = pool_floors(d["total_gb"])
             d.update(low_gb=round(low, 1), crit_gb=round(crit, 1),
                      level="critical" if d["free_gb"] < crit else "low" if d["free_gb"] < low else "ok")
@@ -3542,10 +3544,10 @@ def resource_sample(measure=False, with_procs=False):
 
 def _gpu_text(g):
     mem = ""
-    if _n(g.get("mem_gb")) is not None:
-        mem = " · %.1f%s GB GPU memory" % (g["mem_gb"], " of %.0f" % g["mem_limit_gb"] if _n(g.get("mem_limit_gb")) else "")
+    if num_or_none(g.get("mem_gb")) is not None:
+        mem = " · %.1f%s GB GPU memory" % (g["mem_gb"], " of %.0f" % g["mem_limit_gb"] if num_or_none(g.get("mem_limit_gb")) else "")
     name = " (%s)" % term_text(str(g.get("name")))[:40] if g.get("name") else ""
-    if _n(g.get("util")) is None:
+    if num_or_none(g.get("util")) is None:
         return "not measured yet%s%s" % (mem, name)
     if g.get("src") == "ioreport":
         return "%.0f %% of full speed%s%s" % (g["util"], mem, name)
@@ -3577,12 +3579,12 @@ def resource_lines(s, pinned=frozenset(), hidden=frozenset(), io=False):
     if cpu is None:
         out.append(("cpu", off))
     else:
-        n = _n(cpu.get("n")) or 0
+        n = num_or_none(cpu.get("n")) or 0
         split = " (P %.1f · E %.1f)" % (cpu["p_busy"], cpu["e_busy"]) \
-            if _n(cpu.get("p_busy")) is not None and _n(cpu.get("e_busy")) is not None else ""
+            if num_or_none(cpu.get("p_busy")) is not None and num_or_none(cpu.get("e_busy")) is not None else ""
         th = cpu.get("therm")
-        therm = " · thermal %s" % THERMAL.get(th, th) if _n(th) else ""
-        out.append(("cpu", ("%.1f of %d cores busy%s" % (cpu["busy"], n, split) if _n(cpu.get("busy")) is not None
+        therm = " · thermal %s" % THERMAL.get(th, th) if num_or_none(th) else ""
+        out.append(("cpu", ("%.1f of %d cores busy%s" % (cpu["busy"], n, split) if num_or_none(cpu.get("busy")) is not None
                             else "%d cores · not measured yet" % n) + therm))
     gpus = s.get("gpu")
     if not isinstance(gpus, list):
@@ -3601,11 +3603,11 @@ def resource_lines(s, pinned=frozenset(), hidden=frozenset(), io=False):
             tail = " · %s" % d["level"].upper()
         if not d.get("watch"):
             tail += " · pinned" if d["pinned"] else " · not watched"
-        tot = _n(d.get("total_gb"))
+        tot = num_or_none(d.get("total_gb"))
         out.append(("disk" if first else "", "%s %s GB free%s%s" % (
             cut_middle(str(d.get("name") or d["id"]), 24), _gb(d["free_gb"]), " of %s" % _gb(tot) if tot else "", tail)))
         first = False
-    if io and isinstance(s.get("io"), dict) and _n(s["io"].get("w_mb_s")) is not None:
+    if io and isinstance(s.get("io"), dict) and num_or_none(s["io"].get("w_mb_s")) is not None:
         out.append(("io", "read %.1f MB/s · write %.1f MB/s (all processes)" % (s["io"].get("r_mb_s") or 0,
                                                                                s["io"]["w_mb_s"])))
     return out
@@ -3644,7 +3646,7 @@ def cmd_ps(args):
         note = "%s: a live reading of %s" % ("the logger is older than 1.9.1" if older else "logging is off",
                                               "every user's processes (the GPU counts them all)" if key == "top_gpu"
                                               else "every process" if os.geteuid() == 0 else "your own processes")
-    rows = [r for r in (s.get(key) or []) if isinstance(r, dict) and _n(r.get(field)) is not None][:n]
+    rows = [r for r in (s.get(key) or []) if isinstance(r, dict) and num_or_none(r.get(field)) is not None][:n]
     if key == "top":
         rows.sort(key=lambda r: -r["mb"])
     if "--json" in opts:
