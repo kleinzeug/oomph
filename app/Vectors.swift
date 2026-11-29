@@ -149,6 +149,11 @@ func chartVectors(_ path: String) -> Int32 {
     func num(_ x: Any?) -> Double { (x as? NSNumber)?.doubleValue ?? 0 }
     func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
     var out: [String: Any] = [:]
+    // every kind ChartEvent reads, with its words, whether it is alarming and the kills it adds up (PARITY-4)
+    out["event"] = cases("event").map { c -> Any in
+        guard let e = ChartEvent((c["e"] as? [String: Any]) ?? [:]) else { return NSNull() }
+        return [e.text, e.alarming, e.kills] as [Any]
+    }
     out["mapper"] = cases("mapper").map { c -> [Double] in
         let span = (c["span"] as? NSNumber)?.doubleValue
         let f = TimeAxis.mapper(now: num(c["now"]), first: num(c["first"]), lgRange: log10(span ?? 86400),

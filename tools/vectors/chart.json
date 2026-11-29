@@ -30517,5 +30517,107 @@
     "scale": 500
    }
   }
+ ],
+ "event": [
+  {
+   "e": {"kind": "pressure_change", "old": 1, "new": 4, "t": 1795180000.0},
+   "out": ["pressure normal → critical", false, 0]
+  },
+  {
+   "e": {"kind": "pressure_change", "old": 2, "new": 9, "t": 1795180000.0},
+   "out": ["pressure warning → 9", false, 0]
+  },
+  {
+   "e": {"kind": "pressure_flapping", "flips": 7, "t": 1795180000.0},
+   "out": ["pressure flapping, 7 flips", true, 0]
+  },
+  {
+   "e": {"kind": "jetsam", "kills": 3, "top": {"Safari": 2, "Xcode": 1}, "t": 1795180000.0},
+   "out": ["3 killed by jetsam", true, 3]
+  },
+  {"e": {"kind": "jetsam", "kills": 0, "t": 1795180000.0}, "out": ["jetsam report", true, 0]},
+  {"e": {"kind": "sleep_gap", "seconds": 5400, "t": 1795180000.0}, "out": ["asleep 1 h 30 min", false, 0]},
+  {"e": {"kind": "stall", "seconds": 95, "t": 1795180000.0}, "out": ["system stalled 1 min", true, 0]},
+  {
+   "e": {"kind": "unowned_memory", "gb": 11.6, "t": 1795180000.0},
+   "out": ["12 GB unowned memory (leak?)", true, 0]
+  },
+  {"e": {"kind": "unowned_memory_cleared", "t": 1795180000.0}, "out": ["unowned memory cleared", false, 0]},
+  {
+   "e": {"kind": "disk_low", "name": "Data", "free_gb": 4.2, "t": 1795180000.0},
+   "out": ["disk low: Data 4.2 GB free", true, 0]
+  },
+  {
+   "e": {"kind": "disk_low", "disk_free_gb": 3.1, "t": 1795180000.0},
+   "out": ["disk low: 3.1 GB free", true, 0]
+  },
+  {
+   "e": {"kind": "disk_filling", "name": "Scratch", "eta_min": 14, "rate_gb_min": 1.7, "t": 1795180000.0},
+   "out": ["disk filling: Scratch, full in 14 min at 1.7 GB/min", true, 0]
+  },
+  {
+   "e": {"kind": "volume", "what": "mounted", "name": "Scratch", "t": 1795180000.0},
+   "out": ["disk mounted: Scratch", false, 0]
+  },
+  {
+   "e": {"kind": "volume", "what": "odd", "mount": "/Volumes/X", "t": 1795180000.0},
+   "out": ["disk changed: /Volumes/X", false, 0]
+  },
+  {
+   "e": {"kind": "thermal", "old": 0, "new": 2, "t": 1795180000.0},
+   "out": ["thermal nominal → heavy", false, 0]
+  },
+  {
+   "e": {"kind": "cpu_saturated", "busy": 13.1, "n": 14, "minutes": 12, "t": 1795180000.0},
+   "out": ["cores saturated: 13.1 of 14 busy for 12 min", false, 0]
+  },
+  {
+   "e": {"kind": "cpu_saturated_cleared", "minutes": 40, "t": 1795180000.0},
+   "out": ["cores no longer saturated, after 40 min", false, 0]
+  },
+  {
+   "e": {"kind": "daemon_start", "version": "1.15.9", "t": 1795180000.0},
+   "out": ["logger started (v1.15.9)", false, 0]
+  },
+  {"e": {"kind": "daemon_start", "t": 1795180000.0}, "out": ["logger started", false, 0]},
+  {"e": {"kind": "daemon_stop", "t": 1795180000.0}, "out": ["logger stopped", false, 0]},
+  {
+   "e": {"kind": "daemon_error", "where": "ledger", "t": 1795180000.0},
+   "out": ["logger error (ledger)", true, 0]
+  },
+  {
+   "e": {"kind": "notified", "title": "Memory is critical", "t": 1795180000.0},
+   "out": ["notified: Memory is critical", false, 0]
+  },
+  {
+   "e": {
+    "kind": "log",
+    "msg": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "t": 1795180000.0
+   },
+   "out": ["system log: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", false, 0]
+  },
+  {
+   "e": {
+    "kind": "oom_kill",
+    "kills": 5,
+    "cgroup": 1,
+    "by": {"kernel": 4, "earlyoom": 1, "cgroup": 1},
+    "top": {"a": 2, "b": 1, "c": 1, "d": 1},
+    "t": 1795180000.0
+   },
+   "out": ["5 killed by the OOM killer (+1 at their limit): a ×2, b, c, …", true, 6]
+  },
+  {
+   "e": {"kind": "oom_kill", "kills": 0, "cgroup": 6, "by": {"cgroup": 6}, "top": {"node": 6}, "t": 1795180000.0},
+   "out": ["6 killed at their cgroup's limit: node ×6", false, 6]
+  },
+  {
+   "e": {"kind": "oom_kill", "kills": 3, "by": {"systemd-oomd": 3}, "top": {}, "t": 1795180000.0},
+   "out": ["3 killed by systemd-oomd (names not known)", true, 3]
+  },
+  {"e": {"kind": "incident_open", "t": 1795180000.0}, "out": null},
+  {"e": {"kind": "incident_close", "t": 1795180000.0}, "out": null},
+  {"e": {"kind": "something_new", "t": 1795180000.0}, "out": ["something new", false, 0]}
  ]
 }
