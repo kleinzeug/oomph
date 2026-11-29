@@ -7896,14 +7896,53 @@ MCP_TOOLS = [
 ]
 
 
+MCP_NET = {   # the MCP tools' network arguments (12.13), in MCP_TOOLS from the start (NETGPU-9)
+    "reserve_memory": {
+        "net_gb": {"type": "number", "exclusiveMinimum": 0, "description": "GB the work will download (granted half "
+                                                                          "the line's shareable rate unless net_mbps)"},
+        "net_up_gb": {"type": "number", "exclusiveMinimum": 0, "description": "GB the work will upload"},
+        "net_mbps": {"type": "number", "minimum": 1, "description": "download rate in Mbit/s (granted half to all of "
+                                                                    "it; run with run_with.net_mbps)"},
+        "net_min_mbps": {"type": "number", "minimum": 1, "description": "the least download rate to start with (equal "
+                                                                        "to net_mbps: exactly that, or wait)"},
+        "net_up_mbps": {"type": "number", "minimum": 1, "description": "upload rate in Mbit/s"},
+        "net_up_min_mbps": {"type": "number", "minimum": 1, "description": "the least upload rate to start with"}},
+    "update_reservation": {
+        "net_gb": {"type": "number", "minimum": 0, "description": "new download volume in GB (0 drops the download "
+                                                                  "part)"},
+        "net_up_gb": {"type": "number", "minimum": 0, "description": "new upload volume in GB (0 drops the upload part)"},
+        "net_mbps": {"type": "number", "minimum": 1, "description": "new download rate in Mbit/s"},
+        "net_min_mbps": {"type": "number", "minimum": 1, "description": "the least download rate (a queued request)"},
+        "net_up_mbps": {"type": "number", "minimum": 1, "description": "new upload rate in Mbit/s"},
+        "net_up_min_mbps": {"type": "number", "minimum": 1, "description": "the least upload rate (a queued request)"}}}
+MCP_NET_WORDS = (" Before moving a lot through the internet (model weights, images, datasets: more than about 2 GB), "
+                 "only where `oomph resources` lists net as reservable, net_gb (and net_up_gb for an upload), or a "
+                 "rate (net_mbps): run the transfer at run_with.net_mbps (run_with.limit is bytes per second, e.g. "
+                 "curl --limit-rate), so the household keeps its line.")
+
+
+def _mcp_net(tools):
+    """The network's arguments in the MCP tools (once): reserve_memory's and update_reservation's properties, the
+    words of reserve_memory, and `net` among reservation_history's resources."""
+    for t in tools:
+        props = t["inputSchema"].get("properties", {})
+        if t["name"] in MCP_NET and "net_gb" not in props:
+            items = list(props.items())
+            at = next((i for i, (k, _) in enumerate(items) if k == "purpose"), len(items))
+            props.clear()
+            props.update(items[:at] + list(MCP_NET[t["name"]].items()) + items[at:])
+            if t["name"] == "reserve_memory":
+                t["description"] += MCP_NET_WORDS
+        res = props.get("resource")
+        if t["name"] == "reservation_history" and isinstance(res, dict) and "net" not in res.get("enum", ()):
+            res["enum"] = list(res["enum"]) + ["net"]
+    return tools
+
+
+_mcp_net(MCP_TOOLS)   # at import, once: every reader of MCP_TOOLS sees the same schema, whatever ran first
+
+
 def _mcp_tools():
-    """MCP_TOOLS with the network's arguments (oomph_traffic.mcp_merge, NET 12.13), merged at their first use; as they
-    are where that module cannot be loaded (a copy of oomph.py alone): the tools without the network."""
-    if not any("net_gb" in t["inputSchema"].get("properties", {}) for t in MCP_TOOLS):
-        try:
-            _T().mcp_merge(MCP_TOOLS)
-        except Exception:  # noqa: B902
-            pass
     return MCP_TOOLS
 
 
