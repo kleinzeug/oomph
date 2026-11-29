@@ -3050,8 +3050,12 @@ final class Store: ObservableObject {
     // Reports are drawn by the CLI bundled with this app (reading the logs needs no
     // privileges), so they always match the app's version, even before Update.
     var cliPath: String {
-        let bundled = (Bundle.main.resourcePath ?? "") + "/oomph.py"
-        return FileManager.default.fileExists(atPath: bundled) ? bundled : "/usr/local/libexec/oomph/oomph.py"
+        // the launcher (ARCH-1), which imports oomph.py from the bundle's bytecode (ARCH-2); oomph.py where a bundle
+        // has none
+        let res = Bundle.main.resourcePath ?? ""
+        for p in [res + "/oomph", res + "/oomph.py", "/usr/local/libexec/oomph/oomph"]
+        where FileManager.default.fileExists(atPath: p) { return p }
+        return "/usr/local/libexec/oomph/oomph.py"
     }
 
     func runCLI(_ args: [String]) {

@@ -35,7 +35,7 @@ jobs:
           bash -n build-app.sh install.sh uninstall.sh tools/spike_role_account.sh
           sh -n linux/install.sh linux/uninstall.sh linux/system.sh
           plutil -lint app/Info.plist daemon/local.oomph.daemon.plist
-          /usr/bin/python3 -I -m py_compile daemon/oomphd.py daemon/oomph.py daemon/oomph_darwin.py daemon/oomph_linux.py daemon/oomph_ioreport.py daemon/oomph_ai.py daemon/oomph_upgrade.py daemon/oomph_top.py daemon/oomph_view.py daemon/oomph_net.py daemon/oomph_sync.py daemon/oomph_remote.py daemon/oomph_gpu.py daemon/oomph_traffic.py tools/selftest.py tools/testkit.py tools/measure.py tools/nettest.py tools/gputest.py tools/traffictest.py tools/netrestest.py tools/quotatest.py tools/netviewtest.py tools/sharetest.py tools/reporttest.py tools/roottest.py tools/brandlint.py tools/chartvectors.py tools/connectvectors.py tools/topfixture.py tools/toptest.py tools/fixtureplat.py tools/mirrorfixture.py tools/renderfixture.py tools/ledgercompat.py tools/linuxtest.py tools/linuxfixture.py tools/linuxvectors.py
+          /usr/bin/python3 -I -m py_compile daemon/oomph*.py tools/selftest.py tools/testkit.py tools/measure.py tools/nettest.py tools/gputest.py tools/traffictest.py tools/netrestest.py tools/quotatest.py tools/netviewtest.py tools/sharetest.py tools/reporttest.py tools/roottest.py tools/brandlint.py tools/chartvectors.py tools/connectvectors.py tools/topfixture.py tools/toptest.py tools/fixtureplat.py tools/mirrorfixture.py tools/renderfixture.py tools/ledgercompat.py tools/linuxtest.py tools/linuxfixture.py tools/linuxvectors.py
           sh -n tools/version.sh && echo "version: $(tools/version.sh)"
           /usr/bin/python3 -I -B tools/brandlint.py   # the product's name (BRAND) apart from the command and paths
 
@@ -79,6 +79,11 @@ jobs:
           # the install's bytecode (none of 14 installs on a real Mac had any before 1.15.9)
           ls -la /usr/local/libexec/oomph/__pycache__/
           ls /usr/local/libexec/oomph/__pycache__/oomph.cpython-*.pyc
+          # ... and the prefix every installed entry point names (CLI-A-1): oomph at its final path, the stdlib once
+          ls "/usr/local/libexec/oomph_pyc/usr/local/libexec/oomph-$VER/"oomph.cpython-*.pyc
+          test -f /usr/local/libexec/oomph_pyc/.stdlib
+          test "$(stat -f '%u %Lp' /usr/local/libexec/oomph_pyc)" = "0 755"
+          head -1 /usr/local/libexec/oomph/oomph.py | grep -q -- "-X pycache_prefix=/usr/local/libexec/oomph_pyc"
           # The budget of the terminal dashboard (roadmap 04 §4.9), on the tree install.sh produced: a minute at
           # 160 x 48 on 14 days of data with a sample every 10 s, in a pseudo-terminal: under 1 % of a core and
           # 40 MB peak resident; the numbers are in the log. A shared runner gets a margin: over 1 % warns, over
@@ -239,10 +244,14 @@ jobs:
           grep -q "^VERSION = \"$version\"" "$APP/Contents/Resources/oomph.py" || { echo "::error::bundled CLI not stamped"; exit 1; }
 
           # Activate/Deactivate run these from the bundle.
-          for f in install.sh uninstall.sh oomphd.py oomph.py oomph_darwin.py oomph_linux.py oomph_ioreport.py oomph_ai.py oomph_upgrade.py oomph_top.py oomph_view.py oomph_net.py oomph_sync.py oomph_remote.py oomph_gpu.py oomph_traffic.py local.oomph.daemon.plist; do
+          for f in install.sh uninstall.sh $(cd daemon && ls oomph*.py) local.oomph.daemon.plist; do
             test -f "$APP/Contents/Resources/$f" || { echo "::error::$f missing from bundle"; exit 1; }
           done
           test -x "$APP/Contents/Resources/install.sh" || { echo "::error::install.sh not executable"; exit 1; }
+          # the bundle's bytecode, for the interpreter the app runs (ARCH-2), and the launcher it runs it through
+          tag=$(/usr/bin/python3 -c 'import sys; print(sys.implementation.cache_tag)')
+          test -f "$APP/Contents/Resources/__pycache__/oomph.$tag.pyc" || { echo "::error::no $tag bytecode in the bundle"; exit 1; }
+          test -x "$APP/Contents/Resources/oomph" || { echo "::error::the launcher is missing from the bundle"; exit 1; }
           test -f "$APP/Contents/Resources/skills/oomph/SKILL.md" || { echo "::error::Claude skill missing from bundle"; exit 1; }
 
           lipo -info "$APP/Contents/MacOS/oomph"

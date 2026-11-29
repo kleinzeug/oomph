@@ -9,6 +9,9 @@
 		<string>/usr/bin/python3</string>
 		<string>-I</string>
 		<string>-B</string>
+		<string>-S</string>
+		<string>-X</string>
+		<string>pycache_prefix=/usr/local/libexec/oomph_pyc</string>
 		<string>/usr/local/libexec/oomph/oomphd.py</string>
 	</array>
 	<key>RunAtLoad</key>

@@ -1257,19 +1257,10 @@ def _mods(rel, start, end, pat=r"(oomph\w*\.py)"):
 ALL_MODS = {n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and n.endswith(".py")}
 if os.path.isfile(os.path.join(ROOT, "daemon", "oomph")):
     ALL_MODS.add("oomph")
-MOD_LISTS = (  # (where, the names it holds, what it leaves out on purpose)
-    ("install.sh", _mods("install.sh", 'inst -m 755 "$SRC/oomphd.py"', '"$NEW/"'), set()),
-    ("build-app.sh", _mods("build-app.sh", "cp daemon/oomphd.py", '"$R/"'), set()),
-    ("linux/install.sh", _mods("linux/install.sh", "for f in oomph.py", "; do"), {"oomph_darwin.py", "oomph_ioreport.py"}),
-    ("build.yml py_compile", _mods(".github/workflows/build.yml", "py_compile daemon/", "tools/selftest.py",
-                                   r"daemon/(oomph\w*\.py)"), set()),
-    ("build.yml bundle check", _mods(".github/workflows/build.yml", "for f in install.sh uninstall.sh", "; do"), set()),
-    ("brandlint PY", _mods("tools/brandlint.py", "PY = (", ")\n"), set()),
-    ("selftest flat_source", _mods("tools/selftest.py", "\n    def flat_source(", "shutil.copy("), set()),
-    ("roottest code copy", _mods("tools/roottest.py", 'for f in ("oomph.py", "oomphd.py"', "):"),
-     {"oomph_ai.py", "oomph_upgrade.py"}),
+MOD_LISTS = (  # (where, the names it holds, what it leaves out on purpose): the lists still written by hand; the
+    # installers, the build, CI, brandlint and the copies in the tests take a glob since 1.15.11 (ARCH-9 step 2)
     ("README layout", _mods("README.md", "daemon/oomphd.py ", "daemon/local.oomph.daemon.plist",
-                            r"daemon/(oomph\w*\.py)"), set()))
+                            r"daemon/(oomph\w*\.py)"), set()),)
 for where, got, left_out in MOD_LISTS:
     want = {m for m in ALL_MODS - left_out if m != "oomph" or where in ("install.sh", "build-app.sh")}
     check(got == want, "the module list in %s names every shipped module (missing %s, unknown %s)" % (
@@ -1550,6 +1541,15 @@ unclassified = sorted((set(last) | set(cur)) - set(oomph.SAMPLE_KEYS))
 check(not unclassified and oomph.SAMPLE_KEYS["daemon"] == "full" and "top" not in oomph.slim_sample(cur),
       "every key the logger writes is classified for the wire (keep, drop, full)%s"
       % (": not " + ", ".join(unclassified) if unclassified else ""))
+# ARCH-3: run as a script, oomph.py is the one copy every module imports (a second `oomph` compiled 8.9k lines again
+# and kept its own globals and error classes)
+copies3 = {}
+for argv3 in (["serve", "--stdio"], ["remote", "list"], ["ps"]):
+    r3 = subprocess.run([sys.executable, "-I", "-B", "-X", "importtime", oomph.__file__] + argv3, input="",
+                        capture_output=True, text=True, timeout=60)
+    copies3[" ".join(argv3)] = sum(1 for x in r3.stderr.splitlines() if x.rstrip().endswith("| oomph"))
+check(not any(copies3.values()), "one copy of oomph.py run as a script: serve, remote and ps import no second (%s)"
+      % copies3)
 # ARCH-6: every field the wire may carry (the slim and full projections) has a type the remote reader checks, so a
 # new field cannot fall through to "any scalar passes" unnoticed (1.15's network fields had)
 import oomph_remote  # noqa: E402
@@ -1787,9 +1787,8 @@ if MAC:  # install.sh needs macOS (BSD tools, launchd)
         """An app bundle's Resources folder, stamped with `version`."""
         d = os.path.join(inst, name)
         os.makedirs(os.path.join(d, "skills", "oomph"))
-        for f in ("oomphd.py", "oomph.py", "oomph_darwin.py", "oomph_linux.py", "oomph_ioreport.py", "oomph_ai.py",
-                  "oomph_upgrade.py", "oomph_top.py", "oomph_view.py", "oomph_net.py", "oomph_sync.py", "oomph_remote.py",
-                  "oomph_gpu.py", "oomph_traffic.py", "local.oomph.daemon.plist"):
+        for f in sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and
+                        n.endswith(".py")) + ["oomph", "local.oomph.daemon.plist"]:   # every module, the launcher
             shutil.copy(os.path.join(ROOT, "daemon", f), d)
         for f in ("install.sh", "uninstall.sh"):
             shutil.copy(os.path.join(ROOT, f), d)
@@ -1819,10 +1818,11 @@ if MAC:  # install.sh needs macOS (BSD tools, launchd)
     os.symlink(os.path.join(lib, "oomph.py"), binp)
     A, B = flat_source("A", "1.8.5", ""), flat_source("B", "1.8.6", "\n<!-- installed with 1.8.6 -->\n")
     rc, msg = sh(os.path.join(A, "install.sh"))
-    ls = lambda: sorted(os.listdir(lx))  # noqa: E731
+    ls = lambda: sorted(x for x in os.listdir(lx) if x != "oomph_pyc")  # noqa: E731  (the prefix: CLI-A-1)
     ver = lambda: subprocess.run([binp, "version"], capture_output=True, text=True, timeout=30).stdout.strip()  # noqa: E731
     check(rc == 0 and os.readlink(lib) == "oomph-1.8.5" and ls() == ["oomph", "oomph-1.8.4", "oomph-1.8.5"] and
-          ver() == "1.8.5" and os.path.realpath(binp) == os.path.join(os.path.realpath(lx), "oomph-1.8.5", "oomph.py"),
+          ver() == "1.8.5" and os.path.realpath(binp) == os.path.join(os.path.realpath(lx), "oomph-1.8.5", "oomph") and
+          os.path.isfile(os.path.join(lx, "oomph_pyc", lx.lstrip("/"), "oomph-1.8.5", "oomph_top.cpython-39.pyc")),
           "install over the old layout: the real directory moves aside, the link points at the new version (%s)"
           % (msg.splitlines()[-1:] if rc == 0 else msg[-300:]))
     rc, msg = sh(os.path.join(A, "install.sh"))
@@ -2073,6 +2073,11 @@ if MAC:
           shipped == sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and
                             n.endswith(".py")) and
           os.path.isfile(os.path.join(appd, "Resources", "skills", "oomph", "SKILL.md")) and
+          ('VERSION = "%s"' % want_v) in open(os.path.join(appd, "Resources", "oomph")).read() and
+          os.path.isfile(os.path.join(appd, "Resources", "__pycache__", "oomph.%s.pyc" % subprocess.run(
+              ["/usr/bin/python3", "-c", "import sys; print(sys.implementation.cache_tag)"], capture_output=True,
+              text=True).stdout.strip()))
+          and
           all(os.path.isfile(os.path.join(appd, "Resources", n)) for n in ("install.sh", "uninstall.sh",
                                                                            "local.oomph.daemon.plist")),
           "build-app.sh keeps its contract: DEST/oomph.app, \"==> \" steps, no pkill under OOMPH_NO_KILL, the version "

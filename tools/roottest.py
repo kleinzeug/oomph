@@ -51,8 +51,8 @@ code, ledgers, victims = (os.path.join(base, x) for x in ("code", "ledgers", "vi
 for d in (code, ledgers, victims):
     os.mkdir(d)
     os.chmod(d, 0o755)
-for f in ("oomph.py", "oomphd.py", "oomph_darwin.py", "oomph_linux.py", "oomph_ioreport.py", "oomph_top.py", "oomph_view.py",
-          "oomph_net.py", "oomph_sync.py", "oomph_remote.py", "oomph_gpu.py", "oomph_traffic.py"):
+for f in sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and n.endswith(".py")
+                and n not in ("oomph_ai.py", "oomph_upgrade.py")):   # every module but these two (ARCH-9)
     shutil.copy(os.path.join(ROOT, "daemon", f), code)
     os.chmod(os.path.join(code, f), 0o644)
 os.environ["OOMPH_DIR"] = os.path.join(base, "logs")

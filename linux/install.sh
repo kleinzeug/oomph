@@ -97,9 +97,11 @@ os.replace(tmp, l)' "$1" "$2"
 # 1. the new version, complete, in a directory of its own
 NEW=$(mktemp -d "$LIBDIR/.oomph-new.XXXXXX")
 trap 'rm -rf "$NEW"' EXIT
-for f in oomph.py oomphd.py oomph_linux.py oomph_ai.py oomph_upgrade.py oomph_top.py oomph_view.py oomph_net.py oomph_sync.py oomph_remote.py oomph_gpu.py oomph_traffic.py; do
-  cp "$SRC/$f" "$NEW/$f"
+for f in "$SRC"/oomph*.py; do   # every module but a Mac's own (ARCH-9)
+  case "${f##*/}" in oomph_darwin.py|oomph_ioreport.py) continue ;; esac
+  cp "$f" "$NEW/${f##*/}"
 done
+[ ! -f "$SRC/oomph" ] || cp "$SRC/oomph" "$NEW/oomph"   # the launcher (ARCH-1): the command imports oomph.py
 mkdir -p "$NEW/skills/oomph"
 cp "$HERE/skills/oomph/SKILL.md" "$NEW/skills/oomph/SKILL.md"
 mkdir -p "$NEW/alert.d.examples"
@@ -116,15 +118,18 @@ gitver() {  # tools/version.sh; as root, as the checkout's owner (git refuses an
 VER=$(gitver 2>/dev/null || echo 0.0.0-nogit)
 COMMIT=$(gitver --commit 2>/dev/null || true)
 # stamp the version and this Python into oomph.py (with Python: sed -i differs between systems)
-"$PY" -I -c 'import re, sys
-p, ver, commit, py = sys.argv[1:5]
-s = open(p).read()
-s = re.sub(r"\A#![^\n]*", "#!%s -I" % py, s, count=1)
-s, n = re.subn(r"(?m)^VERSION = \"dev\".*$", "VERSION = \"%s\"" % ver, s, count=1)
-if not n:  # a stamp that did nothing would derive 0.0.0-nogit for ever (AI-UPGRADE-5)
-    sys.exit("oomph: the version was not stamped into oomph.py")
-s = re.sub(r"(?m)^COMMIT = \"\".*$", "COMMIT = \"%s\"" % commit, s, count=1)
-open(p, "w").write(s)' "$NEW/oomph.py" "$VER" "$COMMIT" "$PY"
+"$PY" -I -c 'import os, re, sys
+ver, commit, py = sys.argv[2:5]
+for p in (sys.argv[1], os.path.join(os.path.dirname(sys.argv[1]), "oomph")):   # oomph.py and the launcher
+    if not os.path.isfile(p):
+        continue
+    s = open(p).read()
+    s = re.sub(r"\A#![^\n]*", "#!%s -I" % py, s, count=1)
+    s, n = re.subn(r"(?m)^VERSION = \"dev\".*$", "VERSION = \"%s\"" % ver, s, count=1)
+    if not n:  # a stamp that did nothing would derive 0.0.0-nogit for ever (AI-UPGRADE-5)
+        sys.exit("oomph: the version was not stamped into %s" % os.path.basename(p))
+    s = re.sub(r"(?m)^COMMIT = \"\".*$", "COMMIT = \"%s\"" % commit, s, count=1)
+    open(p, "w").write(s)' "$NEW/oomph.py" "$VER" "$COMMIT" "$PY"
 # bytecode, once: every command imports instead of compiling, and oomph top starts again on it. Said out loud,
 # not fatal: a cache that fails to build costs speed and memory, not function.
 (umask 022; "$PY" -I -m compileall -q "$NEW" >/dev/null) || true
@@ -134,6 +139,7 @@ else
   echo "oomph: warning: no bytecode: every command compiles from source (slower, more memory)" >&2
 fi
 chmod 755 "$NEW" "$NEW/oomph.py" "$NEW/oomphd.py"
+[ ! -f "$NEW/oomph" ] || chmod 755 "$NEW/oomph"
 [ "$SYSTEM" = 0 ] || chmod -R go-w,a+rX "$NEW"   # root's code: nobody else may change what the service runs
 NAME="oomph-$(printf '%s' "$VER" | tr -c 'A-Za-z0-9._+-' '_')"
 CUR=$(readlink "$LIB" 2>/dev/null || true)
@@ -154,7 +160,9 @@ OLD=$(readlink "$LIB" 2>/dev/null || true)
 [ "$OLD" = "$NAME" ] || swap "$NAME" "$LIB"
 [ -z "$OLD" ] || [ "$OLD" = "$NAME" ] || [ ! -d "$LIBDIR/$OLD" ] || touch "$LIBDIR/$OLD"  # its time says when it was replaced
 [ ! -e "$BIN" ] || [ -L "$BIN" ] || { echo "oomph: $BIN exists and is not a link; move it away first" >&2; exit 1; }
-[ "$(readlink "$BIN" 2>/dev/null)" = "$LIB/oomph.py" ] || swap "$LIB/oomph.py" "$BIN"
+CMDFILE="$LIB/oomph.py"
+[ ! -f "$LIBDIR/$NAME/oomph" ] || CMDFILE="$LIB/oomph"   # the launcher, where this version has one (ARCH-1)
+[ "$(readlink "$BIN" 2>/dev/null)" = "$CMDFILE" ] || swap "$CMDFILE" "$BIN"
 
 # 3. versions replaced more than KEEP_DAYS ago, and leftovers of interrupted installs
 for d in "$LIBDIR"/oomph-* "$LIBDIR"/.oomph-new.*; do

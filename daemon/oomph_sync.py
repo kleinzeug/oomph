@@ -1941,7 +1941,7 @@ class Engine:
         e = self.book.get(mid)
         if mid in self.forgetting or not (e and e["transport"] == "tcp" and mid in self.book.secrets):
             return mid in self.forgetting
-        argv = [sys.executable or oomph.PY, "-I", "-B", os.path.realpath(oomph.__file__), "remote", "_link", mid, "--unpair"]
+        argv = oomph.self_argv("remote", "_link", mid, "--unpair", py=sys.executable or oomph.PY)
         try:
             p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  close_fds=True)
@@ -1964,7 +1964,7 @@ class Engine:
             self.edit("forget", mid)
 
     def start(self, mid):
-        argv = [sys.executable or oomph.PY, "-I", "-B", os.path.realpath(oomph.__file__), "remote", "_link", mid]
+        argv = oomph.self_argv("remote", "_link", mid, py=sys.executable or oomph.PY)
         try:
             p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                  close_fds=True)
@@ -2546,7 +2546,7 @@ def cmd_sync(args):
     if "--into" in o or cmd is not None:
         if cmd is not None and not cmd:
             return oomph._usage_error("remote sync", "nothing after --", REMOTE_USAGE)
-        argv = cmd or [sys.executable or oomph.PY, "-I", "-B", os.path.realpath(oomph.__file__), "serve", "--stdio"]
+        argv = cmd or oomph.self_argv("serve", "--stdio", py=sys.executable or oomph.PY)
         try:
             r = sync_once(argv, into=o.get("--into"))
         except SyncError as e:

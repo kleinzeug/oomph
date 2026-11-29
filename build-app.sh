@@ -46,16 +46,20 @@ cp app/Info.plist "$APP/Contents/"
 /usr/bin/plutil -replace CFBundleVersion -string "${COMMIT:0:12}" "$APP/Contents/Info.plist"
 /usr/bin/plutil -replace OOMPHCommit -string "$COMMIT" "$APP/Contents/Info.plist"
 R="$APP/Contents/Resources"
-cp daemon/oomphd.py daemon/oomph.py daemon/oomph_darwin.py daemon/oomph_linux.py daemon/oomph_ioreport.py daemon/oomph_ai.py daemon/oomph_upgrade.py daemon/oomph_top.py \
-   daemon/oomph_view.py daemon/oomph_net.py daemon/oomph_sync.py daemon/oomph_remote.py daemon/oomph_gpu.py daemon/oomph_traffic.py daemon/local.oomph.daemon.plist install.sh uninstall.sh \
-   "$R/"
+cp daemon/oomph*.py daemon/oomph daemon/local.oomph.daemon.plist install.sh uninstall.sh "$R/"   # every module (ARCH-9), the launcher (ARCH-1)
 # one version for everything: the bundled CLI and daemon report what the app reports
 /usr/bin/sed -i '' -e "s/^VERSION = \"dev\".*/VERSION = \"$VER\"/" -e "s/^COMMIT = \"\".*/COMMIT = \"$COMMIT\"/" "$R/oomph.py"
 # a stamp that did nothing (the line's shape changed) would make the bundle derive 0.0.0-nogit and offer an
 # upgrade for ever: fail the build instead (AI-UPGRADE-5)
 grep -q "^VERSION = \"$VER\"" "$R/oomph.py" || { echo "build-app.sh: the version was not stamped into oomph.py" >&2; exit 1; }
+/usr/bin/sed -i '' -e "s/^VERSION = \"dev\".*/VERSION = \"$VER\"/" "$R/oomph"
+grep -q "^VERSION = \"$VER\"" "$R/oomph" || { echo "build-app.sh: the version was not stamped into the launcher" >&2; exit 1; }
 mkdir -p "$R/skills/oomph" && cp skills/oomph/SKILL.md "$R/skills/oomph/"
-chmod 755 "$R/"*.sh "$R/"*.py
+chmod 755 "$R/"*.sh "$R/"*.py "$R/oomph"
+# the bundle's own bytecode (ARCH-2): the app's spawns (engine, links, reports, AI, upgrade) import instead of
+# compiling; relative and checked by hash, so it survives the move into /Applications and an in-app upgrade's.
+# Before codesign, so it is signed with the rest
+/usr/bin/python3 -I -m compileall -q --invalidation-mode checked-hash "$R" >/dev/null
 
 echo "==> Signing (ad hoc)"
 "${CODESIGN:-codesign}" --force --sign - "$APP" >/dev/null

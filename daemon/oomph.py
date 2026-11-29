@@ -103,6 +103,8 @@ VERSION = "dev"  # stamped by build-app.sh / install.sh from `git describe` (too
 COMMIT = ""      # the git commit the stamped copy was built from
 BRAND = "oomph"  # the product's name in prose and titles: one edit renames it (tools/brandlint.py)
 CMD = "oomph"    # the command, its message prefix and every identifier: never changes
+if __name__ == "__main__":   # run as a script: what imports oomph gets this module, not a second copy (ARCH-3)
+    sys.modules.setdefault(CMD, sys.modules[__name__])
 HARDENING = 1    # H0 (1.8.4): root never opens the shared ledger directory; `oomph share on` requires it
 SHARING = 1      # R1a (1.10.0): this code serves `serve --inetd` with TLS, pairing and the peer gate
 
@@ -113,6 +115,27 @@ def version_of_describe(d):
     if not d:
         return "0.0.0-nogit"
     return d[1:] if d.startswith("v") else "0.0.0-g" + d
+
+
+def py_flags():
+    """The interpreter flags this process was started with that a child of ours must get too (CLI-A-1): -S, and the
+    bytecode prefix an installed entry point names on its command line. Never a path of its own: the bundle, a checkout
+    and the tests have no prefix, so their children get none."""
+    out = ["-S"] if sys.flags.no_site else []
+    if getattr(sys, "pycache_prefix", None):
+        out += ["-X", "pycache_prefix=%s" % sys.pycache_prefix]
+    return out
+
+
+def self_argv(*args, py=None):
+    """How this oomph starts itself again (ARCH-1): the interpreter (`py`, or this process's), -I -B, this process's
+    own flags (py_flags) and the launcher beside this file, which imports oomph.py from bytecode; oomph.py itself
+    where there is no launcher (a copy of the modules alone)."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    me = os.path.join(here, CMD)
+    if not os.path.isfile(me):
+        me = os.path.realpath(__file__)
+    return [py or sys.executable or "/usr/bin/python3", "-I", "-B"] + py_flags() + [me] + list(args)
 
 
 def _checkout_version():
@@ -2575,8 +2598,8 @@ def _alert_test_as_runner(hooks):
     run = shutil.which("systemd-run", path="/usr/bin:/bin")
     if os.geteuid() != 0 or os.environ.get("OOMPH_ALERT_INNER") == "1" or not run or not os.path.isdir("/run/systemd/system"):
         return None
-    me = os.path.join(PATHS_HERE["libexec"], "oomph.py")
-    me = me if os.path.isfile(me) else os.path.realpath(__file__)
+    me = next((x for x in (os.path.join(PATHS_HERE["libexec"], CMD), os.path.join(PATHS_HERE["libexec"], "oomph.py"))
+               if os.path.isfile(x)), os.path.realpath(__file__))   # the launcher where installed (ARCH-1)
     cmd = [run, "--quiet", "--wait", "--pipe", "--collect"]
     for prop in _alert_unit_sandbox():
         cmd += ["-p", prop]
@@ -2817,20 +2840,32 @@ def plat():
         name = BACKENDS.get(sys.platform)
         if name is None:
             raise Unsupported("measuring %s is not supported: macOS and Linux are" % sys.platform)
+        _plat = _sibling(name)
+    return _plat
+
+
+_SIBLINGS = {}
+
+
+def _sibling(name, host=False):
+    """oomph's module `name`, from this file's folder (-I keeps it off sys.path), imported once (CLI-B-10: eleven
+    hand-written copies of this before). `host`: the module reads this module's names as its own (oomph_gpu,
+    oomph_traffic), through the `<name>_host` alias it looks up at import."""
+    m = _SIBLINGS.get(name)
+    if m is None:
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
-        _plat = __import__(name)
-    return _plat
+        if host:
+            sys.modules[name + "_host"] = sys.modules[__name__]
+        m = _SIBLINGS[name] = __import__(name)
+    return m
 
 
 def _daemon_module():
     """oomphd, for summarize_procs (it measures nothing itself)."""
     global _oomphd
     if _oomphd is None:
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import oomphd as m  # noqa
-        _oomphd = m
+        _oomphd = _sibling("oomphd")
     return _oomphd
 
 
@@ -2887,10 +2922,7 @@ ADVICE_LINUX = dict(ADVICE, critical=ADVICE["critical"].rsplit(" If disk space",
 def _linux():
     """oomph_linux, for its thresholds: pure functions of numbers, so a Linux sample is judged the
     same on any system. Importing it measures nothing."""
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)
-    import oomph_linux
-    return oomph_linux
+    return _sibling("oomph_linux")
 
 
 def _linux_reasons(s, p):
@@ -4080,35 +4112,17 @@ VRAM_MIN_GB = 0.01           # the least GPU memory a request holds (GB are kept
 GPU_STATE_MAX = 16           # cards in the ledger's state
 _GPU_UUID = re.compile(r"GPU-[0-9a-fA-F-]{8,60}")
 _GPU_DEV = re.compile(r"gpu\d{1,3}")
-_GPU_MOD = []
-
-
 def _G():
     """oomph_gpu, bound to this module (it reads this module's names as its own): imported at the first GPU part,
     so that what never meets one (oomph top, the hook) does not compile or hold it."""
-    if not _GPU_MOD:
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        sys.modules["oomph_gpu_host"] = sys.modules[__name__]
-        import oomph_gpu
-        _GPU_MOD.append(oomph_gpu)
-    return _GPU_MOD[0]
+    return _sibling("oomph_gpu", host=True)
 
 
 # ----- internet traffic (NET, 1.15; roadmap NET-concept §12): the code is oomph_traffic.py's, loaded by what measures
 # or shows the network (_T): the logger, `oomph net`, `ps --net`, check, status, resources and the MCP answers.
-_TRAFFIC_MOD = []
-
-
 def _T():
     """oomph_traffic, bound to this module as oomph_gpu is (_G): imported at its first use."""
-    if not _TRAFFIC_MOD:
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        sys.modules["oomph_traffic_host"] = sys.modules[__name__]
-        import oomph_traffic
-        _TRAFFIC_MOD.append(oomph_traffic)
-    return _TRAFFIC_MOD[0]
+    return _sibling("oomph_traffic", host=True)
 
 
 def _gpu_parts(r):
@@ -5112,11 +5126,7 @@ def _remote(name):
 
 def _rmod():
     """oomph_remote, for another machine's data (R2): its readers live there, outside what `oomph top` compiles."""
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)
-    sys.modules.setdefault(CMD, sys.modules[__name__])  # one copy of this module: the globals it sets count
-    import oomph_remote
-    return oomph_remote
+    return _sibling("oomph_remote")
 
 
 class Ledger:
@@ -6148,7 +6158,7 @@ def _call_as_user(name, args, kw, inputs):
             raise LedgerError("the machine's ledger %s is kept to group %s, and root without sudo reaches it as "
                               "nobody, who is not in it: reserve with sudo from the account of a member (sudo %s ...)"
                               % (LEDGER_DIR, _group_name(g), CMD))
-    rc, out, err = run_bounded([PY, "-I", "-B", os.path.realpath(__file__), "_ledger-call", name],
+    rc, out, err = run_bounded(self_argv("_ledger-call", name, py=PY),
                                json.dumps(d, default=str).encode(), LIMITS["child"], CHILD_TIMEOUT_S,
                                **_drop_to(user, group))
     res = loads_untrusted(out)
@@ -7105,7 +7115,7 @@ def ledger_tick(s, procs, timeout=TICK_TIMEOUT_S, rates=None, writes=None, gpus=
                 x["gpu"] = round(g, 2)
     payload = json.dumps(dict({"s": s, "procs": rows}, **({"v": 2} if rates is not None else {}),
                               **({"net": net} if net else {})), default=str).encode()
-    rc, out, err = run_bounded([PY, "-I", "-B", os.path.realpath(__file__), "_ledger-refresh"], payload,
+    rc, out, err = run_bounded(self_argv("_ledger-refresh", py=PY), payload,
                                LIMITS["tick"], timeout, **_drop_to("nobody", "nobody"))
     d = loads_untrusted(out)
     if rc != 0 or not isinstance(d, dict):
@@ -8218,7 +8228,7 @@ class _SelfReplace:
             return None
         self.got = got
         try:
-            r = subprocess.run([sys.executable or "/usr/bin/python3", "-I", "-B", real, "mcp", "--selfcheck"],
+            r = subprocess.run([sys.executable or "/usr/bin/python3", "-I", "-B"] + py_flags() + [real, "mcp", "--selfcheck"],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                timeout=self.deadline)
             ok = r.returncode == 0 and r.stdout.startswith(b"ok")
@@ -8246,7 +8256,7 @@ class _SelfReplace:
             os.lseek(fd, 0, os.SEEK_SET)
             os.set_inheritable(fd, True)
             sys.stdout.flush()
-            os.execv(py, [py, "-I", "-B", real, "mcp", "--resume-fd", str(fd), "--watch", self.watch])
+            os.execv(py, [py, "-I", "-B"] + py_flags() + [real, "mcp", "--resume-fd", str(fd), "--watch", self.watch])
         except OSError:
             self.failed = self.got
             try:
@@ -8261,7 +8271,10 @@ def _mcp_resumed(args):
     def arg(name):
         return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else None
     watch = arg("--watch")
-    watch = watch if watch and os.path.isabs(watch) else os.path.abspath(__file__)
+    # the file the server was started by: the command's own path (/usr/local/bin/oomph, a link an install swaps), not
+    # the module's, which sits in the version's own folder under the launcher and is never swapped (ARCH-1)
+    started = sys.argv[0] if sys.argv and os.path.isfile(sys.argv[0]) else __file__
+    watch = watch if watch and os.path.isabs(watch) else os.path.abspath(started)
     fd = arg("--resume-fd")
     if not (fd and fd.isdigit() and 2 < int(fd) < 65536):
         return b"", watch
@@ -8473,6 +8486,15 @@ def doctor():
         pyc = [n for n in os.listdir(os.path.join(lib, "__pycache__")) if n.startswith("oomph.") and n.endswith(".pyc")]
     except OSError:
         pyc = []
+    pre = os.path.join(os.path.dirname(PATHS_HERE["libexec"]), "oomph_pyc")   # install.sh's bytecode prefix (CLI-A-1)
+    try:
+        pst = os.lstat(pre) if mac else None
+    except OSError:
+        pst = None
+    if pst is not None and (pst.st_uid != 0 or pst.st_mode & 0o022 or not stat.S_ISDIR(pst.st_mode)):
+        add("bytecode", "warn", "%s, the bytecode every installed command runs, is not root's alone (owner %d, mode %o): "
+            "whoever can write it can change what %s runs" % (pre, pst.st_uid, pst.st_mode & 0o7777, BRAND),
+            "sudo rm -rf %s; sudo ./install.sh" % pre)
     if inst and os.path.isfile(os.path.join(lib, "oomph.py")) and not pyc:
         add("bytecode", "note", "the installed copy (%s) has no bytecode: every command compiles from source, "
             "slower and with more memory" % lib, "sudo ./install.sh again" if mac else "sudo linux/install.sh --system again")
@@ -8792,10 +8814,11 @@ def _registered_path():
     this oomph, else this script itself. A link that stays put survives updates."""
     import shutil
     mine = os.path.realpath(__file__)
+    ours = {mine, os.path.join(os.path.dirname(mine), CMD)}   # oomph.py, or the launcher beside it (ARCH-1)
     user_bin = os.path.expanduser(PATHS_HERE.get("user_bin") or "") or None
     for c in ("/usr/local/bin/oomph", "/usr/bin/oomph", user_bin, shutil.which(CMD)):
         if c and os.path.exists(c) and (c == "/usr/local/bin/oomph" and sys.platform == "darwin"
-                                        or os.path.realpath(c) == mine):
+                                        or os.path.realpath(c) in ours):
             return c
     return mine
 
@@ -8893,6 +8916,14 @@ def _main(argv):
     if m:  # another machine's mirror, read only (roadmap 01 §9)
         return _rmod().cmd_machine(*m)
     c, rest = argv[0], argv[1:]
+    if __name__ == "__main__" and c in ("mcp", "serve", "remote") and sys.executable and \
+            os.path.isfile(os.path.join(HERE, CMD)):
+        # a long-lived command started by oomph.py's own name (an older registration, an old share plist): start
+        # again through the launcher, as an import of the bytecode, not a compiled script whose memory stays for the
+        # server's life (ARCH-1); an MCP server keeps watching the file it was started by
+        more = ["--watch", os.path.abspath(sys.argv[0])] if c == "mcp" and "--watch" not in rest else []
+        sys.stdout.flush()
+        os.execv(sys.executable, self_argv(*(argv + more)))
     if c == "status":
         return cmd_status_json() if "--json" in rest else cmd_status()
     if c == "check":
@@ -8920,10 +8951,7 @@ def _main(argv):
     if c == "run":
         return cmd_run(rest)
     if c == "upgrade":
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import oomph_upgrade
-        return oomph_upgrade.cmd_upgrade(rest)
+        return _sibling("oomph_upgrade").cmd_upgrade(rest)
     if c == "top":
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
@@ -8933,34 +8961,22 @@ def _main(argv):
             # import (of the bytecode install.sh made, or else of the source). (-I, and -B if given.)
             mod = os.path.splitext(os.path.basename(os.path.realpath(__file__)))[0]
             os.execv(sys.executable, [sys.executable, "-I"] + (["-B"] if sys.flags.dont_write_bytecode else []) +
-                     ["-c", "import importlib, sys; sys.path.insert(0, sys.argv[1]); "
+                     py_flags() + ["-c", "import importlib, sys; sys.path.insert(0, sys.argv[1]); "
                             "sys.exit(importlib.import_module(sys.argv[2]).main(sys.argv[3:]))", HERE, mod, "top"] + rest)
-        # oomph_top imports oomph: let it have this module instead of compiling and holding a second copy
-        # of it (run as a script, this module is __main__). A dashboard meant to stay small needs the 10 MB.
-        sys.modules.setdefault(CMD, sys.modules[__name__])
+        # oomph_top imports oomph and gets this module (the alias at the top), not a second copy: a dashboard meant
+        # to stay small needs the 10 MB
         import oomph_top
         return oomph_top.cmd_top(rest)
     if c == "ai-check":
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import oomph_ai
-        return oomph_ai.cmd_ai_check(rest)
+        return _sibling("oomph_ai").cmd_ai_check(rest)
     if c == "ai-report":
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import oomph_ai
-        return oomph_ai.cmd_ai_report(rest)
+        return _sibling("oomph_ai").cmd_ai_report(rest)
     if c in ("serve", "remote", "share"):
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
         if c == "serve":
-            import oomph_net
-            return oomph_net.cmd_serve(rest)
+            return _sibling("oomph_net").cmd_serve(rest)
         if c == "share":
-            import oomph_net
-            return oomph_net.cmd_share(rest)
-        import oomph_sync
-        return oomph_sync.cmd_remote(rest)
+            return _sibling("oomph_net").cmd_share(rest)
+        return _sibling("oomph_sync").cmd_remote(rest)
     if c == "hook":
         return cmd_hook(rest)
     if c == "mcp":

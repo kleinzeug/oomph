@@ -1362,7 +1362,7 @@ def part_system():
     led = os.path.join(pfx, "var", "lib", "oomph", "ledger")
     mode = lambda p: oct(os.stat(p).st_mode & 0o7777) if os.path.exists(p) else None  # noqa: E731
     check(r.returncode == 0 and os.path.islink(lib) and os.path.isfile(os.path.join(lib, "oomphd.py")) and
-          os.path.realpath(os.path.join(pfx, "usr", "local", "bin", "oomph")) == os.path.realpath(os.path.join(lib, "oomph.py"))
+          os.path.realpath(os.path.join(pfx, "usr", "local", "bin", "oomph")) == os.path.realpath(os.path.join(lib, "oomph"))
           and re.search(r"(?m)^ExecStart=/\S*python3\S* -I -B /usr/local/libexec/oomph/oomphd.py$", u)
           and "@PY@" not in u and "SupplementaryGroups=systemd-journal" in u and
           mode(led) == "0o777" and mode(os.path.join(pfx, "var", "lib", "oomph", "daemon")) == "0o700" and

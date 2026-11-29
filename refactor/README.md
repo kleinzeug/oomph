@@ -202,6 +202,7 @@ Each finding's commit names its id; `git log --grep <ID>` finds it.
 |---|---|
 | 1.15.9 (wave 0) | LOGGER-9 (bytecode compiled visibly, CI asserts it, the logger stopped last), TESTS-3 (`tools/testkit.py`), ARCH-9 step 1 (the module-list guard), AI-UPGRADE-1 (the build contract, `app/*.swift`), plus `tools/measure.py` for the gates |
 | 1.15.10 (wave 1) | Bugs: NETGPU-3, LINUX-3, PARITY-4 (1-3, `limit_stall` removed), APP-B-10, LOGGER-2 (1), PARITY-3 (1), VIEW-4 (1), VIEW-5, VIEW-9, AI-UPGRADE-2, AI-UPGRADE-9, AI-UPGRADE-5 (1-2), TOP-1 (the `--once --machine` window). Cheap performance: MACHINES-2, LOGGER-3, LOGGER-1 (a), LOGGER-11 (1-2, plus `daemon.sample_ms`), AI-UPGRADE-4, TESTS-8, TESTS-9. Hygiene: CLI-B-7, ARCH-6 (1), NETGPU-9, VIEW-10, TOP-9, LINUX-4, PARITY-6 (1), PARITY-8 (1-2). And an oomph top status that gives way to its head |
+| 1.15.11 (wave 2) | ARCH-9 step 2 (the installers on a glob), CLI-A-1 (the root-owned bytecode prefix with `-S` on every installed command line, the stdlib compiled once), ARCH-3 (one module copy), ARCH-1 (the launcher `daemon/oomph`, `self_argv`), ARCH-2 (bytecode in the bundle, the app runs its CLI through the bundled launcher), CLI-B-10 (`_sibling`) |
 
 ### Decision log
 
