@@ -210,10 +210,29 @@ def system_memory():
 _PREVENT_RE = re.compile(r"pid \d+\(([^)]*)\):.*?(PreventUserIdleSystemSleep|PreventSystemSleep|PreventUserIdleDisplaySleep|NoDisplaySleepAssertion|NoIdleSleepAssertion)\s+named: \"([^\"]*)\"")
 
 
-def away_state():
+AWAY_SLOW_S = 60     # the display, the lock, the console user and the sleep preventers: read at most this often
+_away_slow = {}      # their last reading: {"t": monotonic, "idle": the idle_s it was read at, "v": {...}}
+
+
+def away_state(now=None):
+    """Away-ness (02 §3): the idle time every call; the rest (two more children and a 218 KB plist) at most every
+    AWAY_SLOW_S, and at once when the idle time drops, i.e. someone is back (LOGGER-1: away_state was 40 % of every
+    sample). A lock by hotkey, or the display going off, is seen up to a minute late: negligible against the 300 s
+    idle rule of away-ness."""
     out = run(["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-r", "-k", "HIDIdleTime", "-d", "1"])
     m = re.search(r'"HIDIdleTime" = (\d+)', out)
     idle = int(m.group(1)) // 1_000_000_000 if m else None
+    now = time.monotonic() if now is None else now
+    c = _away_slow
+    if c and now - c["t"] < AWAY_SLOW_S and not (idle is not None and c["idle"] is not None and idle < c["idle"]):
+        c["idle"] = idle
+        return dict(c["v"], idle_s=idle, sleep_preventers=list(c["v"]["sleep_preventers"]))
+    v = _away_slow_read()
+    _away_slow.update(t=now, idle=idle, v=v)
+    return dict(v, idle_s=idle, sleep_preventers=list(v["sleep_preventers"]))
+
+
+def _away_slow_read():
     asr = run(["/usr/bin/pmset", "-g", "assertions"])
     display_on = "Prevent sleep while display is on" in asr
     preventers = sorted({mm.group(1) for mm in _PREVENT_RE.finditer(asr) if mm.group(1) != "powerd"})
@@ -227,8 +246,7 @@ def away_state():
                 locked = bool(u.get("CGSSessionScreenIsLocked", False))
     except Exception:
         pass
-    return {"idle_s": idle, "display_on": display_on, "locked": locked,
-            "user": user, "uid": uid, "sleep_preventers": preventers}
+    return {"display_on": display_on, "locked": locked, "user": user, "uid": uid, "sleep_preventers": preventers}
 
 
 # ---------------------------------------------------------------- processes

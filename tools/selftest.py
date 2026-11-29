@@ -58,6 +58,21 @@ check(s["ram_gb"] > 0, "system_memory: RAM %.0f GB, pressure %s, swap %.1f/%.1f 
       % (s["ram_gb"], s["pressure"], s["swap_used_gb"], s["swap_total_gb"], s["disk_free_gb"]))
 a = P.away_state()
 check("idle_s" in a, "away_state: idle %ss, display_on=%s" % (a["idle_s"], a["display_on"]))
+if MAC:  # LOGGER-1: pmset and the Root plist at most once a minute, and at once when someone is back
+    real_slow, real_run, reads, idles = P._away_slow_read, P.run, [], iter([500, 510, 3, 4])
+    P._away_slow_read = lambda: reads.append(1) or dict(real_slow())
+    P.run = lambda cmd, timeout=10: '"HIDIdleTime" = %d' % (next(idles) * 10 ** 9) if "IOHIDSystem" in cmd \
+        else real_run(cmd, timeout)
+    P._away_slow.clear()
+    try:
+        got = [P.away_state(now=1000.0)["idle_s"], P.away_state(now=1030.0)["idle_s"], P.away_state(now=1040.0)["idle_s"],
+               P.away_state(now=1101.0)["idle_s"]]
+    finally:
+        P._away_slow_read, P.run = real_slow, real_run
+        P._away_slow.clear()
+    check(got == [500, 510, 3, 4] and len(reads) == 3,
+          "away_state: the idle time every sample, the display, lock and preventers once a minute and at once when "
+          "the idle time drops (%s, %d reads)" % (got, len(reads)))
 procs = P.collect_procs()
 top, groups, sessions = oomphd.summarize_procs(procs)
 # a Mac runs hundreds; a container (CI's Debian and Rocky jobs, as an unprivileged user) only a handful
