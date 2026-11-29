@@ -2840,20 +2840,32 @@ def plat():
         name = BACKENDS.get(sys.platform)
         if name is None:
             raise Unsupported("measuring %s is not supported: macOS and Linux are" % sys.platform)
+        _plat = _sibling(name)
+    return _plat
+
+
+_SIBLINGS = {}
+
+
+def _sibling(name, host=False):
+    """oomph's module `name`, from this file's folder (-I keeps it off sys.path), imported once (CLI-B-10: eleven
+    hand-written copies of this before). `host`: the module reads this module's names as its own (oomph_gpu,
+    oomph_traffic), through the `<name>_host` alias it looks up at import."""
+    m = _SIBLINGS.get(name)
+    if m is None:
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
-        _plat = __import__(name)
-    return _plat
+        if host:
+            sys.modules[name + "_host"] = sys.modules[__name__]
+        m = _SIBLINGS[name] = __import__(name)
+    return m
 
 
 def _daemon_module():
     """oomphd, for summarize_procs (it measures nothing itself)."""
     global _oomphd
     if _oomphd is None:
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import oomphd as m  # noqa
-        _oomphd = m
+        _oomphd = _sibling("oomphd")
     return _oomphd
 
 
@@ -2910,10 +2922,7 @@ ADVICE_LINUX = dict(ADVICE, critical=ADVICE["critical"].rsplit(" If disk space",
 def _linux():
     """oomph_linux, for its thresholds: pure functions of numbers, so a Linux sample is judged the
     same on any system. Importing it measures nothing."""
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)
-    import oomph_linux
-    return oomph_linux
+    return _sibling("oomph_linux")
 
 
 def _linux_reasons(s, p):
@@ -4103,35 +4112,17 @@ VRAM_MIN_GB = 0.01           # the least GPU memory a request holds (GB are kept
 GPU_STATE_MAX = 16           # cards in the ledger's state
 _GPU_UUID = re.compile(r"GPU-[0-9a-fA-F-]{8,60}")
 _GPU_DEV = re.compile(r"gpu\d{1,3}")
-_GPU_MOD = []
-
-
 def _G():
     """oomph_gpu, bound to this module (it reads this module's names as its own): imported at the first GPU part,
     so that what never meets one (oomph top, the hook) does not compile or hold it."""
-    if not _GPU_MOD:
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        sys.modules["oomph_gpu_host"] = sys.modules[__name__]
-        import oomph_gpu
-        _GPU_MOD.append(oomph_gpu)
-    return _GPU_MOD[0]
+    return _sibling("oomph_gpu", host=True)
 
 
 # ----- internet traffic (NET, 1.15; roadmap NET-concept §12): the code is oomph_traffic.py's, loaded by what measures
 # or shows the network (_T): the logger, `oomph net`, `ps --net`, check, status, resources and the MCP answers.
-_TRAFFIC_MOD = []
-
-
 def _T():
     """oomph_traffic, bound to this module as oomph_gpu is (_G): imported at its first use."""
-    if not _TRAFFIC_MOD:
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        sys.modules["oomph_traffic_host"] = sys.modules[__name__]
-        import oomph_traffic
-        _TRAFFIC_MOD.append(oomph_traffic)
-    return _TRAFFIC_MOD[0]
+    return _sibling("oomph_traffic", host=True)
 
 
 def _gpu_parts(r):
@@ -5135,10 +5126,7 @@ def _remote(name):
 
 def _rmod():
     """oomph_remote, for another machine's data (R2): its readers live there, outside what `oomph top` compiles."""
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)
-    import oomph_remote
-    return oomph_remote
+    return _sibling("oomph_remote")
 
 
 class Ledger:
@@ -8963,10 +8951,7 @@ def _main(argv):
     if c == "run":
         return cmd_run(rest)
     if c == "upgrade":
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import oomph_upgrade
-        return oomph_upgrade.cmd_upgrade(rest)
+        return _sibling("oomph_upgrade").cmd_upgrade(rest)
     if c == "top":
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
@@ -8983,26 +8968,15 @@ def _main(argv):
         import oomph_top
         return oomph_top.cmd_top(rest)
     if c == "ai-check":
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import oomph_ai
-        return oomph_ai.cmd_ai_check(rest)
+        return _sibling("oomph_ai").cmd_ai_check(rest)
     if c == "ai-report":
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
-        import oomph_ai
-        return oomph_ai.cmd_ai_report(rest)
+        return _sibling("oomph_ai").cmd_ai_report(rest)
     if c in ("serve", "remote", "share"):
-        if HERE not in sys.path:
-            sys.path.insert(0, HERE)
         if c == "serve":
-            import oomph_net
-            return oomph_net.cmd_serve(rest)
+            return _sibling("oomph_net").cmd_serve(rest)
         if c == "share":
-            import oomph_net
-            return oomph_net.cmd_share(rest)
-        import oomph_sync
-        return oomph_sync.cmd_remote(rest)
+            return _sibling("oomph_net").cmd_share(rest)
+        return _sibling("oomph_sync").cmd_remote(rest)
     if c == "hook":
         return cmd_hook(rest)
     if c == "mcp":
