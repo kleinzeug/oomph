@@ -1541,6 +1541,15 @@ unclassified = sorted((set(last) | set(cur)) - set(oomph.SAMPLE_KEYS))
 check(not unclassified and oomph.SAMPLE_KEYS["daemon"] == "full" and "top" not in oomph.slim_sample(cur),
       "every key the logger writes is classified for the wire (keep, drop, full)%s"
       % (": not " + ", ".join(unclassified) if unclassified else ""))
+# ARCH-3: run as a script, oomph.py is the one copy every module imports (a second `oomph` compiled 8.9k lines again
+# and kept its own globals and error classes)
+copies3 = {}
+for argv3 in (["serve", "--stdio"], ["remote", "list"], ["ps"]):
+    r3 = subprocess.run([sys.executable, "-I", "-B", "-X", "importtime", oomph.__file__] + argv3, input="",
+                        capture_output=True, text=True, timeout=60)
+    copies3[" ".join(argv3)] = sum(1 for x in r3.stderr.splitlines() if x.rstrip().endswith("| oomph"))
+check(not any(copies3.values()), "one copy of oomph.py run as a script: serve, remote and ps import no second (%s)"
+      % copies3)
 # ARCH-6: every field the wire may carry (the slim and full projections) has a type the remote reader checks, so a
 # new field cannot fall through to "any scalar passes" unnoticed (1.15's network fields had)
 import oomph_remote  # noqa: E402

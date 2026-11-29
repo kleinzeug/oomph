@@ -103,6 +103,8 @@ VERSION = "dev"  # stamped by build-app.sh / install.sh from `git describe` (too
 COMMIT = ""      # the git commit the stamped copy was built from
 BRAND = "oomph"  # the product's name in prose and titles: one edit renames it (tools/brandlint.py)
 CMD = "oomph"    # the command, its message prefix and every identifier: never changes
+if __name__ == "__main__":   # run as a script: what imports oomph gets this module, not a second copy (ARCH-3)
+    sys.modules.setdefault(CMD, sys.modules[__name__])
 HARDENING = 1    # H0 (1.8.4): root never opens the shared ledger directory; `oomph share on` requires it
 SHARING = 1      # R1a (1.10.0): this code serves `serve --inetd` with TLS, pairing and the peer gate
 
@@ -5124,7 +5126,6 @@ def _rmod():
     """oomph_remote, for another machine's data (R2): its readers live there, outside what `oomph top` compiles."""
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
-    sys.modules.setdefault(CMD, sys.modules[__name__])  # one copy of this module: the globals it sets count
     import oomph_remote
     return oomph_remote
 
@@ -8954,9 +8955,8 @@ def _main(argv):
             os.execv(sys.executable, [sys.executable, "-I"] + (["-B"] if sys.flags.dont_write_bytecode else []) +
                      py_flags() + ["-c", "import importlib, sys; sys.path.insert(0, sys.argv[1]); "
                             "sys.exit(importlib.import_module(sys.argv[2]).main(sys.argv[3:]))", HERE, mod, "top"] + rest)
-        # oomph_top imports oomph: let it have this module instead of compiling and holding a second copy
-        # of it (run as a script, this module is __main__). A dashboard meant to stay small needs the 10 MB.
-        sys.modules.setdefault(CMD, sys.modules[__name__])
+        # oomph_top imports oomph and gets this module (the alias at the top), not a second copy: a dashboard meant
+        # to stay small needs the 10 MB
         import oomph_top
         return oomph_top.cmd_top(rest)
     if c == "ai-check":
