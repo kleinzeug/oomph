@@ -1266,6 +1266,30 @@ for where, got, left_out in MOD_LISTS:
     check(got == want, "the module list in %s names every shipped module (missing %s, unknown %s)" % (
         where, sorted(want - got) or "none", sorted(got - want) or "none"))
 
+# CLI-B-3 (1.16.0): the history log is appended to in place; a line planted in it is skipped by the readers and goes
+# at the next rewrite; a hard link at its name, or a record older than HISTORY_DAYS at its head, makes that rewrite
+hist = os.path.join(os.environ["OOMPH_LEDGER_DIR"], oomph.HISTORY_FILE)
+oomph._sample_override = lambda: dict(fixed)
+a1 = oomph.reserve(0.1, "append one", oomph.holder_for(os.getpid()))
+oomph.release(a1.get("id"))
+ino_a = os.stat(hist).st_ino
+with open(hist, "ab") as f:
+    f.write(b'[1]\n{"id": "planted"}\n')
+a2 = oomph.reserve(0.1, "append two", oomph.holder_for(os.getpid()))
+oomph.release(a2.get("id"))
+ino_b, lines_b = os.stat(hist).st_ino, open(hist, "rb").read().splitlines()
+keys_b = {r["key"] for r in oomph.read_history()}
+os.link(hist, hist + ".x")      # two links: the next write must not append through them
+a3 = oomph.reserve(0.1, "after a link", oomph.holder_for(os.getpid()))
+oomph.release(a3.get("id"))
+ino_c = os.stat(hist).st_ino
+os.unlink(hist + ".x")
+oomph._sample_override = None
+check(ino_a == ino_b != ino_c and b"[1]" in lines_b and any(a2.get("id", "?") in k for k in keys_b) and
+      b"[1]" not in open(hist, "rb").read(),
+      "history log: appended in place (the same file), a planted line skipped by the readers and scrubbed at the next "
+      "rewrite, which a second link forces")
+
 # --- strict options: an option this oomph doesn't know is refused, never taken for gigabytes (since 1.12.0 it
 # knows --cpu, since 1.14.0 --gpu: --npu stands in for an option from a newer oomph)
 oomph._sample_override = lambda: dict(fixed)

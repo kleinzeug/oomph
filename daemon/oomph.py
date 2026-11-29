@@ -5277,14 +5277,13 @@ def _record(r, event, t, **extra):
 
 
 def _append_history(L, recs, now):
-    """Add records to the log, under the ledger lock. No writer opens the log's existing name for
-    writing: a hard link planted there would turn an append into a write to another user's
-    file, and no open flag can refuse a hard link. So every write reads the log (its newest
-    LIMITS["history"] bytes, a file with a single link that everyone may read: read_bounded's
-    `shared`), keeps the records of the last HISTORY_DAYS that have the shape of oomph's own (what
-    every reader keeps), adds the new ones, drops the oldest beyond LIMITS["history"] bytes and
-    renames a fresh file over the name. The format stays one record per line: readers, and
-    1.8.1–1.8.3 writers (which append under the same lock), work on it unchanged. A new log is
+    """Add records to the log, under the ledger lock, written when the session ends (_write_history): appended to
+    the file in place when it is a regular file with a single link (a hard link planted at the name would turn an
+    append into a write to another user's file: no open flag refuses one, its link count does) whose oldest record
+    is within HISTORY_DAYS; else the log is read (its newest LIMITS["history"] bytes, read_bounded's `shared`),
+    the records of the last HISTORY_DAYS that have the shape of oomph's own are kept (the scrub), the new ones
+    added, the oldest beyond LIMITS["history"] bytes dropped, and a fresh file renamed over the name. One record
+    per line, as every reader and the 1.8.1–1.8.3 writers (which append under the same lock) read it. A new log is
     seeded with the ledger's own short history."""
     _not_root("writing the history log")
     if _held is None:
@@ -5293,8 +5292,40 @@ def _append_history(L, recs, now):
     _held.pending_t = now
 
 
+def _append_in_place(dfd, recs, now):
+    """The records appended to the log as it is (CLI-B-3, 1.16.0: a rewrite of the whole log per session before):
+    only into a regular file with one link (a hard link planted at the name would make the append a write to
+    another user's file), opened without following a link or blocking, below the size cap, and while its oldest
+    record is within HISTORY_DAYS; otherwise False, and the caller prunes and scrubs it whole. A line planted
+    meanwhile stays until then; every reader since 1.14 skips a malformed one."""
+    data = b"".join(json.dumps(rec).encode() + b"\n" for rec in recs)
+    try:
+        fd = os.open(HISTORY_FILE, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                     dir_fd=dfd)
+    except OSError:
+        return False
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size == 0 or \
+                st.st_size + len(data) > LIMITS["history"]:
+            return False
+        head = os.pread(fd, 65536, 0).split(b"\n", 1)[0]
+        first = _valid_finished(loads_untrusted(head), log=True)
+        if first is None or _rec_time(first) < now - HISTORY_DAYS * 86400:
+            return False      # its oldest record is due to go (or is not one): pruned and scrubbed whole
+        if os.pread(fd, 1, st.st_size - 1) != b"\n":
+            data = b"\n" + data   # a partial last line (a write cut short): a line of its own, which readers skip
+        os.write(fd, data)
+        return True
+    finally:
+        os.close(fd)
+
+
 def _write_history(L, dfd, recs, now):
-    """_append_history's write, once per locked session."""
+    """_append_history's write, once per locked session: appended in place where it can be, else the log rewritten
+    whole (pruned to HISTORY_DAYS and LIMITS["history"], every line checked: the scrub)."""
+    if _append_in_place(dfd, recs, now):
+        return
     data = read_bounded(HISTORY_FILE, LIMITS["history"], dfd, tail=True, shared=True)
     cutoff = now - HISTORY_DAYS * 86400
     lines = []
