@@ -640,17 +640,29 @@ class Server:
         last = _day_after(_day(to))
         files = [(d, f) for d, f in files if first <= d <= last]
 
+        def payload(s):
+            b = dumps(make(s))
+            return b if len(b) <= item else None
+
         def rows():
+            # MACHINES-3: a row's time from its first bytes (the logger writes `{"t":NUMBER,` first); the whole row is
+            # parsed and slimmed only when the page takes it (a payload thunk). A row without that strict prefix is
+            # parsed at once, as before; one that the full parse then refuses is dropped from the page
             for d, path in files:
                 for line in file_lines(path, ITEM["sample_raw"]):
                     if line is None:
                         yield None, d, None  # too long to look at: not a row anyone can name
                         continue
+                    m = _T_PREFIX.match(line, 0, 48)
+                    if m:
+                        t = float(m.group(1))
+                        if oomph._t(t):
+                            yield t, d, (lambda line=line, t=t: _full_row(line, t, payload))
+                        continue
                     s = _untrusted(line)
                     if not isinstance(s, dict) or not oomph._t(s.get("t")):
                         continue
-                    b = dumps(make(s))
-                    yield s["t"], d, (b if len(b) <= item else None)
+                    yield s["t"], d, payload(s)
         page = _page(rows, after, to, cap, day_counted=True)
         vouch = self.vouch()
         page["to"] = page.pop("last_t") if page["more"] else min(to, vouch)
@@ -1084,6 +1096,18 @@ def _max_bytes(x):
     return min(max(x, 4096), PAGE) if isinstance(x, int) and not isinstance(x, bool) else PAGE
 
 
+_T_PREFIX = re.compile(rb'\{"t": ?(-?[0-9]{1,12}(?:\.[0-9]{1,6})?),')
+_DROP = object()
+
+
+def _full_row(line, t, payload):
+    """A probed row's payload, parsed now: _DROP when the full parse refuses it or reads another time."""
+    s = _untrusted(line)
+    if not isinstance(s, dict) or s.get("t") != t:
+        return _DROP
+    return payload(s)
+
+
 def _page(make_rows, after, to, max_bytes, day_counted=False):
     """One page of rows after the cursor `after` = (t, k): the rows that follow the k-th row of time
     t in file order, whatever their times (k = 0: from the first row whose time is t or later).
@@ -1125,6 +1149,10 @@ def _page(make_rows, after, to, max_bytes, day_counted=False):
             started = True
         if t is not None and to is not None and t > to:
             continue
+        if callable(p):   # a row whose payload is made only now that it is taken (MACHINES-3)
+            p = p()
+            if p is _DROP:
+                continue
         if p is not None and taken and raw + len(p) > 4 * max_bytes:
             more = True
             break
