@@ -1524,8 +1524,8 @@ class Daemon:
     # -- maintenance
     def maintenance(self):
         today = datetime.date.today()
-        for f in glob.glob(os.path.join(LOG_DIR, "samples-*.jsonl*")):
-            m = re.search(r"samples-(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$", f)
+        for f in glob.glob(os.path.join(LOG_DIR, "samples-*.jsonl*")) + glob.glob(os.path.join(LOG_DIR, "procs-*.jsonl*")):
+            m = re.search(r"(?:samples|procs)-(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$", f)
             if not m:
                 continue
             day = datetime.date.fromisoformat(m.group(1))
@@ -1673,8 +1673,11 @@ class Daemon:
             s["incident"] = self.incident["id"]
 
         day = datetime.date.fromtimestamp(t).isoformat()
+        row, procs = oomph.split_sample(s)    # the day split (ARCH-10, 1.16.0)
         with self.lock:
-            append_json(os.path.join(LOG_DIR, "samples-%s.jsonl" % day), s)
+            append_json(os.path.join(LOG_DIR, "samples-%s.jsonl" % day), row)
+            if procs:
+                append_json(os.path.join(LOG_DIR, "procs-%s.jsonl" % day), procs)
         cur = dict(s, fmt=oomph.FMT)
         if pools:
             cur["pools"] = pools

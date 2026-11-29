@@ -429,29 +429,74 @@ def _day_paths(d, since, until):
             if os.path.exists(p)]
 
 
-def load_samples(since, until):
-    out = []
-    for d, a, b, typed in _sources(since, until):
-        for path in _day_paths(d, a, b):
-            for line in _read_lines(path):
-                try:
-                    s = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(s, dict) and _t(s.get("t")) and a <= s["t"] <= b:
-                    out.append(_rmod().typed_sample(s) if typed else s)  # another machine's (R2)
-    out.sort(key=lambda s: s["t"])
-    return out
+# ----- the day split (ARCH-10, 1.16.0): samples-DAY.jsonl holds every figure a chart reads; the process lists of each
+# sample go to procs-DAY.jsonl beside it, one line per sample that has any ({"t", and these keys}), joined by `t`. The
+# chart readers (the app, oomph top, the share server's pages) read the day file alone; the report, the incidents and
+# the AI's tools read both (load_samples, iter_samples). A day written before 1.16 has the lists in its own lines.
+PROC_LISTS = ("top", "groups", "claude", "gone", "top_cpu", "top_gpu", "top_io", "top_net")
 
 
-def _samples_in(path, since, until, typed=False):
+def split_sample(s):
+    """(the day file's line, the process file's line or None) of a sample: the lists of PROC_LISTS apart."""
+    procs = {k: s[k] for k in PROC_LISTS if s.get(k)}
+    row = {k: v for k, v in s.items() if k not in PROC_LISTS}
+    return row, (dict({"t": s["t"]}, **procs) if procs else None)
+
+
+def procs_path(path):
+    """The process file of a day file's path (samples-DAY.jsonl[.gz]): procs-DAY.jsonl, or its .gz, whichever is
+    there (the logger compresses the two one after the other); None without one."""
+    d, n = os.path.split(path)
+    day = n[len("samples-"):len("samples-") + 10]
+    for p in (os.path.join(d, "procs-%s.jsonl" % day), os.path.join(d, "procs-%s.jsonl.gz" % day)):
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def _rows_in(path, since, until):
     for line in _read_lines(path):
         try:
             s = json.loads(line)
         except ValueError:
             continue
         if isinstance(s, dict) and _t(s.get("t")) and since <= s["t"] <= until:
-            yield _rmod().typed_sample(s) if typed else s
+            yield s
+
+
+def _joined(rows, path, since, until):
+    """A day file's samples with their process lists from the process file beside it: both are written in time order,
+    so the two are walked side by side (a line of either without its partner is taken as it is). Only lists the
+    sample lacks are added: a day before 1.16 has its own."""
+    pp = procs_path(path)
+    if pp is None:
+        yield from rows
+        return
+    procs = _rows_in(pp, since, until)
+    p = next(procs, None)
+    for s in rows:
+        while p is not None and p["t"] < s["t"]:
+            p = next(procs, None)
+        if p is not None and p["t"] == s["t"]:
+            s = dict(s, **{k: v for k, v in p.items() if k in PROC_LISTS and k not in s})
+            p = next(procs, None)
+        yield s
+
+
+def load_samples(since, until):
+    out = [s for d, a, b, typed in _sources(since, until) for path in _day_paths(d, a, b)
+           for s in _samples_in(path, a, b, typed)]
+    out.sort(key=lambda s: s["t"])
+    return out
+
+
+def _samples_in(path, since, until, typed=False):
+    if typed:   # another machine's (R2): a report's fetched full samples, the lists in their own lines
+        for s in _rows_in(path, since, until):
+            yield _rmod().typed_sample(s)
+        return
+    yield from _joined(_rows_in(path, since, until), path, since, until)
+
 
 
 def iter_samples(since, until):

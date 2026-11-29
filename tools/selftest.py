@@ -6,6 +6,7 @@ jetsam storm, checks that an incident opens and closes with a report, and runs e
 CLI command against the result. Run: /usr/bin/python3 -I tools/selftest.py
 """
 import ast
+import datetime
 import gzip
 import io
 import json
@@ -112,6 +113,29 @@ check(cj.get("fmt") == oomph.FMT and set((cj.get("view") or {}).get("tiles") or 
       and (cj.get("view") or {}).get("capsule", {}).get("text") and isinstance(cj.get("margin_gb"), (int, float)),
       "current.json (1.16.0): its format, the view block (the capsule and every tile's words, computed once by the "
       "logger: PARITY-1) and the margin admission keeps")
+# the day split (ARCH-10, 1.16.0): the day file has every chart figure and no process list; the process file has the
+# lists, joined by t, and the readers of whole samples get them back
+_today = datetime.date.today().isoformat()
+_rows = [json.loads(x) for x in open(os.path.join(LOG, "samples-%s.jsonl" % _today)) if x.strip()]
+_pp = os.path.join(LOG, "procs-%s.jsonl" % _today)
+_procs = [json.loads(x) for x in open(_pp) if x.strip()] if os.path.exists(_pp) else []
+_whole = oomph.load_samples(_rows[0]["t"] - 1, _rows[-1]["t"] + 1) if _rows else []
+check(_rows and not any(set(r) & set(oomph.PROC_LISTS) for r in _rows) and all("app_gb" in r for r in _rows)
+      and _procs and all(p.get("top") and p["t"] in {r["t"] for r in _rows} for p in _procs)
+      and len(_whole) == len(_rows) and all(w.get("top") for w in _whole if w["t"] in {p["t"] for p in _procs})
+      and [w["t"] for w in oomph.iter_samples(_rows[0]["t"] - 1, _rows[-1]["t"] + 1)] == [w["t"] for w in _whole],
+      "the day split (ARCH-10): samples-DAY without process lists, procs-DAY with them by t (%d of %d samples), "
+      "load_samples and iter_samples join them" % (len(_procs), len(_rows)))
+_old = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
+_gone = (datetime.date.today() - datetime.timedelta(days=oomphd.RETAIN_DAYS + 2)).isoformat()
+for _n in ("samples-%s.jsonl" % _old, "procs-%s.jsonl" % _old, "samples-%s.jsonl" % _gone, "procs-%s.jsonl" % _gone):
+    with open(os.path.join(LOG, _n), "w") as _f:
+        _f.write('{"t": 1}\n')
+d.maintenance()
+check(all(os.path.exists(os.path.join(LOG, n + ".gz")) and not os.path.exists(os.path.join(LOG, n))
+          for n in ("samples-%s.jsonl" % _old, "procs-%s.jsonl" % _old))
+      and not any(os.path.exists(os.path.join(LOG, n)) for n in ("samples-%s.jsonl" % _gone, "procs-%s.jsonl" % _gone)),
+      "maintenance compresses a past day's process file with its samples, and drops both past the retention")
 
 # LOGGER-11: the children of one steady sample have a budget (a new reading must raise it in its commit), and the GPU
 # registry, a 175 KB dump, is read every sample only while the GPU works
