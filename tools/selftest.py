@@ -107,6 +107,11 @@ check(os.path.exists(os.path.join(inc_dir, "report.html")), "incident report.htm
 inc = json.load(open(os.path.join(inc_dir, "incident.json"))) if iid else {}
 check(inc.get("summary", {}).get("jetsam_kills") == 12, "incident.json summary counts the kills")
 check(os.path.exists(os.path.join(LOG, "current.json")), "current.json written")
+cj = json.load(open(os.path.join(LOG, "current.json")))
+check(cj.get("fmt") == oomph.FMT and set((cj.get("view") or {}).get("tiles") or {}) >= {"memory", "cpu", "gpu", "disk"}
+      and (cj.get("view") or {}).get("capsule", {}).get("text") and isinstance(cj.get("margin_gb"), (int, float)),
+      "current.json (1.16.0): its format, the view block (the capsule and every tile's words, computed once by the "
+      "logger: PARITY-1) and the margin admission keeps")
 
 # LOGGER-11: the children of one steady sample have a budget (a new reading must raise it in its commit), and the GPU
 # registry, a 175 KB dump, is read every sample only while the GPU works

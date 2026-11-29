@@ -526,7 +526,8 @@ SAMPLE_KEYS = dict(
     + [(k, "drop") for k in ("top", "groups", "claude", "gone", "leases", "top_cpu", "top_gpu", "top_io", "disks",
                              "linux", "cpu_names", "pools", "net_names", "top_net")]  # pools: this machine's admission
                                                                                      # (02 §5.2), not the wire's
-    + [("daemon", "full"), ("fmt", "full"), ("margin_gb", "full"), ("reserved_gb", "full")])
+    + [("daemon", "full"), ("fmt", "full"), ("margin_gb", "full"), ("reserved_gb", "full"),
+       ("view", "drop")])   # view: this machine's words for its own tiles; a mirror computes its own (PARITY-1)
 SLIM_STR = 64        # characters of a string in a slim sample
 AWAY_KEYS = ("idle_s", "display_on", "locked", "sleep_preventers")
 # The blocks of 1.9.1 travel in slim samples with the numbers a chart of another machine needs (roadmap

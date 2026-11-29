@@ -7,6 +7,7 @@ writable directory (only your own processes will report a footprint then).
 The logger itself is portable and imports on any system: it measures only through
 oomph.plat(), the backend for this system (oomph_darwin on a Mac), loaded at the first sample.
 """
+import collections
 import datetime
 import glob
 import gzip
@@ -833,6 +834,26 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
+_VIEW = []
+
+
+def _view():
+    """oomph_view, imported once: its tiles and capsule words make current.json's view block (PARITY-1)."""
+    if not _VIEW:
+        import oomph_view
+        _VIEW.append(oomph_view)
+    return _VIEW[0]
+
+
+def _net_point(s):
+    """(down, up, from flows, network mark) of a sample, as oomph top's points carry them (the view's stale hint)."""
+    nb = s.get("net") if isinstance(s.get("net"), dict) else None
+    if nb is None:
+        return None
+    v = _view()
+    return (v.net_rate(nb, "down_mbps"), v.net_rate(nb, "up_mbps"), nb.get("src") == "flows", v.net_key(nb))
+
+
 def ledger_signature():
     """What lstat — which opens nothing — says about the shared ledger.json: it changes whenever a
     writer renames a new one in."""
@@ -981,6 +1002,7 @@ class Daemon:
         self.storm = False
         self.report_trig = False
         self.pressure_now, self.report_kill_t = 0, 0.0    # what jetsam_hot weighs
+        self.net_ring = collections.deque(maxlen=3)      # the last samples' network points: the view's stale hint
         self.prev_big = {}
         self.prev_t = None
         self.prev_pressure = None
@@ -1665,6 +1687,11 @@ class Daemon:
         cur = dict(s, fmt=oomph.FMT)
         if pools:
             cur["pools"] = pools
+        try:   # the capsule and the tiles' words, once, for every program that shows them (PARITY-1, 1.16.0)
+            self.net_ring.append(_net_point(s))
+            cur["view"] = _view().view_block(cur, [x for x in self.net_ring if x])
+        except Exception as e:  # noqa: B902  the view is a convenience: never a reason to miss a sample
+            self.soft_error("view", e)
         # what admission keeps free and what grants still hold (1.16.0: the ledger stores no state; its readers,
         # here and on another machine, take these from the logger's current sample)
         try:

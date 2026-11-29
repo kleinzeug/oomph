@@ -1322,6 +1322,20 @@ def _busiest(rows, key):
     return best
 
 
+VIEW_TILE = ("reading", "short", "flag", "level", "top", "meter", "note", "full")
+
+
+def view_block(s, recent=None):
+    """current.json's `view` (PARITY-1, 1.16.0): the capsule and every tile's words for a sample, computed once by the
+    logger (and by a mirror's sync for another machine) instead of by each program: {"v": 1, "capsule": {text, level,
+    memory, disk, network}, "tiles": {resource: VIEW_TILE's fields}}. What only a viewer knows stays the viewer's: the
+    queue counts (the ledger's waiting_on) and the "metered?" hint for the network."""
+    import oomph
+    cap = oomph.capsule(s)
+    t = tiles(s, cap, {}, recent, False)
+    return {"v": 1, "capsule": cap, "tiles": {r: {k: x[k] for k in VIEW_TILE if k in x} for r, x in t.items()}}
+
+
 def tiles(s, cap, waiting=None, recent=None, hint=False):
     """Tile.facts (02 §3.4.1): what each tile says for a sample. `cap`: oomph.capsule of it (the
     memory and disk levels); `waiting`: waiting_on of the ledger; `recent` and `hint`: the network's (net_tile).

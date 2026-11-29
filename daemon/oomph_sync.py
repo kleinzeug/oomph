@@ -230,6 +230,18 @@ class Ingest:
 
 
 # ------------------------------------------------------------------ the mirror
+def with_view(cur):
+    """A mirrored current sample with the view block computed here from its validated figures (PARITY-1): a remote's
+    own block, if it sent one, never reaches the app's words."""
+    cur = {k: v for k, v in cur.items() if k != "view"} if isinstance(cur, dict) else cur
+    try:
+        import oomph_view
+        cur["view"] = oomph_view.view_block(cur)
+    except Exception:  # noqa: B902  the view is a convenience: the sample is mirrored without it
+        pass
+    return cur
+
+
 class Mirror:
     """One machine's mirror directory (roadmap 01 §4.3):
 
@@ -816,7 +828,7 @@ class Sync:
         if isinstance(cur, dict):
             got = self.ing.row(net.dumps(cur), "samples")
             if got:
-                self.m.put_json("log", "current.json", got[1])
+                self.m.put_json("log", "current.json", with_view(got[1]))
         self.state["current_skipped"] = bool(isinstance(r, dict) and r.get("current_skipped"))
 
     def ledger(self):
@@ -1671,7 +1683,7 @@ class Live(Sync):
         if isinstance(cur, dict):
             got = self.ing.row(net.dumps(cur), "samples")
             if got:
-                self.m.put_json("log", "current.json", got[1])
+                self.m.put_json("log", "current.json", with_view(got[1]))
         self.changed("current", "samples")
 
     def follow(self, stop_fd):
@@ -1681,7 +1693,7 @@ class Live(Sync):
         if isinstance(cur, dict):
             got = self.ing.row(net.dumps(cur), "samples")
             if got:
-                self.m.put_json("log", "current.json", got[1])
+                self.m.put_json("log", "current.json", with_view(got[1]))
         heard = beat = time.monotonic()
         self.status("live")
         self.changed("current")
