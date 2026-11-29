@@ -2,23 +2,24 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>oomph — walk away, come back to answers</title>
-<meta name="description" content="A tiny macOS menu-bar memory monitor that keeps a papertrail while you're away — so the next “out of application memory” dialog comes with an explanation — and lets Claude sessions and other agents reserve RAM in a shared ledger and take turns. Open source, free.">
+<title>oomph — your agents share one machine, oomph keeps the books</title>
+<meta name="description" content="A macOS menu-bar resource ledger for developers who run several coding agents at once: Claude sessions, builds and scripts reserve memory, CPU cores, GPU memory, disk space and internet bandwidth, and take turns instead of crashing each other. Underneath, crash-safe monitoring keeps the papertrail. Open source, free.">
 <link rel="canonical" href="https://kleinzeug.github.io/oomph/">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="oomph">
-<meta property="og:title" content="oomph — walk away, come back to answers">
-<meta property="og:description" content="A tiny macOS menu-bar memory monitor that keeps a papertrail while you're away — and lets coding agents reserve RAM and take turns instead of crashing each other.">
+<meta property="og:title" content="oomph — your agents share one machine, oomph keeps the books">
+<meta property="og:description" content="Coding agents reserve memory, cores, GPU memory, disk space and bandwidth in one shared ledger and take turns. Underneath, crash-safe monitoring keeps the record. A macOS menu-bar tool, open source.">
 <meta property="og:url" content="https://kleinzeug.github.io/oomph/">
 <meta property="og:image" content="https://kleinzeug.github.io/oomph/social-preview.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="The oomph chip icon showing 4.2G free, the tagline “Walk away. Come back to answers.” over a memory map that fills up from left to right.">
+<meta property="og:image:alt" content="The oomph chip icon showing 4.2G next to the oomph wordmark, the headline “Your agents share one machine. oomph keeps the books.” and a bookings strip in which coloured agent blocks share five resources: memory, CPU, GPU, disk and network.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="oomph — walk away, come back to answers">
-<meta name="twitter:description" content="A tiny macOS menu-bar memory monitor that keeps a papertrail while you're away — and lets agents take turns with RAM.">
+<meta name="twitter:title" content="oomph — your agents share one machine, oomph keeps the books">
+<meta name="twitter:description" content="A shared ledger for coding agents: memory, cores, GPU memory, disk space and bandwidth, booked before heavy work. Plus crash-safe monitoring for your Mac.">
 <meta name="twitter:image" content="https://kleinzeug.github.io/oomph/social-preview.jpg">
+<meta name="twitter:image:alt" content="The oomph chip icon showing 4.2G next to the oomph wordmark, the headline “Your agents share one machine. oomph keeps the books.” and a bookings strip in which coloured agent blocks share five resources: memory, CPU, GPU, disk and network.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 18'%3E%3Cg fill='%23272c36'%3E%3Crect x='6.15' y='0.5' width='2.2' height='2'/%3E%3Crect x='10.65' y='0.5' width='2.2' height='2'/%3E%3Crect x='15.15' y='0.5' width='2.2' height='2'/%3E%3Crect x='19.65' y='0.5' width='2.2' height='2'/%3E%3Crect x='6.15' y='15.5' width='2.2' height='2'/%3E%3Crect x='10.65' y='15.5' width='2.2' height='2'/%3E%3Crect x='15.15' y='15.5' width='2.2' height='2'/%3E%3Crect x='19.65' y='15.5' width='2.2' height='2'/%3E%3C/g%3E%3Crect x='3.3' y='3.3' width='21.4' height='11.4' rx='1.2' fill='%238fdb99' stroke='%23272c36' stroke-width='1.6'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -28,6 +29,8 @@
     --yellow: #fdd65a;     /* pressure warning */
     --red: #fa736b;        /* pressure critical */
     --signal: #2f9a5c;     /* readable green for text/dots on light paper */
+    --signal-text: #1f7a45; /* green text on cards */
+    --pin: var(--ink);     /* outline and feet of chip-like marks */
     --accent: #2f6bef;
     --muted: #56657a;
     --ground: var(--paper);
@@ -39,6 +42,8 @@
     --chrome-text: #eceff3;
     --shadow: 0 18px 50px -18px rgba(23, 27, 34, .35);
     --c-wired: #8e8e93; --c-app: #3b82c4; --c-comp: #e0a030; --c-swap: #d0503c;
+    /* the five resources, as the popup's tiles draw them */
+    --k-mem: #2f86e8; --k-cpu: #1fa8a0; --k-gpu: #a36be0; --k-disk: #e0559a; --k-net: #3f4fa8;
     /* agent reservations: deliberately not the memory chart's grey/blue/orange/red */
     --r1: #30B0C7; --r2: #AF52DE; --r3: #FF2D55; --r4: #5856D6; --r5: #D69E00; --r6: #A2845E; --r7: #34C759;
   }
@@ -48,7 +53,7 @@
       --surface: #0b1019;
       --surface-2: #070c13;
       --text: #e2e9f2;
-      --signal: #7fd894;
+      --signal: #7fd894; --signal-text: #7fd894; --pin: #c9d3df;
       --accent: #4b8bff;
       --muted: #7c8ea5;
       --line: #1c2632;
@@ -56,14 +61,16 @@
       --chrome-text: #eceff3;
       --shadow: 0 18px 50px -18px rgba(0, 0, 0, .7);
       --c-wired: #6e6e74; --c-app: #5b9fe0; --c-comp: #e8b450; --c-swap: #ef6b56;
+      --k-mem: #4b9bff; --k-cpu: #3cc8bf; --k-gpu: #b98cf0; --k-disk: #f07ab4; --k-net: #7f8de0;
       --r1: #40C8E0; --r2: #BF5AF2; --r3: #FF375F; --r4: #6D6BF0; --r5: #FFC21A; --r6: #AC8E68; --r7: #30D158;
     }
   }
   :root[data-theme="dark"] {
     --ground: #04060b; --surface: #0b1019; --surface-2: #070c13; --text: #e2e9f2;
-    --signal: #7fd894; --accent: #4b8bff; --muted: #7c8ea5; --line: #1c2632;
+    --signal: #7fd894; --signal-text: #7fd894; --pin: #c9d3df; --accent: #4b8bff; --muted: #7c8ea5; --line: #1c2632;
     --chrome: #272c36; --chrome-text: #eceff3; --shadow: 0 18px 50px -18px rgba(0, 0, 0, .7);
     --c-wired: #6e6e74; --c-app: #5b9fe0; --c-comp: #e8b450; --c-swap: #ef6b56;
+    --k-mem: #4b9bff; --k-cpu: #3cc8bf; --k-gpu: #b98cf0; --k-disk: #f07ab4; --k-net: #7f8de0;
     --r1: #40C8E0; --r2: #BF5AF2; --r3: #FF375F; --r4: #6D6BF0; --r5: #FFC21A; --r6: #AC8E68; --r7: #30D158;
   }
 
@@ -94,7 +101,7 @@
   }
   .tc::before {
     content: ""; width: 12px; height: 8px; border-radius: 1.5px;
-    background: var(--green); box-shadow: 0 0 0 1.4px var(--ink) inset; flex: none;
+    background: var(--green); box-shadow: 0 0 0 1.4px var(--pin) inset; flex: none;
   }
 
   /* ---- live memory-map background ---- */
@@ -128,68 +135,118 @@
 
   .hero-grid {
     position: relative;
-    display: grid; grid-template-columns: 1.15fr .85fr; gap: 40px;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 452px); gap: 36px;
     align-items: start; margin-top: 10px;
   }
-  @media (max-width: 820px) { .hero-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 880px) { .hero-grid { grid-template-columns: 1fr; } }
 
-  /* drawn recreation of the oomph popup */
+  /* drawn recreation of the oomph popup (1.15) */
   .popup {
     justify-self: end;
-    width: 100%; max-width: 360px; margin-top: 2px;
-    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    width: 100%; max-width: 452px; margin-top: 18px;
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
     backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--line);
-    border-radius: 12px; padding: 14px;
-    font-size: 13px; line-height: 1.35;
+    border-radius: 12px; padding: 12px 12px 10px;
+    font-size: 12px; line-height: 1.35;
     box-shadow: var(--shadow);
   }
-  @media (max-width: 820px) { .popup { justify-self: start; } }
-  .popup .head { display: flex; align-items: center; gap: 10px; }
-  .popup .head b { font-size: 14px; }
-  .popup .head .st { color: var(--muted); font-size: 11.5px; }
+  
+  .popup .head { display: flex; align-items: center; gap: 9px; }
+  .popup .head .ico {
+    width: 30px; height: 30px; border-radius: 8px; flex: none; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--green) 30%, transparent); color: var(--signal);
+  }
+  .popup .head .ico svg { width: 20px; height: 13px; }
+  .popup .head b { font-size: 13px; }
+  .popup .head .st { color: var(--muted); font-size: 10.5px; display: block; }
   .popup .pill {
-    margin-left: auto; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+    margin-left: auto; font-size: 10.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap;
     background: color-mix(in srgb, var(--green) 35%, transparent);
   }
   .popup .pill.warn { background: color-mix(in srgb, var(--yellow) 45%, transparent); }
   .popup .pill.crit { background: color-mix(in srgb, var(--red) 40%, transparent); }
-  .popup .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 6px; margin: 12px 0 10px; }
-  .popup .stats .v { font-weight: 650; font-size: 13px; }
-  .popup .stats .k { color: var(--muted); font-size: 10px; }
-  .popup .charthead { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 11px; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .popup .tabs {
+    display: flex; align-items: flex-end; gap: 4px; margin: 10px -12px 0; padding: 0 12px;
+    border-bottom: 1px solid var(--line); font-size: 11px;
+  }
+  .popup .tabs span { padding: 4px 10px 5px; border-radius: 7px 7px 0 0; color: var(--muted); white-space: nowrap; }
+  .popup .tabs span.on { background: var(--surface); color: var(--text); font-weight: 650; border: 1px solid var(--line); border-bottom-color: var(--surface); margin-bottom: -1px; }
+  .popup .tabs i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #34c759; margin-right: 5px; vertical-align: 1px; }
+  .popup .tabs .plus {
+    margin-left: auto; margin-bottom: -9px; width: 17px; height: 17px; padding: 0; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; font-size: 12px; line-height: 1;
+  }
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin: 12px 0 8px; }
+  .tile {
+    border: 1.5px solid color-mix(in srgb, var(--t) 30%, var(--line)); border-radius: 7px; padding: 4px 6px 5px;
+    background: color-mix(in srgb, var(--t) 5%, var(--surface)); min-width: 0;
+  }
+  .tile.sel { border: 2px solid var(--t); padding: 3.5px 5.5px 4.5px; background: color-mix(in srgb, var(--t) 11%, var(--surface)); }
+  .tile .n { display: flex; justify-content: space-between; gap: 2px; font-size: 9.5px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+  .tile .n em { font-style: normal; font-weight: 500; color: var(--t); }
+  .tile .v { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .v small { font-size: 8.5px; font-weight: 600; letter-spacing: 0; }
+  .tile .m { height: 3px; border-radius: 2px; background: var(--surface-2); margin: 2px 0 3px; overflow: hidden; }
+  .tile .m i { display: block; height: 100%; background: var(--t); border-radius: 2px; }
+  .tile .m.free { background: none; box-shadow: 0 0 0 1px var(--t) inset; }
+  .tile .w { font-size: 9px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .popup .charthead { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; flex: none; }
   .seg button {
-    all: unset; cursor: pointer; padding: 1px 10px; font-size: 11px; color: var(--text);
+    all: unset; cursor: pointer; padding: 1px 8px; font-size: 10.5px; color: var(--text);
   }
   .seg button[aria-pressed="true"] { background: var(--surface-2); font-weight: 600; }
   .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .popup svg.chart { width: 100%; height: auto; display: block; margin-top: 6px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 10px; color: var(--muted); margin-top: 4px; }
-  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: -0.5px; }
-  .popup .incs { margin-top: 10px; }
-  .popup .incs .k { color: var(--muted); font-size: 11px; }
-  .popup .inc { display: flex; gap: 8px; align-items: flex-start; padding: 4px 4px; border-radius: 6px; }
-  .popup .inc:hover { background: var(--surface-2); }
-  .popup .inc .d { width: 6px; height: 6px; border-radius: 50%; background: var(--red); margin-top: 6px; flex: none; }
-  .popup .inc .t { font-weight: 600; font-size: 11.5px; }
-  .popup .inc .s { color: var(--muted); font-size: 10.5px; }
-  .popup .inc .n { margin-left: auto; color: var(--c-swap); font-size: 10.5px; white-space: nowrap; }
-  .popup .foot { display: flex; gap: 6px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 11px; }
-  .popup .foot span { border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; }
-  .popup .foot .sp { flex: 1; border: none; }
+  .legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 8px; font-size: 9.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 3px; vertical-align: -0.5px; }
+  .popup .cap { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 10.5px; margin-top: 6px; }
+  .popup .cap::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .rsv { margin-top: 6px; }
+  .rsv .k { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10.5px; margin: 0 0 2px; }
+  .rsv .k span:last-child { opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rrow {
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+    padding: 2px 3px; border-radius: 5px; font-size: 10.5px; line-height: 1.35;
+  }
+  .rrow:hover { background: var(--surface-2); }
+  .rrow .sw { width: 8px; height: 8px; border-radius: 2px; flex: none; background: var(--c); opacity: .9; }
+  .rrow .sw.q {
+    background: repeating-linear-gradient(135deg, var(--c) 0 1.5px, color-mix(in srgb, var(--c) 22%, transparent) 1.5px 3.5px);
+    box-shadow: 0 0 0 .8px var(--c) inset;
+  }
+  .rrow .gb { min-width: 7em; flex: none; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rrow .what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rrow .proj { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .rrow .tail { flex: none; margin-left: auto; white-space: nowrap; color: var(--text); font-size: 10px; font-weight: 600; }
+  .rrow .tail.calm { color: var(--muted); font-weight: 400; }
+  .popup .foot { display: flex; gap: 5px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 10.5px; }
+  .popup .foot span { border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
+  .popup .foot .sp { flex: 1; border: none; padding: 0; }
+  .popup .foot .chk { border: none; padding: 0; }
+  /* below 480 px the popup keeps its desktop layout and is scaled down as a whole (JS sets --k and the height) */
+  .popwrap { justify-self: end; width: 100%; max-width: 452px; margin-top: 18px; }
+  .popwrap .popup { margin-top: 0; justify-self: start; }
+  @media (max-width: 880px) { .popwrap { justify-self: center; } }
+  @media (max-width: 480px) {
+    .popwrap { max-width: none; overflow: hidden; }
+    .popwrap .popup { width: 452px; max-width: none; transform: scale(var(--k, .8)); transform-origin: 0 0; }
+  }
 
   .hero h1 {
     margin: 40px 0 0;
-    font-size: clamp(40px, 6.5vw, 64px);
-    line-height: 1.03; font-weight: 800; letter-spacing: -.025em;
+    font-size: clamp(38px, 5.6vw, 58px);
+    line-height: 1.04; font-weight: 800; letter-spacing: -.025em;
     text-wrap: balance;
   }
   .hero h1 .dot { color: var(--signal); }
+  .hero h1 .wm { letter-spacing: -.01em; }
   .hero p.lede {
     margin: 22px 0 0; max-width: 34em;
     font-size: 19px; color: var(--muted); text-wrap: pretty;
   }
+  .hero p.lede b { color: var(--text); font-weight: 600; }
   /* the two jobs, side by side under the lede */
   .pillars { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; max-width: 36em; }
   .pillars li {
@@ -198,7 +255,7 @@
   }
   .pillars li::before {
     content: ""; position: absolute; left: 0; top: .5em; width: 12px; height: 8px; border-radius: 1.5px;
-    background: var(--p, var(--green)); box-shadow: 0 0 0 1.4px var(--ink) inset;
+    background: var(--p, var(--green)); box-shadow: 0 0 0 1.4px var(--pin) inset;
   }
   .pillars li b { color: var(--text); }
   .pillars a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
@@ -219,11 +276,11 @@
     transition: transform .12s ease, box-shadow .12s ease, background-color .12s ease;
   }
   .btn.primary {
-    background: var(--accent); color: #fff;
-    box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--accent) 75%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18);
+    background: #2f6bef; color: #fff;
+    box-shadow: 0 6px 18px -6px rgba(47, 107, 239, .75), inset 0 1px 0 rgba(255, 255, 255, .18);
   }
   .btn.primary:hover {
-    background: color-mix(in srgb, var(--accent) 88%, white);
+    background: color-mix(in srgb, #2f6bef 88%, white);
     transform: translateY(-1px);
   }
   .btn.primary:active { transform: translateY(0); }
@@ -237,7 +294,10 @@
 
   /* ---------------- sections ---------------- */
   section { padding: 64px 0; }
-  section + section { border-top: 1px solid var(--line); }
+  section + section, .hero + section { border-top: 1px solid var(--line); }
+  @media (max-width: 600px) { .hero { padding-bottom: 40px; } section { padding: 48px 0; } }
+  @media (max-width: 480px) { .cta-row .btn { flex: 1 1 100%; } }
+  .jump { display: inline-block; margin-top: 12px; font-size: 13.5px; color: var(--muted); text-underline-offset: 2px; }
   h2 {
     margin: 14px 0 10px;
     font-size: clamp(26px, 3.6vw, 34px);
@@ -245,13 +305,14 @@
     text-wrap: balance;
   }
   .sub { color: var(--muted); max-width: 40em; margin: 0; text-wrap: pretty; }
+  .sub + .sub { margin-top: 12px; }
 
-  /* pain strip */
+  /* before → after strip */
   .pain {
     display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px;
     align-items: center; margin-top: 34px;
   }
-  @media (max-width: 760px) { .pain { grid-template-columns: 1fr; } .pain .arrow { transform: rotate(90deg); justify-self: center; } }
+  @media (max-width: 900px) { .pain { grid-template-columns: 1fr; } .pain .arrow { transform: rotate(90deg); justify-self: center; } }
   .pain .before, .pain .after {
     border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px;
     background: var(--surface);
@@ -265,11 +326,13 @@
   .pain .before s { opacity: .8; }
   .pain .after { border-color: color-mix(in srgb, var(--signal) 50%, var(--line)); }
   .pain .arrow { color: var(--muted); font-size: 22px; }
-  .pain .after .big { font-size: 19px; font-weight: 700; }
-  .pain .after .mono { color: var(--muted); font-size: 13.5px; line-height: 1.75; }
-  .pain .after .mono em { color: var(--c-swap); font-style: normal; font-weight: 600; }
+  .pain .big { font-size: 19px; font-weight: 700; color: var(--text); }
+  .pain .mono { color: var(--muted); font-size: 13.5px; line-height: 1.75; }
+  .pain .mono em { color: var(--c-swap); font-style: normal; font-weight: 600; }
+  .pain .mono .g { color: var(--signal-text); font-weight: 600; }
+  .pain .mono b { color: var(--text); font-weight: 600; }
 
-  /* features */
+  /* cards */
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 36px; }
   @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
@@ -279,55 +342,122 @@
   }
   .card h3 { margin: 0 0 8px; font-size: 16.5px; font-weight: 700; }
   .card p { margin: 0; font-size: 14.5px; color: var(--muted); }
-  .card code, .faq code, .sub code {
+  .card code, .faq code, .sub code, .proto code, .note code {
     font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: .86em; background: var(--surface-2);
+    font-size: .86em; background: var(--surface-2); overflow-wrap: normal;
     border: 1px solid var(--line); border-radius: 5px; padding: 0 5px;
+  }
+
+  /* the five resources */
+  .res { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 34px; }
+  @media (max-width: 960px) {
+    .res { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .res > * { grid-column: span 2; } .res > :nth-child(n+4) { grid-column: span 3; }
+  }
+  @media (max-width: 600px) {
+    .res { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .res > *, .res > :nth-child(n+4) { grid-column: auto; } .res > :last-child { grid-column: 1 / -1; }
+  }
+  @media (max-width: 400px) { .res { grid-template-columns: 1fr; } }
+  .res .card { padding: 16px 16px 18px; border-top: 4px solid var(--t); position: relative; }
+  .res .card h3 { font-size: 15.5px; margin-bottom: 6px; }
+  .res .card .flag { display: block; overflow-wrap: normal; margin-bottom: 8px; font-size: 12.5px; line-height: 1.8; }
+  .res .card p { font-size: 13.5px; }
+  .res .flag code { display: inline-block; margin: 0 4px 3px 0; }
+  .res .opt {
+    display: inline-block; margin: -2px 0 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
+    color: var(--muted); border: 1px dashed var(--muted); border-radius: 999px; padding: 0 7px;
   }
 
   /* why: the chain of events */
   .chain {
-    list-style: none; padding: 0; margin: 36px 0 0;
+    list-style: none; padding: 0; margin: 30px 0 0;
     display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; counter-reset: step;
   }
   @media (max-width: 900px) { .chain { grid-template-columns: 1fr; } }
   .chain li {
     position: relative; background: var(--surface); border: 1px solid var(--line);
-    border-radius: 14px; padding: 18px 16px 16px; font-size: 14px; color: var(--muted);
+    border-radius: 14px; padding: 14px 14px 14px; font-size: 13.5px; color: var(--muted);
   }
-  .chain li b { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
+  .chain li b { display: block; color: var(--text); font-size: 14.5px; margin-bottom: 4px; }
   .chain li::before {
     counter-increment: step; content: "0x0" counter(step);
     font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px;
-    color: var(--muted); display: block; margin-bottom: 6px; letter-spacing: .08em;
+    color: var(--muted); display: block; margin-bottom: 4px; letter-spacing: .08em;
   }
-  .chain li .bar { height: 6px; border-radius: 3px; margin-top: 12px; background: var(--surface-2); overflow: hidden; }
+  .chain li .bar { height: 6px; border-radius: 3px; margin-top: 10px; background: var(--surface-2); overflow: hidden; }
   .chain li .bar i { display: block; height: 100%; border-radius: 3px; }
   .chain li:last-child { border-color: color-mix(in srgb, var(--c-swap) 55%, var(--line)); }
   .callout {
-    margin-top: 22px; display: flex; gap: 14px; align-items: center;
+    margin-top: 16px; display: flex; gap: 14px; align-items: center;
     background: var(--chrome); color: var(--chrome-text);
-    border-radius: 14px; padding: 18px 22px; box-shadow: var(--shadow);
+    border-radius: 14px; padding: 16px 22px; box-shadow: var(--shadow);
   }
   .callout .big { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 26px; font-weight: 700; white-space: nowrap; }
   .callout .big em { color: var(--green); font-style: normal; }
   .callout p { margin: 0; font-size: 14.5px; opacity: .85; }
   @media (max-width: 560px) { .callout { flex-direction: column; align-items: flex-start; } }
 
+  /* what the recorder keeps: a compact grid */
+  .rec { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 30px; }
+  @media (max-width: 900px) { .rec { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 440px) { .rec { grid-template-columns: 1fr; } }
+  .rec div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+  .rec b { display: block; color: var(--text); font-size: 14.5px; margin-bottom: 3px; }
+
+  /* the name */
+  .acro { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 12px; margin-top: 34px; position: relative; }
+  .acro .l { display: grid; justify-items: center; gap: 8px; }
+  .acro .l b {
+    display: grid; place-items: center; width: 72px; height: 56px; border-radius: 8px;
+    background: var(--green); color: var(--ink); box-shadow: 0 0 0 3px var(--pin) inset, var(--shadow);
+    font-size: 36px; font-weight: 900; font-style: italic; position: relative;
+  }
+  .acro .l b::before, .acro .l b::after {
+    content: ""; position: absolute; left: 12px; right: 12px; height: 5px;
+    background: repeating-linear-gradient(90deg, var(--pin) 0 6px, transparent 6px 13px);
+  }
+  .acro .l b::before { top: -8px; } .acro .l b::after { bottom: -8px; }
+  .acro .l span { font-size: 14.5px; color: var(--muted); white-space: nowrap; }
+  .acro .l span u { text-decoration: none; color: var(--text); font-weight: 700; }
+  .acro .amp { font-size: 34px; font-weight: 800; color: var(--muted); align-self: center; margin-bottom: 26px; }
+  @media (max-width: 520px) {
+    .acro { gap: 12px 6px; flex-wrap: nowrap; }
+    .acro .l b { width: 50px; height: 40px; font-size: 26px; box-shadow: 0 0 0 2.5px var(--pin) inset, var(--shadow); }
+    .acro .l b::before, .acro .l b::after { left: 8px; right: 8px; height: 4px; background: repeating-linear-gradient(90deg, var(--pin) 0 4px, transparent 4px 9px); }
+    .acro .l b::before { top: -6px; } .acro .l b::after { bottom: -6px; }
+    .acro .l span { font-size: 11.5px; }
+    .acro .amp { font-size: 22px; margin-bottom: 22px; }
+  }
+  @media (max-width: 350px) {
+    .acro { gap: 10px 4px; }
+    .acro .l b { width: 42px; height: 36px; font-size: 22px; }
+    .acro .l b::before, .acro .l b::after { left: 6px; right: 6px; }
+    .acro .l span { font-size: 10.5px; }
+    .acro .amp { font-size: 18px; }
+  }
+  .stickers { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 30px; }
+  .sticker {
+    display: inline-block; padding: 6px 14px; border-radius: 8px; font-weight: 800; font-size: 17px;
+    background: var(--yellow); color: var(--ink); box-shadow: 0 0 0 2px var(--ink) inset, 0 8px 18px -8px rgba(0,0,0,.45);
+    transform: rotate(-4deg);
+  }
+  .sticker.b { background: #a36be0; color: #fff; transform: rotate(3deg); }
+  .sticker.c { background: #3f4fa8; color: #fff; transform: rotate(-2deg); }
+  .stickers small { color: var(--muted); font-size: 14px; font-style: italic; }
+
   /* icon legend */
   .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 30px; }
   @media (max-width: 760px) { .chips { grid-template-columns: repeat(2, 1fr); } }
-  .chips .c { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .chips .c { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
   .chips .c .well { background: var(--chrome); color: var(--chrome-text); border-radius: 8px; padding: 10px; display: grid; place-items: center; }
   .chips .c svg { width: 56px; height: 36px; }
   .chips .c b { display: block; margin-top: 10px; font-size: 15px; }
   .chips .c span { color: var(--muted); font-size: 13.5px; }
 
-  .card code { white-space: nowrap; }
-
   /* agents: the shared ledger */
   .duo {
-    display: grid; grid-template-columns: 1fr minmax(0, 460px); gap: 40px;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 36px;
     align-items: start; margin-top: 32px;
   }
   @media (max-width: 860px) { .duo { grid-template-columns: 1fr; } }
@@ -338,45 +468,30 @@
     font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; letter-spacing: .08em; color: var(--muted);
   }
   .proto li b { color: var(--text); }
-  .proto code, .note code {
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: .86em; background: var(--surface-2); overflow-wrap: anywhere;
-    border: 1px solid var(--line); border-radius: 5px; padding: 0 5px;
-  }
+  code.long { overflow-wrap: anywhere; }
   .note { margin-top: 22px; font-size: 14px; color: var(--muted); border-left: 3px solid var(--line); padding: 2px 0 2px 14px; text-wrap: pretty; }
-  .popup.ledger { justify-self: stretch; max-width: 460px; margin-top: 0; }
-  @media (max-width: 860px) { .popup.ledger { justify-self: start; } }
-  .popup.ledger .head .st { display: block; }
-  .popup .pill.agents { background: color-mix(in srgb, var(--r1) 30%, transparent); white-space: nowrap; }
-  svg.rchart { width: 100%; max-width: 100%; height: auto; display: block; margin-top: 8px; }
-  .rchart .rv { fill-opacity: .8; }
-  .rchart .rq { stroke-width: .8; stroke-opacity: .75; }
-  .rchart .rl { fill: #fff; font-size: 9px; font-weight: 600; }
-  .rchart .rl.ttl { font-weight: 500; fill-opacity: .8; }
-  .rchart .ra { fill: var(--muted); font-size: 8px; }
-  .rchart .rg { stroke: var(--muted); stroke-opacity: .45; stroke-width: .6; stroke-dasharray: 2 3; }
-  .rchart .rb, .rchart .rt { stroke: var(--line); stroke-width: 1; }
-  .rsv { margin-top: 10px; }
-  .rsv .k { color: var(--muted); font-size: 11px; margin: 0 0 2px; }
-  .rsv .k + .rrow { margin-top: 0; }
-  .rsv .k.later { margin-top: 8px; }
-  .rrow {
-    display: flex; align-items: center; gap: 7px; min-width: 0;
-    padding: 3px 4px; border-radius: 6px; font-size: 11px; line-height: 1.35;
+  .note b { color: var(--text); }
+
+  /* a terminal: never wrapped, scrolls inside itself on a phone */
+  .term {
+    margin: 0; padding: 14px 16px; border-radius: 12px; box-shadow: var(--shadow);
+    background: var(--chrome); color: var(--chrome-text);
+    font: 12px/1.45 Menlo, "DejaVu Sans Mono", Consolas, ui-monospace, monospace;
+    white-space: pre; overflow-x: auto; max-width: 100%;
   }
-  .rrow:hover { background: var(--surface-2); }
-  .rrow .sw { width: 9px; height: 9px; border-radius: 2px; flex: none; background: var(--c); opacity: .85; }
-  .rrow .sw.q {
-    background: repeating-linear-gradient(135deg, var(--c) 0 1.5px, color-mix(in srgb, var(--c) 22%, transparent) 1.5px 3.5px);
-    box-shadow: 0 0 0 .8px var(--c) inset;
-  }
-  .rrow .gb { width: 3.1em; flex: none; font-weight: 650; text-align: right; }
-  .rrow .what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .rrow .proj { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-  .rrow .tail { flex: none; margin-left: auto; white-space: nowrap; color: var(--muted); font-size: 10.5px; }
-  .rrow .tail.wait { color: color-mix(in srgb, var(--c) 70%, var(--text)); }
-  .rrow.done { opacity: .72; }
-  @media (max-width: 420px) { .rrow .proj { display: none; } }
+  .term .p { color: var(--green); }
+  .term .d { opacity: .6; }
+  .term .y { color: var(--yellow); }
+  .term .a { color: #8ab8ff; }
+  .term .r1 { color: #40C8E0; } .term .r3 { color: #FF6B88; } .term .r4 { color: #8f8df5; }
+  .term .bl { color: #5b9fe0; } .term .or { color: #e8b450; } .term .gr { color: #8e8e93; }
+  .term.top { line-height: 1.25; }
+  .term .g1 { display: inline-block; width: 1ch; overflow: hidden; text-align: center; vertical-align: bottom; }
+  .term .bar.gr { background: #8e8e93; } .term .bar.bl { background: #5b9fe0; } .term .bar.or { background: #e8b450; }
+  .term .bar.sw { background: #ef6b56; } .term .bar.r1 { background: #40C8E0; } .term .bar.r5 { background: #FFC21A; }
+  .term .bar.hatch { background: repeating-linear-gradient(135deg, #FF375F 0 2px, transparent 2px 4px); box-shadow: 0 0 0 1px #FF375F inset; }
+  @media (max-width: 820px) { .term { font-size: clamp(9.5px, 2.55vw, 12px); padding: 12px; } }
+  .term-lbl { font-size: 12px; color: var(--muted); margin: 0 0 6px; font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .06em; }
 
   /* claude section */
   .prompt {
@@ -393,11 +508,11 @@
     border-radius: 7px; padding: 4px 10px; font: 600 12px -apple-system, BlinkMacSystemFont, sans-serif;
   }
   .copy:hover { background: rgba(255,255,255,.16); }
-  .turns { margin-top: 14px; }
-  .card p a, .note a { color: var(--text); text-underline-offset: 2px; }
+  .card p a, .note a, .sub a { color: var(--text); text-underline-offset: 2px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
   @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
   .two > * { min-width: 0; }
+  @media (max-width: 900px) { .two.see { grid-template-columns: 1fr; } }
   .levels { display: grid; gap: 8px; margin-top: 10px; font-size: 14px; }
   .levels div { display: flex; gap: 10px; align-items: baseline; }
   .levels b { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; padding: 1px 8px; border-radius: 6px; color: #1c222c; flex: none; }
@@ -413,27 +528,40 @@
     font-size: 26px; font-weight: 700; letter-spacing: -.02em;
   }
   .num .v em { color: var(--green); font-style: normal; }
-  .num .k { font-size: 13px; opacity: .65; margin-top: 6px; }
+  .num .k { font-size: 13px; opacity: .7; margin-top: 6px; }
+  .numnote code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .92em; }
+  .numnote { margin-top: 14px; font-size: 13px; color: var(--muted); max-width: 52em; }
+
+  /* beyond one Mac */
+  .grid.tease { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 700px) { .grid.tease { grid-template-columns: 1fr; } }
+  .tease .card { display: flex; flex-direction: column; gap: 10px; }
+  .tease .card pre.cmd { margin: auto 0 0; }
+  .tease .card .more { font-size: 13.5px; color: var(--muted); }
 
   /* faq */
   .faq { margin-top: 30px; display: grid; gap: 10px; max-width: 760px; }
   details { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; }
-  summary { cursor: pointer; font-weight: 600; font-size: 15.5px; }
+  summary { cursor: pointer; font-weight: 600; font-size: 15.5px; padding-left: 1.1em; text-indent: -1.1em; }
+  details pre.cmd { overflow-wrap: normal; white-space: pre; overflow-x: auto; }
   details p { color: var(--muted); font-size: 14.5px; margin: 10px 0 2px; }
+  details ul { color: var(--muted); font-size: 14.5px; margin: 8px 0 2px; padding-left: 20px; }
+  details li + li { margin-top: 4px; }
   pre.cmd {
     margin: 12px 0 2px; padding: 12px 14px; border-radius: 10px; overflow-x: auto;
     background: var(--chrome); color: var(--chrome-text); font-size: 13px; line-height: 1.6;
   }
 
   /* footer */
-  footer { border-top: 1px solid var(--line); padding: 44px 0 64px; font-size: 13.5px; color: var(--muted); }
-  footer .cols { display: flex; gap: 40px; flex-wrap: wrap; justify-content: space-between; }
+  footer { border-top: 1px solid var(--line); padding: 44px 0 64px; font-size: 13.5px; color: var(--muted); background: color-mix(in srgb, var(--ground) 85%, transparent); }
+  footer .cols { display: grid; grid-template-columns: 1.5fr 1fr; gap: 40px; }
+  @media (max-width: 700px) { footer .cols { grid-template-columns: 1fr; gap: 0; } }
   footer .brand { display: flex; align-items: center; gap: 12px; color: var(--text); font-weight: 700; font-size: 16px; }
   footer .brand svg { width: 52px; height: 34px; color: var(--text); }
   footer p { max-width: 46em; text-wrap: pretty; }
 
   /* never let a long mono line widen the page on phones */
-  .hero-grid > *, .pain > *, .grid > *, .chain > *, .chips > *, .numbers > *, .duo > * { min-width: 0; }
+  .hero-grid > *, .pain > *, .grid > *, .chain > *, .chips > *, .numbers > *, .duo > *, .res > *, .rec > * { min-width: 0; }
   .mono, pre.cmd { overflow-wrap: anywhere; }
   pre.cmd { white-space: pre-wrap; }
   .statpill { max-width: 100%; }
@@ -472,74 +600,140 @@
 
     <div class="hero-grid">
       <div>
-        <h1>Walk away<span class="dot">.</span><br>Come back to answers<span class="dot">.</span></h1>
-        <p class="lede"><span class="wm">oomph</span> is a tiny macOS menu-bar memory monitor with two jobs:</p>
+        <h1>Your agents share one machine<span class="dot">.</span> <span class="wm">oomph</span> keeps the books<span class="dot">.</span></h1>
+        <p class="lede">A Mac menu-bar app for developers who run <b>several coding agents on one Mac</b> — so they take turns instead of crashing each other.</p>
         <ul class="pillars">
-          <li><b>A papertrail for you.</b> Memory, swap and disk, recorded while you're away — so the next <em>“Your system has run out of application memory”</em> comes with an explanation: what filled it, and when.</li>
-          <li style="--p: var(--r1)"><b>A RAM ledger for your agents.</b> Claude sessions and other agents <a href="#turns">reserve memory before heavy work</a> and take turns — instead of crashing each other.</li>
+          <li style="--p: var(--r1)"><b>One ledger, five resources.</b> Claude sessions, builds and scripts <a href="#ledger">reserve memory, CPU cores and disk space — and, opt-in for now, GPU memory and internet bandwidth —</a> wait in one queue, and give it back when done.</li>
+          <li><b>Plus a crash-safe record.</b> A root daemon writes the record to disk as it goes — so when <em>“Your system has run out of application memory”</em> appears, <a href="#crash">the minutes before it</a> are already on file.</li>
         </ul>
         <div class="statpill mono" aria-label="live sampler readout">
           <span class="led" id="led"></span>
-          <span id="tick">sample #1 · 12.4G free · swap 2.8/4G</span>
+          <span id="tick">sample #1 · 8.2G free · swap 1.4/3G</span>
         </div>
         <div class="cta-row">
           <a class="btn primary" href="https://github.com/kleinzeug/oomph">
             <span class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Build it from source</span>
             <span class="sub mono">github.com/kleinzeug/oomph</span>
           </a>
-          <a class="btn ghost" href="#why">Why Macs run out of memory<span class="sub">when you walk away</span></a>
-          <a class="btn ghost" href="#turns">Let agents take turns<span class="sub">a shared RAM ledger</span></a>
+          <a class="btn ghost" href="#agents">Add it to Claude Code<span class="sub">one paste, or once for every session</span></a>
         </div>
-        <p class="hint">The page behind this text is a memory map. Scroll down to raise the pressure; move or click to allocate.</p>
+        <a class="jump" href="#get" id="getlink">Install: three commands ↓</a>
+        <p class="hint">The page behind this text is a memory map, with a few pages booked by agents. Scroll down to raise the pressure; move or click to allocate.</p>
       </div>
 
-      <div class="popup" role="group" aria-label="Recreation of the oomph popup">
+      <div class="popwrap" id="popwrap"><div class="popup" role="group" aria-label="Recreation of the oomph popup: five resource tiles, the memory chart, the bookings strip and the reservations agents hold">
         <div class="head">
-          <svg viewBox="0 0 28 18" width="28" height="18" aria-hidden="true" style="color:var(--text)"><use href="#feet"/><rect x="3.3" y="3.3" width="21.4" height="11.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-          <div><b>Memory</b><br><span class="st">Logging every 30 s</span></div>
+          <span class="ico" aria-hidden="true"><svg viewBox="0 0 28 18"><use href="#feet"/><rect x="3.3" y="3.3" width="21.4" height="11.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span>
+          <div><b><span class="wm">oomph</span>: resource monitor</b><span class="st" id="every">Logging every 30 s</span></div>
           <span class="pill" id="pp">Normal</span>
         </div>
-        <div class="stats mono">
-          <div><div class="v" id="s-app">10.9 GB</div><div class="k">App memory</div></div>
-          <div><div class="v" id="s-comp">4.1 GB</div><div class="k">Compressed</div></div>
-          <div><div class="v">5.5 GB</div><div class="k">Wired</div></div>
-          <div><div class="v">36 GB</div><div class="k">RAM</div></div>
-          <div><div class="v" id="s-swap">2.8/4 GB</div><div class="k">Swap used/size</div></div>
-          <div><div class="v" id="s-disk">62 GB</div><div class="k">Free disk</div></div>
-          <div><div class="v" id="s-idle">47 min</div><div class="k">Idle</div></div>
-          <div><div class="v">IDEA 5.1G</div><div class="k">Top app</div></div>
+        <div class="tabs" aria-hidden="true"><span class="on"><i></i>This Mac</span><span><i></i>studio</span><span class="plus">+</span></div>
+        <div class="tiles">
+          <div class="tile sel" style="--t: var(--k-mem)"><div class="n">Memory <em id="t-memf">◻ 1</em></div><div class="v" id="t-mem">27.8<small>/36 GB</small></div><div class="m"><i id="t-memm" style="width:77%"></i></div><div class="w">Android Studio</div></div>
+          <div class="tile" style="--t: var(--k-cpu)"><div class="n">CPU</div><div class="v">8.2<small>/14 cores</small></div><div class="m"><i style="width:58%"></i></div><div class="w">cargo</div></div>
+          <div class="tile" style="--t: var(--k-gpu)"><div class="n">GPU</div><div class="v">23<small> %</small></div><div class="m"><i style="width:23%"></i></div><div class="w">python3</div></div>
+          <div class="tile" style="--t: var(--k-disk)"><div class="n">Disk</div><div class="v">62<small> GB</small></div><div class="m free"><i style="width:13%"></i></div><div class="w">Xcode</div></div>
+          <div class="tile" style="--t: var(--k-net)"><div class="n">Network</div><div class="v">↓174<small> ↑12</small></div><div class="m"><i style="width:70%"></i></div><div class="w">curl</div></div>
         </div>
         <div class="charthead">
-          <span>Memory, GB</span>
           <span class="seg" role="group" aria-label="Chart range">
-            <button type="button" data-r="1">1h</button><button type="button" data-r="6" aria-pressed="true">6h</button><button type="button" data-r="24">24h</button>
+            <button type="button" data-r="48">∞</button><button type="button" data-r="24">24h</button><button type="button" data-r="6" aria-pressed="true">6h</button><button type="button" data-r="1">1h</button>
           </span>
+          <span class="legend"><span><i style="background:var(--c-wired)"></i>Wired</span><span><i style="background:var(--c-app)"></i>App</span><span><i style="background:var(--c-comp)"></i>Compr.</span><span><i style="background:var(--c-swap)"></i>Swap</span><span class="x"><i style="background:rgba(128,128,128,.3)"></i>away</span><span class="x"><i style="background:var(--c-swap);width:2px"></i>incident</span></span>
         </div>
-        <svg class="chart" id="chart" viewBox="0 0 332 120" role="img" aria-label="Stacked memory chart with an away period and one incident"></svg>
-        <div class="legend"><span><i style="background:var(--c-wired)"></i>Wired</span><span><i style="background:var(--c-app)"></i>App</span><span><i style="background:var(--c-comp)"></i>Compressed</span><span><i style="background:var(--c-swap)"></i>Swap</span><span><i style="background:rgba(128,128,128,.25)"></i>away</span></div>
-        <div class="incs">
-          <div class="k">Incidents</div>
-          <div class="inc"><span class="d"></span><div><div class="t">Fri 13 Nov 18:28</div><div class="s">macOS is killing processes for memory (412 jetsam kills in 60 s)</div></div><span class="n">60,850 kills</span></div>
+        <svg class="chart" id="chart" viewBox="0 0 420 178" role="img" aria-label="Stacked memory chart with an away period and one incident, small charts for CPU, GPU, disk and network under it"></svg>
+        <div class="cap">Bookings</div>
+        <svg class="chart" id="bookings" viewBox="0 0 420 76" role="img" aria-label="Bookings strip: one block per reservation in its agent's colour, a tall band for memory and thin bands for CPU, GPU, disk and network"></svg>
+        <div class="rsv">
+          <div class="k"><span>Reserved by agents</span><span>10 GB · 12 cores · 40 GB disk · 150 Mbit/s</span></div>
+          <div class="rrow" style="--c: var(--r1)"><span class="sw"></span><span class="gb">6G · 6 cores</span><span class="what">gradle assembleDebug</span><span class="proj">atlas</span><span class="tail">using 4.1G · 18m left</span></div>
+          <div class="rrow" style="--c: var(--r5)"><span class="sw"></span><span class="gb">4G · 6 cores</span><span class="what">pytest -n 6</span><span class="proj">billing-api</span><span class="tail">idle on CPU 12 min</span></div>
+          <div class="rrow" style="--c: var(--r2)"><span class="sw"></span><span class="gb">40G Scratch</span><span class="what">render frames</span><span class="proj">atlas-ios</span><span class="tail calm">wrote 12G of 40G · 1h10 left</span></div>
+          <div class="rrow" style="--c: var(--r4)"><span class="sw"></span><span class="gb">150 Mbit/s · 40 GB</span><span class="what">model weights</span><span class="proj">llm-lab</span><span class="tail calm">12.3 of 40 GB · ≈ 24 min left</span></div>
+          <div class="rrow" style="--c: var(--r3)"><span class="sw q"></span><span class="gb">8G</span><span class="what">docker build api</span><span class="proj">atlas</span><span class="tail calm">waiting 40 s · for memory</span></div>
         </div>
-        <div class="foot"><span>Deactivate</span><span>Report</span><span class="sp"></span>☑ Launch at login</div>
-      </div>
+        <div class="foot"><span>Deactivate</span><span>Report · ✦ · 🔗</span><span class="sp"></span><span class="chk">☑ Launch at login</span></div>
+      </div></div>
     </div>
   </div>
 </div>
 
-<section>
+<section id="problem">
   <div class="wrap">
-    <span class="tc">0x01 · The dialog it explains</span>
-    <h2>You know this dialog.</h2>
-    <p class="sub">You leave the Mac alone with a few long-running jobs. You come back to the Force Quit window, some processes are gone — and by the time Activity Monitor is open, everything looks fine. Whatever happened, happened while nobody was looking. <span class="wm">oomph</span> was looking.</p>
+    <span class="tc">0x01 · The problem</span>
+    <h2>Every agent sees “8 GB free”.</h2>
+    <p class="sub">Run three coding agents on one Mac and each checks the same number, sees room for its 6 GB job, and starts it at the same moment — 18 GB of work meets 8 GB of room. None of them did anything wrong; they just never talked to each other. A ledger is how they do.</p>
+    <div class="pain">
+      <div class="before">
+        <div class="mono">
+          <b>session A</b> 8 GB free → gradle build<br>
+          <b>session B</b> 8 GB free → jest, full suite<br>
+          <b>session C</b> 8 GB free → docker compose up<br>
+          → compressor full, swap growing, <em>macOS starts killing processes</em>
+        </div>
+        <div class="dialog" style="margin-top:14px">
+          <div class="ico" aria-hidden="true">⚠︎</div>
+          <div><b>Your system has run out of application memory.</b><p>To avoid problems with your computer, quit any applications you are not using.</p></div>
+        </div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="after">
+        <div class="big">With the ledger</div>
+        <p class="mono" style="margin: 10px 0 0;">
+          <b>A</b> reserve 6G → <span class="g">granted r7</span>, build runs<br>
+          <b>B</b> reserve 4G → queued #1, ahead: r7<br>
+          &nbsp;&nbsp;… B keeps doing light work …<br>
+          <b>A</b> build exits → r7 released, peak 4.8G<br>
+          <b>B</b> → <span class="g">granted r8</span>, tests start
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="ledger">
+  <div class="wrap">
+    <span class="tc">0x02 · The ledger</span>
+    <h2>Five resources, one queue.</h2>
+    <p class="sub">Heavy steps are announced before they start, in one shared ledger. A request is granted when it fits next to what the others hold, and waits its turn when it doesn't.</p>
+    <div class="duo">
+      <div>
+        <ol class="proto">
+          <li><b>Reserve before heavy work.</b> Over MCP (<code>reserve_memory</code>), in a shell (<code>oomph reserve 6G --cpu 8 --for "gradle build"</code>), or wrapped around the command: <code>oomph run --reserve 6G --cpu 4..12 -- make -j{cpu}</code>.</li>
+          <li><b>Wait for a turn.</b> First come, first served: a small request can't overtake a big one waiting for the same resource, but a request waiting for cores never holds up memory. A queued agent keeps doing light work until its turn comes.</li>
+          <li><b>Amend as it learns.</b> Shrinking takes effect at once and hands the room on. Growing is granted only if the extra fits now and nobody is queued — otherwise it's refused, with the advice to reserve the extra separately. <code>oomph amend r12 --gb 3G</code></li>
+          <li><b>Release when done.</b> <code>oomph release r12</code>. A reservation ends when its session or <code>oomph run</code>'s command exits; one made with <code>oomph reserve</code> or <code>reserve_memory</code> also expires after 30 minutes unless extended — nothing gets stuck.</li>
+          <li><b>Remember the real peak.</b> Every finished reservation keeps what its job really used, for 14 days (<code>oomph reservations --history</code>), so the next estimate is better.</li>
+        </ol>
+      </div>
+      <div>
+        <p class="note"><b>Advisory:</b> <span class="wm">oomph</span> never stops or kills anything; it limits only what you start with <code>oomph run</code> — the granted cores, card and rate handed to that command. Agents take turns because they agree to — through <a href="#agents">the skill</a>, the MCP tools or the CLI. A grant that uses more than it got is flagged <em>over</em>, one that sits unused <em>idle</em>.</p>
+      </div>
+    </div>
+
+    <div class="res">
+      <div class="card" style="--t: var(--k-mem)"><h3>Memory</h3><span class="flag mono"><code>--reserve 6G</code><code>gb</code></span><p>The real peak is measured as the job's processes grow, and never counted twice: once as used and again as reserved.</p></div>
+      <div class="card" style="--t: var(--k-cpu)"><h3>CPU cores</h3><span class="flag mono"><code>--cpu 4..12</code><code>cpu_cores</code></span><p>At least 4, up to 12, as many as are free. <code>oomph run</code> puts the number into <code>{cpu}</code>, and into <code>MAKEFLAGS</code>, <code>CARGO_BUILD_<wbr>JOBS</code>, <code>GOMAXPROCS</code> and friends where they aren't set already.</p></div>
+      <div class="card" style="--t: var(--k-gpu)"><h3>GPU memory</h3><span class="opt">OPT-IN</span><span class="flag mono"><code>--gpu-mem 16G</code><code>gpu_mem_gb</code></span><p>On a Mac it is unified memory and counts as memory. On Linux each NVIDIA card is a pool; <code>--pin-gpu</code> sets <code>CUDA_VISIBLE_<wbr>DEVICES</code>.</p></div>
+      <div class="card" style="--t: var(--k-disk)"><h3>Disk space</h3><span class="flag mono"><code>--disk 30G@PATH</code><code>disk_gb</code></span><p>Space on the volume a path is on — the temporary folder's by default. What the job writes counts against it.</p></div>
+      <div class="card" style="--t: var(--k-net)"><h3>Internet line</h3><span class="opt">OPT-IN</span><span class="flag mono"><code>--net 40G</code><code>net_gb</code></span><p>A share of a measured line. When the command is curl, wget, rsync or aria2c itself, <code>oomph run</code> adds its limiter flag; <code>{net_limit}</code> and <code>OOMPH_NET_LIMIT</code> carry the rate to anything else.</p></div>
+    </div>
+    <p class="note"><b>GPU and network bookings are opt-in for now.</b> Measuring them is always on; booking them ships switched off until it has been tried on more real model runs and real lines. Switch it on with <code>"gpu_reservations": true</code> or <code>"net_reservations": true</code> in <code class="long">/Library/Application Support/oomph/config.json</code>, or <code>OOMPH_GPU_RESERVATIONS=1</code> / <code>OOMPH_NET_RESERVATIONS=1</code> for one command. Network bookings also need the line's speed once: <code>oomph net test</code>.</p>
+  </div>
+</section>
+
+<section id="crash">
+  <div class="wrap">
+    <span class="tc">0x03 · Crash-safe monitoring</span>
+    <h2>The record is on disk before the dialog appears.</h2>
+    <p class="sub">A small root daemon takes a sample every 30 seconds — every 5 while memory gets tight — appends each one to its log file the moment it is taken, and keeps watching the system log for memory kills. So nothing already written is lost when apps are killed — or when the logger is: launchd restarts it within seconds. (A kernel panic or a power cut can still lose what macOS had not yet flushed to disk: typically the last sample or two.)</p>
     <div class="pain">
       <div class="before">
         <div class="dialog">
           <div class="ico" aria-hidden="true">⚠︎</div>
-          <div><b>Your system has run out of application memory.</b><p>To avoid problems with your computer, quit any applications you are not using.</p></div>
+          <div><b>You come back to the Force Quit window.</b><p>Some processes are gone, and by the time Activity Monitor is open everything looks fine.</p></div>
         </div>
         <div class="then mono">
-          <s>open Activity Monitor → “looks normal”</s><br>
           <s>guess: a leak? Docker? the browser?</s><br>
           <s>reboot and hope</s>
         </div>
@@ -548,168 +742,115 @@
       <div class="after">
         <div class="big">Incident 18:28 – 19:25</div>
         <p class="mono" style="margin: 10px 0 0;">
-          you: idle 47 min · display off<br>
-          swap: stuck at <em>4 × 1 GB</em> · disk <em>9.8 GB free</em><br>
-          jetsam: <em>60,850 kills</em> · reason <em>low-swap</em><br>
-          → report.html · syslog.txt
+          while you were away · idle work running<br>
+          swap: stuck at <em>4 × 1 GB</em> · disk <em>~10 GB free</em><br>
+          jetsam: <em>60,850 exits</em> in one hour · <em>low-swap</em><br>
+          → report.html · incident.json · syslog.txt
         </p>
       </div>
     </div>
-  </div>
-</section>
 
-<section id="turns">
-  <div class="wrap">
-    <span class="tc">0x02 · For agents: a shared RAM ledger</span>
-    <h2>Several agents? They take turns.</h2>
-    <p class="sub">Two Claude sessions that each see “8 GB free” and each start a 6 GB build at the same moment are how a Mac runs out. With <span class="wm">oomph</span>, agents write heavy work into a shared ledger first and wait their turn — and the menu bar shows that ledger as blocks under the memory chart.</p>
-    <div class="duo">
-      <div>
-        <ol class="proto">
-          <li><b>Reserve before heavy work.</b> The agent announces its estimated peak: <code>reserve_memory</code> over MCP, <code>oomph reserve 6G --for "gradle build"</code> in a shell, or wrapped around the command: <code>oomph run --reserve 6G -- ./gradlew build</code>.</li>
-          <li><b>Wait for a turn.</b> Requests queue first-come-first-served and are granted when they fit into free memory next to what the others reserved. A small request can't overtake a big one; a queued agent keeps doing light work.</li>
-          <li><b>Amend as it learns.</b> Shrinking takes effect at once. Growing is granted only when the extra fits right now and nobody is waiting — otherwise it's refused, with the advice to reserve the extra separately. <code>oomph amend r12 --gb 3G</code> · <code>update_reservation</code></li>
-          <li><b>Release when done.</b> <code>oomph release r12</code> or <code>release_memory</code>. A reservation also lapses when its session exits or stops extending it, so nothing gets stuck.</li>
-          <li><b>Remember the real peak.</b> Each finished reservation keeps the memory its job really used, for 14 days — <code>oomph reservations --history</code>, <code>reservation_history</code> — so the next estimate is better.</li>
-        </ol>
-        <p class="note"><b>Advisory, like everything else:</b> <span class="wm">oomph</span> never stops or kills anything. Taking turns is what the agents agree on — through <a href="#claude">the skill</a>, the MCP tools or the CLI.</p>
-      </div>
-
-      <div class="popup ledger" role="group" aria-label="Mock-up of the reservations in the oomph popup">
-        <div class="head">
-          <svg viewBox="0 0 28 18" width="28" height="18" aria-hidden="true" style="color:var(--text)"><use href="#feet"/><rect x="3.3" y="3.3" width="21.4" height="11.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-          <div><b>Agents</b><span class="st">shared ledger · 3 sessions</span></div>
-          <span class="pill agents">2 granted · 1 queued</span>
-        </div>
-        <div class="charthead" style="margin-top:12px"><span>Reserved, GB</span><span>last 3 h</span></div>
-        <svg class="rchart" viewBox="0 0 420 136" role="img" aria-label="Reservation timeline from 09:40 to now. gradle assembleDebug holds 6 GB from 09:48, amended down to 3 GB at 11:38, still active with 22 minutes left. pytest -n 8 held 2 GB from 09:54 to 10:30. model download + quantize asked for 8 GB at 10:10, was queued until 10:30, then ran until 11:34. playwright e2e holds 4 GB since 11:44, 27 minutes left. docker compose up has been queued for 3 GB for 5 minutes.">
-          <defs>
-          <pattern id="rhatch-3" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)"><rect width="4" height="4" style="fill:var(--r3)" fill-opacity=".2"/><rect width="1.6" height="4" style="fill:var(--r3)" fill-opacity=".85"/></pattern>
-          <pattern id="rhatch-5" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)"><rect width="4" height="4" style="fill:var(--r5)" fill-opacity=".2"/><rect width="1.6" height="4" style="fill:var(--r5)" fill-opacity=".85"/></pattern>
-          </defs>
-          <line class="rg" x1="2" x2="392" y1="8.0" y2="8.0"/>
-          <text class="ra" x="396" y="11.0">16 GB</text>
-          <line class="rb" x1="2" x2="392" y1="120.5" y2="120.5"/>
-          <text class="ra" x="45.3" y="132" text-anchor="middle">10:00</text>
-          <line class="rt" x1="45.3" x2="45.3" y1="121" y2="123"/>
-          <text class="ra" x="175.3" y="132" text-anchor="middle">11:00</text>
-          <line class="rt" x1="175.3" x2="175.3" y1="121" y2="123"/>
-          <text class="ra" x="305.3" y="132" text-anchor="middle">12:00</text>
-          <line class="rt" x1="305.3" x2="305.3" y1="121" y2="123"/>
-          <text class="ra" x="392.0" y="132" text-anchor="end">now</text>
-          <line class="rt" x1="392.0" x2="392.0" y1="121" y2="123"/>
-          <path class="rv" style="fill:var(--r1)" d="M19.3 118.0Q19.3 120.0 21.3 120.0L390.0 120.0Q392.0 120.0 392.0 118.0L392.0 102.0Q392.0 100.0 390.0 100.0L259.7 100.0Q257.7 100.0 257.7 98.0L257.7 81.0Q257.7 79.0 255.7 79.0L21.3 79.0Q19.3 79.0 19.3 81.0Z"/>
-          <path class="rv" style="fill:var(--r2)" d="M32.3 76.0Q32.3 78.0 34.3 78.0L108.3 78.0Q110.3 78.0 110.3 76.0L110.3 67.0Q110.3 65.0 108.3 65.0L34.3 65.0Q32.3 65.0 32.3 67.0Z"/>
-          <path class="rq" fill="url(#rhatch-3)" style="stroke:var(--r3)" d="M67.0 62.0Q67.0 64.0 69.0 64.0L108.3 64.0Q110.3 64.0 110.3 62.0L110.3 11.0Q110.3 9.0 108.3 9.0L69.0 9.0Q67.0 9.0 67.0 11.0Z"/>
-          <path class="rv" style="fill:var(--r3)" d="M110.3 76.0Q110.3 78.0 112.3 78.0L247.0 78.0Q249.0 78.0 249.0 76.0L249.0 25.0Q249.0 23.0 247.0 23.0L112.3 23.0Q110.3 23.0 110.3 25.0Z"/>
-          <path class="rv" style="fill:var(--r4)" d="M270.7 97.0Q270.7 99.0 272.7 99.0L390.0 99.0Q392.0 99.0 392.0 97.0L392.0 74.0Q392.0 72.0 390.0 72.0L272.7 72.0Q270.7 72.0 270.7 74.0Z"/>
-          <path class="rq" fill="url(#rhatch-5)" style="stroke:var(--r5)" d="M381.2 69.0Q381.2 71.0 383.2 71.0L390.0 71.0Q392.0 71.0 392.0 69.0L392.0 53.0Q392.0 51.0 390.0 51.0L383.2 51.0Q381.2 51.0 381.2 53.0Z"/>
-          <text class="rl" x="23.3" y="102.5">gradle assembleDebug</text>
-          <text class="rl" x="261.7" y="113.0">amended to 3 GB</text>
-          <text class="rl ttl" x="388.0" y="113.0" text-anchor="end">22m</text>
-          <text class="rl" x="36.3" y="74.5">pytest -n 8</text>
-          <text class="rl" x="114.3" y="53.5">model download + quantize</text>
-          <text class="rl" x="274.7" y="88.5">playwright e2e</text>
-          <text class="rl ttl" x="388.0" y="88.5" text-anchor="end">27m</text>
-        </svg>
-        <div class="rsv mono">
-          <div class="k">Reserved by agents</div>
-          <div class="rrow" style="--c: var(--r1)"><span class="sw"></span><span class="gb">3.0G</span><span class="what">gradle assembleDebug</span><span class="proj">android-app</span><span class="tail">using 2.6G · 22m left</span></div>
-          <div class="rrow" style="--c: var(--r4)"><span class="sw"></span><span class="gb">4.0G</span><span class="what">playwright e2e</span><span class="proj">webshop</span><span class="tail">using 3.4G · 27m left</span></div>
-          <div class="rrow" style="--c: var(--r5)"><span class="sw q"></span><span class="gb">3.0G</span><span class="what">docker compose up</span><span class="proj">infra</span><span class="tail wait">queued #1 · 5 min</span></div>
-          <div class="k later">Finished · peak used</div>
-          <div class="rrow done" style="--c: var(--r3)"><span class="sw"></span><span class="gb">8.0G</span><span class="what">model download + quantize</span><span class="proj">llm-lab</span><span class="tail">peak 7.1G · 64 min</span></div>
-          <div class="rrow done" style="--c: var(--r2)"><span class="sw"></span><span class="gb">2.0G</span><span class="what">pytest -n 8</span><span class="proj">api</span><span class="tail">peak 1.6G · 36 min</span></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <span class="tc">0x03 · What it records</span>
-    <h2>A sampler, a log watcher, a report.</h2>
-    <p class="sub">A small root daemon takes a measurement every 30 seconds — every 5 while memory gets tight — and keeps listening to the system log for memory kills. The menu-bar app and the <code>oomph</code> command just read what it wrote.</p>
-    <div class="grid">
-      <div class="card">
-        <h3>System memory, honestly</h3>
-        <p>Pressure level, app memory, wired, compressed, cache and free — plus swap used, swap size and the number of swapfiles. The same arithmetic Activity Monitor uses.</p>
-      </div>
-      <div class="card">
-        <h3>Every process, by footprint</h3>
-        <p>The 25 biggest processes by physical footprint and the 15 biggest apps with all their helpers added up. As root it sees system daemons too — often the ones that grow.</p>
-      </div>
-      <div class="card">
-        <h3>Whether you were there</h3>
-        <p>Seconds since the last keypress, display on or off, screen locked, who is keeping the Mac awake. The “only when I walk away” pattern becomes a shaded band on a chart.</p>
-      </div>
-      <div class="card">
-        <h3>The free disk, too</h3>
-        <p>Swap lives on your startup disk, so free space is part of your memory. <span class="wm">oomph</span> logs it with every sample and warns once below 20 GB.</p>
-      </div>
-      <div class="card">
-        <h3>Agent sessions, grouped</h3>
-        <p>Long-running coding-agent sessions are recorded with their whole process tree and project directory, next to the memory they reserved and really used — so “which project blew up?” has an answer.</p>
-      </div>
-      <div class="card">
-        <h3>Incidents, written up</h3>
-        <p>Critical pressure or a burst of jetsam kills opens an incident: one notification (one more if a kill joins it later), a system-log excerpt, and a self-contained <code>report.html</code> with charts of the minutes leading up to it.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="why">
-  <div class="wrap">
-    <span class="tc">0x04 · Why it happens when you walk away</span>
-    <h2>It's usually your disk, not your RAM.</h2>
-    <p class="sub">macOS swap isn't a fixed partition. It grows in 1 GB files on your startup disk — and macOS stops adding them when free space runs low. Here is the chain <span class="wm">oomph</span> caught on the machine it was written for:</p>
+    <h3 style="margin:44px 0 0;font-size:19px">Why it happens when you walk away: usually your disk, not your RAM.</h3>
     <ol class="chain">
       <li><b>You step away</b>Your jobs keep running: builds, containers, agent sessions.<div class="bar"><i style="width:55%;background:var(--c-app)"></i></div></li>
-      <li><b>macOS gets busy</b>Idle-only work starts: Spotlight, Siri and Apple Intelligence models, Photos analysis, backups.<div class="bar"><i style="width:72%;background:var(--c-app)"></i></div></li>
-      <li><b>The compressor fills</b>RAM is full, so macOS compresses memory — and then needs to swap.<div class="bar"><i style="width:86%;background:var(--c-comp)"></i></div></li>
-      <li><b>Swap can't grow</b>Another 1 GB swapfile won't fit: the disk had 9.8 GB free.<div class="bar"><i style="width:96%;background:var(--c-swap)"></i></div></li>
-      <li><b>Low swap</b>Jetsam kills processes in a loop and the Force Quit dialog appears. 60,850 kills in one hour.<div class="bar"><i style="width:100%;background:var(--c-swap)"></i></div></li>
+      <li><b>macOS gets busy</b>Idle-only work starts: Spotlight, Siri and Apple Intelligence models, Photos, backups.<div class="bar"><i style="width:72%;background:var(--c-app)"></i></div></li>
+      <li><b>The compressor fills</b>RAM is full, memory gets compressed — then it needs swap.<div class="bar"><i style="width:86%;background:var(--c-comp)"></i></div></li>
+      <li><b>Swap can't grow</b>Swap grows in 1 GB files on your startup disk; on a nearly full disk it stops.<div class="bar"><i style="width:96%;background:var(--c-swap)"></i></div></li>
+      <li><b>Low swap</b>Jetsam, macOS's memory killer, kills processes in a loop and the Force Quit dialog appears.<div class="bar"><i style="width:100%;background:var(--c-swap)"></i></div></li>
     </ol>
     <div class="callout">
       <div class="big">≥ <em>20</em> GB</div>
-      <p>Keep that much disk space free and most of these dialogs never happen. Freeing ~50 GB fixed the original problem — <span class="wm">oomph</span> exists so the next one comes with evidence instead of guesswork.</p>
+      <p>Keep that much disk space free and most of these dialogs never happen. <span class="wm">oomph</span> warns you below it — and when a disk is filling fast.</p>
+    </div>
+
+    <div class="rec">
+      <div><b>Memory &amp; swap</b>Pressure, app, wired, compressed, cache, free; swap used, size and files.</div>
+      <div><b>Every process</b>The 25 biggest by footprint, the 15 biggest apps with their helpers. As root it sees system daemons too.</div>
+      <div><b>CPU &amp; GPU</b>Cores busy, per process too; the thermal level; how busy the GPU is and its memory.</div>
+      <div><b>Disks</b>Free space of each local disk, reads and writes, who writes most, a disk filling fast.</div>
+      <div><b>The internet line</b>Download and upload per process — not LAN traffic, and never who it went to.</div>
+      <div><b>Whether you were there</b>Idle time, display, lock, who keeps the Mac awake — shaded as “away” on every chart.</div>
+      <div><b>Agent sessions</b>Each <code>claude</code> process tree with its project, next to what it reserved and really used.</div>
+      <div><b>Incidents, written up</b>Critical pressure or a burst of kills: one notification and a self-contained <code>report.html</code>.</div>
     </div>
   </div>
 </section>
 
-<section>
+<section id="name">
   <div class="wrap">
-    <span class="tc">0x05 · The icon</span>
+    <span class="tc">0x04 · The name</span>
+    <h2>It stands for something. Mostly.</h2>
+    <p class="sub">Three letters come from the problem it watches. The other two took a little more effort:</p>
+    <div class="acro" role="img" aria-label="O O M P H: Out-Of-Memory Processing and Hard disk">
+      <div class="l"><b>O</b><span><u>O</u>ut-</span></div>
+      <div class="l"><b>O</b><span><u>O</u>f-</span></div>
+      <div class="l"><b>M</b><span><u>M</u>emory</span></div>
+      <div class="l"><b>P</b><span><u>P</u>rocessing</span></div>
+      <span class="amp" aria-hidden="true">&amp;</span>
+      <div class="l"><b>H</b><span><u>H</u>ard disk</span></div>
+    </div>
+    <div class="stickers" aria-label="plus GPU, plus network — they didn't fit">
+      <span class="sticker b">+ GPU</span><span class="sticker c">+ network</span><small>(they didn't fit)</small>
+    </div>
+  </div>
+</section>
+
+<section id="see">
+  <div class="wrap">
+    <span class="tc">0x05 · See it</span>
     <h2>One glance at the menu bar.</h2>
-    <p class="sub">The chip shows free physical memory — Physical Memory minus Memory Used, exactly as Activity Monitor computes it — abbreviated to fit. The digits are cut out of the chip, so the menu bar shows through them.</p>
+    <p class="sub">The chip shows free physical memory — Physical Memory minus Memory Used, exactly as Activity Monitor computes it — with the digits cut out so the menu bar shows through. Its colour follows <span class="wm">oomph</span>'s verdict.</p>
     <div class="chips">
       <div class="c"><div class="well"><svg viewBox="0 0 28 18" data-chip="normal" data-label="12G"></svg></div><b>Normal</b><span>plenty of headroom</span></div>
-      <div class="c"><div class="well"><svg viewBox="0 0 28 18" data-chip="warn" data-label="4.2G"></svg></div><b>Warning</b><span>memory pressure rising</span></div>
+      <div class="c"><div class="well"><svg viewBox="0 0 28 18" data-chip="warn" data-label="4.2G"></svg></div><b>Tight</b><span>memory pressure rising</span></div>
       <div class="c"><div class="well"><svg viewBox="0 0 28 18" data-chip="crit" data-label="0.8G"></svg></div><b>Critical</b><span>an incident is likely open</span></div>
       <div class="c"><div class="well"><svg viewBox="0 0 28 18" data-chip="off"></svg></div><b>Off</b><span>click to activate logging</span></div>
     </div>
-    <p class="sub">In a terminal, <code>oomph top</code> is the same dashboard, full screen and driven by the keyboard: the chart and its four spans, the reservations, the incidents, the biggest apps. It fits 80 × 24, runs in tmux, and <code>oomph top --ssh build-mac</code> shows another Mac.</p>
+    <div class="two see" style="margin-top:22px">
+      <div class="card">
+        <h3>The popup</h3>
+        <p>Click the chip: five tiles, each with its figure and biggest consumer; a chart that can stack several on one time axis; the <b>Bookings</b> strip, every reservation in its agent's colour, hatched while it waits; and the incidents, one click from their reports.</p>
+      </div>
+      <div style="min-width:0">
+        <p class="term-lbl">oomph top — the same dashboard in a terminal</p>
+<pre class="term top" aria-label="An oomph top frame in a terminal"> <b>oomph</b>  build-mac             8.2G free <span class="p">[Normal]</span> 18:28
+╭─ <span class="g1">∞</span>  <b>24h</b>  6h  1h ─ <span class="bar gr"> </span>Wired <span class="bar bl"> </span>App <span class="bar or"> </span>Compressed <span class="bar sw"> </span>Swap ───╮
+│<span class="d">   ··┊·········  ┊···········┊   ········┊···  </span>  40G│
+│<span class="d">- - -┊- - - - - -┊- - - - - -┊- - - - - -┊- - -</span>  36G│
+│              <span class="bar or">                         </span><span class="bar sw">        </span>     │
+│<span class="bar or">                                               </span>     │
+│<span class="bar bl">                                               </span>  20G│
+│<span class="bar bl">                                               </span>     │
+│<span class="bar gr">                                               </span>     │
+├─ Reserved by agents ── 10 GB reserved · 1 waiting ─┤
+│ <span class="bar r1"> </span> 6G · 6 cores  gradle assembleDebug   atlas       │
+│ <span class="bar r5"> </span> 4G · 6 cores  pytest -n 6            billing-api │
+│ <span class="bar r3 hatch"> </span> 8G            docker build api      <span class="y">waiting</span>      │
+├─ Incidents ───────────────────────── 1 in 90 days ─┤
+│ <span class="g1">○</span> Fri 13 18:28  Processes killed by jetsam, reason…│
+╰────────────────────────────────────────────────────╯</pre>
+      </div>
+    </div>
+    <p class="sub" style="margin-top:16px"><code>oomph top</code> is keyboard-driven and read-only, fits 80 × 24, runs in tmux, and <code>oomph top --ssh build-mac</code> shows another Mac.</p>
   </div>
 </section>
 
-<section id="claude">
+<section id="agents">
   <div class="wrap">
-    <span class="tc">0x06 · For long-running agents</span>
-    <h2>Make any Claude session oom-aware.</h2>
-    <p class="sub">Coding agents are exactly the workload that tips a Mac over: a build here, a container there, three sub-agents running test suites in parallel. <span class="wm">oomph</span> ships a Claude skill that teaches a session to check memory before heavy work, to back off when it's tight and to tell you — and, with several sessions on one Mac, to <a href="#turns" style="color:inherit">take turns</a>.</p>
+    <span class="tc">0x06 · Make every agent take part</span>
+    <h2>One paste, and a Claude session keeps the books.</h2>
+    <p class="sub"><span class="wm">oomph</span> ships a Claude skill that teaches a session to check before heavy work, reserve what it needs, back off when the Mac is tight, release when it's done — and tell you. Other agents and scripts join through the same CLI or MCP server.</p>
     <div class="prompt">
       <div class="lbl">Paste into a Claude Code session — adds the skill to that project</div>
-      <button class="copy" type="button" data-copy="Add the oomph memory skill to this project: run `mkdir -p .claude/skills/oomph &amp;&amp; curl -fsSL https://raw.githubusercontent.com/kleinzeug/oomph/main/skills/oomph/SKILL.md -o .claude/skills/oomph/SKILL.md`, then read .claude/skills/oomph/SKILL.md and follow it for the rest of this session.">Copy</button>
-      <pre class="mono">Add the oomph memory skill to this project: run
+      <button class="copy" type="button" data-copy="Add the oomph skill to this project: run `mkdir -p .claude/skills/oomph &amp;&amp; curl -fsSL https://raw.githubusercontent.com/kleinzeug/oomph/main/skills/oomph/SKILL.md -o .claude/skills/oomph/SKILL.md`, then read .claude/skills/oomph/SKILL.md and follow it for the rest of this session.">Copy</button>
+      <pre class="mono">Add the oomph skill to this project: run
 mkdir -p .claude/skills/oomph &amp;&amp; curl -fsSL <span class="u">https://raw.githubusercontent.com/kleinzeug/oomph/main/skills/oomph/SKILL.md</span> -o .claude/skills/oomph/SKILL.md
 then read .claude/skills/oomph/SKILL.md and follow it for the rest of this session.</pre>
     </div>
     <div class="two">
       <div class="card">
         <h3>What the session does</h3>
-        <p>Checks <code>oomph check</code> at the start, before builds, test suites, containers or sub-agents, and every 20–30 minutes on long runs. Then:</p>
+        <p>Runs <code>oomph check</code> at the start, before builds, test suites, containers or sub-agents, and every 20–30 minutes on long runs. Before heavy work it reserves its estimated peak and starts only when granted. Then, by the verdict:</p>
         <div class="levels">
           <div><b style="background:var(--green)">ok</b><span>carries on</span></div>
           <div><b style="background:var(--yellow)">tight</b><span>lowers parallelism, starts no new containers or sub-agents, stops what it no longer needs</span></div>
@@ -718,58 +859,88 @@ then read .claude/skills/oomph/SKILL.md and follow it for the rest of this sessi
       </div>
       <div class="card">
         <h3>For every session, once</h3>
-        <p><code>oomph setup-claude</code> installs the skill and registers the <span class="wm">oomph</span> MCP server — <code>memory_check</code>, <code>reserve_memory</code>, <code>update_reservation</code>, <code>release_memory</code>, <code>reservations</code>, <code>reservation_history</code>, <code>incidents</code> — for all sessions. Add <code>--hook</code> and a quiet hook after each shell command tells the model the moment memory turns tight. <code>--remove</code> undoes it.</p>
-        <p style="margin-top:10px"><code>oomph session</code> shows what the session itself is using — its whole process tree, biggest children first.</p>
+        <p><code>oomph setup-claude</code> installs the skill and registers the <span class="wm">oomph</span> MCP server for all sessions: <code>memory_check</code>, <code>reserve_memory</code>, <code>update_reservation</code>, <code>release_memory</code>, <code>reservations</code>, <code>reservation_history</code>, <code>my_session</code>, <code>wait_for_memory</code>, <code>memory_status</code>, <code>incidents</code>, <code>incident</code>.</p>
+        <p style="margin-top:10px">Add <code>--hook</code> and a quiet hook after each shell command tells the model the moment memory turns tight. <code>--remove</code> undoes it all. The commands work without the background logger too: they measure live.</p>
       </div>
     </div>
-    <div class="card turns">
-      <h3>More than one session on the Mac?</h3>
-      <p>The same skill has every session reserve its peak before heavy work, wait in the shared ledger while others' reservations don't leave room, shrink what it overestimated and release when it's done — <a href="#turns">how the ledger works</a>. In a shell: <code>oomph run --reserve 6G -- …</code>, <code>oomph reserve</code> · <code>amend</code> · <code>release</code>, <code>oomph reservations --history</code>.</p>
-    </div>
   </div>
 </section>
 
-<section>
+<section id="numbers">
   <div class="wrap">
     <span class="tc">0x07 · The numbers</span>
-    <h2>Watches everything, costs nothing.</h2>
+    <h2>Watches everything, costs little.</h2>
     <div class="numbers">
       <div class="num"><div class="v">30<em>s</em> / 5<em>s</em></div><div class="k">sampling interval — calm / under pressure</div></div>
-      <div class="num"><div class="v">~<em>0</em>% CPU</div><div class="k">measured; the log watcher is filtered at the source</div></div>
-      <div class="num"><div class="v">~25 <em>MB</em></div><div class="k">memory used by the daemon itself</div></div>
-      <div class="num"><div class="v">14<em>d</em> / 90<em>d</em></div><div class="k">samples / incidents kept, ~50–150 MB total</div></div>
+      <div class="num"><div class="v">~46 <em>MB</em></div><div class="k">resident memory of the logger</div></div>
+      <div class="num"><div class="v">~0.2<em>%</em></div><div class="k">of one core for the logger process itself</div></div>
+      <div class="num"><div class="v">14<em>d</em> / 90<em>d</em></div><div class="k">samples / incidents kept</div></div>
+    </div>
+    <p class="numnote">Measured on a 36 GB Apple-silicon Mac, logger 1.15.7, at the 30 s pace: 2.7 s of CPU in 25 minutes. The system tools it starts (<code>vm_stat</code>, <code>ioreg</code>, <code>pmset</code> and <code>nettop</code> each sample, a system-log query each minute, a long-running <code>log stream</code> of about 2 MB) come on top. A day of samples shrinks to ~0.8 MB once compressed; the log folder stays between about 24 and 40 MB.</p>
+  </div>
+</section>
+
+<section id="beyond">
+  <div class="wrap">
+    <span class="tc">0x08 · Beyond one Mac</span>
+    <h2>Other machines, Linux, and a second opinion.</h2>
+    <div class="grid tease">
+      <div class="card">
+        <h3>Other machines</h3>
+        <p>Watch another Mac or a Linux box as a tab in the popup and in <code>oomph top</code> — read-only. Over your own ssh (it needs <code>oomph</code> there, nothing else), or Mac to Mac over TLS with a one-time pairing code.</p>
+        <pre class="cmd mono">oomph remote add sam@atlas</pre>
+        <a class="more" href="https://github.com/kleinzeug/oomph#other-machines-110">How sharing and pairing work →</a>
+      </div>
+      <div class="card">
+        <h3>Linux</h3>
+        <p>Agents get the same commands, MCP tools and skill, per user, without root. Once per machine, an unprivileged systemd logger (no extra capabilities, no network) adds history, incidents, who was killed, and NVIDIA GPUs. On Linux agents book memory (and, opt-in, NVIDIA GPU memory); cores and disk space are Mac-only for now.</p>
+        <pre class="cmd mono">oomph/linux/install.sh</pre>
+        <a class="more" href="https://github.com/kleinzeug/oomph#on-linux-for-agents">Ubuntu, Debian, RHEL 9 →</a>
+      </div>
+      <div class="card">
+        <h3>AI analysis</h3>
+        <p>Off until you connect a provider — Claude, OpenAI or a local Ollama. Then a report asks the model to investigate the logs through read-only tools and write up verdict, root cause and evidence. With Ollama on this Mac, nothing leaves it.</p>
+        <pre class="cmd mono">oomph ai-report --provider ollama --model qwen3 --open</pre>
+        <a class="more" href="https://github.com/kleinzeug/oomph#ai-analysis">What is sent, and when →</a>
+      </div>
     </div>
   </div>
 </section>
 
-<section>
+<section id="faq">
   <div class="wrap">
-    <span class="tc">0x08 · Good to know</span>
+    <span class="tc">0x09 · Good to know</span>
     <h2>Honest answers.</h2>
     <div class="faq">
-      <details>
+      <details id="get">
         <summary>How do I get it?</summary>
-        <p>Clone the repository and build it — it's free, the source is complete, and there are no binaries. You need macOS 14 or later and Xcode; there's no Xcode project to open, just one script:</p>
+        <p>Clone the repository and build it — it's free, the source is complete, and there are no binaries. You need macOS 14 or later and Xcode 16 or later (only its Swift compiler and SDK are used; the Command Line Tools alone may do); there's no Xcode project to open, just one script:</p>
         <pre class="cmd mono">git clone https://github.com/kleinzeug/oomph.git
 cd oomph && ./build-app.sh
 open ~/Applications/oomph.app</pre>
-        <p>Then click the chip → <b>Activate</b>. The README walks through the details.</p>
+        <p>Then click the chip → <b>Activate</b>. Later upgrades build from source too, from the popup.</p>
       </details>
       <details>
         <summary>Why does it ask for my administrator password?</summary>
-        <p>Only root can see the memory footprint of every process, including the system daemons that are often the ones growing — and a logger that should keep running while you're away belongs in launchd, not in a terminal. Activating copies the daemon to a root-owned folder (so nothing user-writable ever runs as root) and starts it. Deactivating removes it again.</p>
+        <p>Only root can see the memory footprint of every process, including the system daemons that are often the ones growing — and a logger that should keep running while you're away belongs in launchd, not in a terminal. Activating copies the daemon to a root-owned folder (so nothing user-writable ever runs as root) and starts it. Deactivating removes it again. The ledger itself needs no root: it lives in <code>/Users/Shared/oomph</code>.</p>
       </details>
       <details>
-        <summary>Will it fix my memory problems?</summary>
-        <p>No — on purpose. <span class="wm">oomph</span> never kills, pauses or throttles anything; it could take down the very job you care about. It tells you what happened, and agents that use the ledger take turns by agreement, not by force. Most of the time the answer turns out to be “free some disk space”, and it warns you about that before it bites.</p>
+        <summary>Will it kill or throttle anything?</summary>
+        <p>No — on purpose. <span class="wm">oomph</span> never kills or pauses anything; it could take down the very job you care about. Agents take turns by agreement, and a grant that runs over is flagged, not stopped. The only limits are the ones <code>oomph run</code> hands to the command it starts: the granted cores as <code>{cpu}</code>, <code>MAKEFLAGS=-jN</code> and similar job counts (where not already set), the granted card with <code>--pin-gpu</code>, and a granted rate to curl, wget, rsync or aria2c.</p>
       </details>
       <details>
-        <summary>What does it record, and where does it go?</summary>
-        <p>Memory and disk figures, process names, app names, the working directories of agent sessions and the size and stated purpose of their reservations — never command-line arguments or file contents. Everything stays in <code>/Library/Logs/oomph</code> on your Mac. No network access, no telemetry.</p>
+        <summary>Does anything leave my Mac?</summary>
+        <p>No telemetry. The logs stay in <code>/Library/Logs/oomph</code>, readable by every account on the Mac: memory, CPU, GPU, disk and traffic figures, process names and working directories (never their command lines or file contents, never whom you talk to), the names of recorded disks, the network's identity (its router's address), and what each reservation says it is for — <code>oomph run</code> without <code>--for</code> uses the first words of its command. Measuring the internet line sends nothing. <span class="wm">oomph</span> talks to the network only in these cases:</p>
+        <ul>
+          <li><b>The upgrade check</b> — once a day when you open the popup (with the Command Line Tools installed), git asks GitHub whether <code>main</code> has moved on; <b>Upgrade Now</b> fetches the source from there. Right-click <b>Check</b> to turn the daily check off.</li>
+          <li><b><code>oomph net test</code></b>, when you run it: Apple's networkQuality moves a few hundred MB to and from Apple's test servers.</li>
+          <li><b>Other machines</b>, when you watch one or share this Mac (sharing is off by default and needs an administrator): directly between your machines, over ssh or TLS.</li>
+          <li><b>AI analysis</b>, once you connect a provider: each AI report sends figures, process names, project paths and the names of recorded disks from the logs to the provider you chose (another machine's data only if its owner allowed it). An Ollama on this Mac keeps it local.</li>
+        </ul>
       </details>
       <details>
-        <summary>Can my Claude sessions use it?</summary>
-        <p>Yes — that's what the skill is for. Paste the skill link into a session, or run <code>oomph setup-claude</code> once to give every session the skill and the MCP tools. With several sessions on one Mac they <a href="#turns" style="color:inherit">take turns through the shared ledger</a>; other agents and scripts can join through the same CLI or MCP server. The commands work even without the background logger; they measure live.</p>
+        <summary>Can my Claude sessions — and other agents — use it?</summary>
+        <p>Yes — paste the skill into a session, or run <code>oomph setup-claude</code> once for all of them (see <a href="#agents" style="color:inherit">0x06</a>). Scripts, other agents and CI on the same Mac join through <code>oomph reserve</code>, <code>oomph run</code> or the MCP server.</p>
       </details>
       <details>
         <summary>What does it cost?</summary>
@@ -784,10 +955,9 @@ open ~/Applications/oomph.app</pre>
     <div class="cols">
       <div>
         <div class="brand"><svg viewBox="0 0 28 18" data-chip="normal" data-label="OOM" aria-hidden="true"></svg><span><span class="wm">oomph</span></span></div>
-        <p style="margin-top: 14px;">A small tool: a papertrail for the moments you weren't watching, and a ledger so your agents take turns.<br>
-        © 2026 Philipp Holzschneider · <span class="mono">v1.0.0</span><br>
+        <p style="margin-top: 14px;">A small tool: a ledger so your agents take turns, and a papertrail for the moments you weren't watching.<br>
+        © 2026 Philipp Holzschneider · <span class="mono">v1.15.8</span><br>
         <a href="https://kleinzeug.github.io/oomph/">kleinzeug.github.io/oomph</a> · <a href="mailto:impressum@kleinzeug.app">impressum@kleinzeug.app</a> · <a href="https://github.com/kleinzeug/oomph">source on GitHub</a><br>
-        oom + oomph, ph for Philipp<br>
         a <strong>Kleinzeug</strong> tool — small tools, properly made</p>
       </div>
       <div>
@@ -801,7 +971,6 @@ open ~/Applications/oomph.app</pre>
 <script>
 (function () {
   var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var NS = "http://www.w3.org/2000/svg";
 
   // ---------------------------------------------------------------- chip icon
   var FILL = { normal: "var(--green)", warn: "var(--yellow)", crit: "var(--red)" };
@@ -829,12 +998,12 @@ open ~/Applications/oomph.app</pre>
     drawChip(s, s.getAttribute("data-chip"), s.getAttribute("data-label") || "");
   });
 
-  // hero chip: click cycles through the states and updates the popup + readout
+  // hero chip: a click cycles through the states and updates the popup + readout
   var STATES = [
-    { s: "normal", label: "12G", pill: "Normal", cls: "", app: "10.9 GB", comp: "4.1 GB", swap: "2.8/4 GB", disk: "62 GB" },
-    { s: "warn", label: "4.2G", pill: "Warning", cls: "warn", app: "17.6 GB", comp: "8.7 GB", swap: "3.7/4 GB", disk: "9.8 GB" },
-    { s: "crit", label: "0.8G", pill: "Critical", cls: "crit", app: "19.4 GB", comp: "10.3 GB", swap: "4.0/4 GB", disk: "9.8 GB" },
-    { s: "off", label: "", pill: "Off", cls: "", app: "–", comp: "–", swap: "–", disk: "–" },
+    { s: "normal", label: "8.2G", pill: "Normal", cls: "", mem: "27.8", pct: 77, flag: "◻ 1", every: "30 s", swap: "1.4" },
+    { s: "warn", label: "2.1G", pill: "Memory tight", cls: "warn", mem: "33.9", pct: 94, flag: "tight ◻2", every: "5 s", swap: "2.6" },
+    { s: "crit", label: "0.4G", pill: "Memory critical", cls: "crit", mem: "35.6", pct: 99, flag: "critical ◻3", every: "5 s", swap: "3.0" },
+    { s: "off", label: "", pill: "Off", cls: "", mem: "–", pct: 0, flag: "", every: "" },
   ];
   var cur = 0;
   var heroChip = document.getElementById("chip-hero");
@@ -843,7 +1012,10 @@ open ~/Applications/oomph.app</pre>
     drawChip(heroChip, st.s, st.label);
     var pp = document.getElementById("pp");
     pp.textContent = st.pill; pp.className = "pill " + st.cls;
-    ["app", "comp", "swap", "disk"].forEach(function (k) { document.getElementById("s-" + k).textContent = st[k]; });
+    document.getElementById("t-mem").innerHTML = st.mem + (st.s === "off" ? "" : "<small>/36 GB</small>");
+    document.getElementById("t-memm").style.width = st.pct + "%";
+    document.getElementById("t-memf").textContent = st.flag;
+    document.getElementById("every").textContent = st.every ? "Logging every " + st.every : "Logging is off";
     document.getElementById("led").style.background = st.s === "off" ? "#777" : FILL[st.s];
     document.getElementById("led").style.boxShadow = st.s === "off" ? "none" : "0 0 10px " + FILL[st.s];
     targetPressure = st.s === "crit" ? 0.95 : st.s === "warn" ? 0.7 : null;
@@ -852,60 +1024,120 @@ open ~/Applications/oomph.app</pre>
     cur = (cur + 1) % STATES.length; applyState();
   });
 
-  // ---------------------------------------------------------------- popup chart
+  // ---------------------------------------------------------------- popup charts
   function rng(seed) { return function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
   function series(hours) {
-    var r = rng(hours * 7919 + 11), n = 72, pts = [];
-    var awayFrom = Math.floor(n * 0.42), awayTo = Math.floor(n * 0.86);
-    var spike = Math.floor(n * (hours === 1 ? 0.7 : 0.76));
+    var r = rng(hours * 7919 + 11), n = 96, pts = [];
+    var awayFrom = Math.floor(n * 0.40), awayTo = Math.floor(n * 0.70);
+    var spike = Math.floor(n * 0.62);
     for (var i = 0; i < n; i++) {
       var away = i >= awayFrom && i <= awayTo;
       var ramp = away ? Math.min(1, (i - awayFrom) / (spike - awayFrom + 1)) : 0;
+      var busy = i > n * 0.84 ? 1 : 0;
       var wired = 5.4 + r() * 0.3;
-      var app = 9.6 + Math.sin(i / 5) * 0.8 + r() * 0.6 + ramp * 8;
-      var comp = 3.6 + r() * 0.4 + ramp * 6.2;
-      var swap = 2.7 + r() * 0.1 + ramp * 1.3;
-      if (i > spike + 3 && away) { app -= 3.5; comp -= 2.5; }
-      pts.push({ wired: wired, app: app, comp: comp, swap: Math.min(swap, 4), away: away });
+      var app = 9.4 + Math.sin(i / 6) * 0.9 + r() * 0.6 + ramp * 6.5 + busy * 3.2;
+      var comp = 5.2 + r() * 0.5 + ramp * 5.2 + busy * 1.4;
+      var swap = 0.8 + r() * 0.1 + ramp * 1.8;
+      if (i > spike + 2 && away) { app -= 4.5; comp -= 3; swap -= 0.6; }
+      var cpu = 2.5 + r() * 1.2 + busy * 5.5 + (away ? 1.5 : 0);
+      var gpu = 8 + r() * 6 + (i > n * 0.9 ? 12 : 0);
+      var disk = 64 - (away ? 2 : 0) - (i > spike && away ? 1.5 : 0);
+      var net = 10 + r() * 15 + (i > n * 0.93 ? 150 : 0);
+      pts.push({ wired: wired, app: app, comp: comp, swap: Math.min(swap, 3), away: away, cpu: cpu, gpu: gpu, disk: disk, net: net });
     }
     return { pts: pts, spike: spike };
   }
+  var CW = 420, PR = 392; // chart width, plot's right edge (labels to the right, as in the app)
+  function timeLabels(hours, y, x0, x1) {
+    var out = "", now = 18 * 60 + 28;
+    [0.1, 0.4, 0.7, 0.95].forEach(function (f) {
+      var mins = Math.round(now - hours * 60 * (1 - f)), hh = ((Math.floor(mins / 60) % 24) + 24) % 24, mm = ((mins % 60) + 60) % 60;
+      out += '<text x="' + (x0 + (x1 - x0) * f).toFixed(1) + '" y="' + y + '" font-size="8" fill="var(--muted)" text-anchor="middle">' +
+             (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm + '</text>';
+    });
+    return out;
+  }
   function renderChart(hours) {
-    var svg = document.getElementById("chart"), W = 332, H = 120, L = 22, B = 14, T = 4;
+    var svg = document.getElementById("chart"), H = 100, T = 4;
     var d = series(hours), pts = d.pts, n = pts.length, ymax = 40;
-    var x = function (i) { return L + (W - L - 2) * i / (n - 1); };
-    var y = function (v) { return H - B - (H - B - T) * v / ymax; };
+    var x = function (i) { return PR * i / (n - 1); };
+    var y = function (v) { return H - (H - T) * v / ymax; };
     var out = "";
-    // away band
     var a0 = -1, a1 = -1;
     pts.forEach(function (p, i) { if (p.away) { if (a0 < 0) a0 = i; a1 = i; } });
-    if (a0 >= 0) out += '<rect x="' + x(a0) + '" y="' + T + '" width="' + (x(a1) - x(a0)) + '" height="' + (H - B - T) + '" fill="rgba(128,128,128,.16)"/>';
-    // grid
-    [0, 10, 20, 30, 40].forEach(function (v) {
-      out += '<line x1="' + L + '" x2="' + (W - 2) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--line)" stroke-width=".6"/>' +
-             '<text x="' + (L - 4) + '" y="' + (y(v) + 3) + '" font-size="8" fill="var(--muted)" text-anchor="end">' + v + '</text>';
+    var band = function (top, bottom) { return a0 < 0 ? "" : '<rect x="' + x(a0).toFixed(1) + '" y="' + top + '" width="' + (x(a1) - x(a0)).toFixed(1) + '" height="' + (bottom - top) + '" fill="rgba(128,128,128,.16)"/>'; };
+    out += band(T, H);
+    [0, 20, 40].forEach(function (v) {
+      out += '<line x1="0" x2="' + PR + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--line)" stroke-width=".6"/>' +
+             '<text x="' + (PR + 4) + '" y="' + (y(v) + 3) + '" font-size="8" fill="var(--muted)">' + v + '</text>';
     });
-    // stacked areas
     var keys = ["wired", "app", "comp", "swap"], cols = ["var(--c-wired)", "var(--c-app)", "var(--c-comp)", "var(--c-swap)"];
     var base = pts.map(function () { return 0; });
     keys.forEach(function (k, ki) {
       var top = pts.map(function (p, i) { return base[i] + p[k]; });
       var poly = top.map(function (v, i) { return x(i).toFixed(1) + "," + y(v).toFixed(1); }).join(" ") + " " +
                  base.map(function (v, i) { return x(i).toFixed(1) + "," + y(v).toFixed(1); }).reverse().join(" ");
-      out += '<polygon points="' + poly + '" fill="' + cols[ki] + '" fill-opacity=".8"/>';
+      out += '<polygon points="' + poly + '" fill="' + cols[ki] + '" fill-opacity=".85"/>';
       base = top;
     });
-    // RAM line + incident
-    out += '<line x1="' + L + '" x2="' + (W - 2) + '" y1="' + y(36) + '" y2="' + y(36) + '" stroke="var(--text)" stroke-opacity=".6" stroke-dasharray="4 3"/>';
-    out += '<text x="' + (W - 4) + '" y="' + (y(36) - 3) + '" font-size="8" fill="var(--muted)" text-anchor="end">RAM 36</text>';
-    out += '<line x1="' + x(d.spike) + '" x2="' + x(d.spike) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--c-swap)" stroke-width="1.4"/>';
-    // time labels
-    var now = 18 * 60 + 28;
-    [0, 0.5, 1].forEach(function (f) {
-      var mins = Math.round(now - hours * 60 * (1 - f)), hh = ((Math.floor(mins / 60) % 24) + 24) % 24, mm = ((mins % 60) + 60) % 60;
-      out += '<text x="' + (L + (W - L - 2) * f) + '" y="' + (H - 3) + '" font-size="8" fill="var(--muted)" text-anchor="' + (f === 0 ? "start" : f === 1 ? "end" : "middle") + '">' +
-             (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm + '</text>';
+    out += '<line x1="0" x2="' + PR + '" y1="' + y(36) + '" y2="' + y(36) + '" stroke="var(--text)" stroke-opacity=".55" stroke-dasharray="4 3"/>';
+    out += '<line x1="' + x(d.spike) + '" x2="' + x(d.spike) + '" y1="' + T + '" y2="' + H + '" stroke="var(--c-swap)" stroke-width="1.4"/>';
+    out += timeLabels(hours, H + 10, 0, PR);
+    // the small charts: one row per other resource, on the same time axis
+    var rows = [
+      { k: "cpu", name: "CPU", max: 14, col: "var(--k-cpu)", val: "8.2" },
+      { k: "gpu", name: "GPU", max: 100, col: "var(--k-gpu)", val: "23%" },
+      { k: "disk", name: "Disk", max: 70, col: "var(--k-disk)", val: "62G" },
+      { k: "net", name: "Network", max: 220, col: "var(--k-net)", val: "↓174" },
+    ];
+    rows.forEach(function (rw, ri) {
+      var top = 116 + ri * 15.5, h = 13, bot = top + h;
+      var yy = function (v) { return bot - h * Math.min(1, v / rw.max); };
+      out += band(top, bot);
+      var line = pts.map(function (p, i) { return x(i).toFixed(1) + "," + yy(p[rw.k]).toFixed(1); }).join(" ");
+      out += '<polygon points="0,' + bot + " " + line + " " + PR + "," + bot + '" fill="' + rw.col + '" fill-opacity=".22"/>' +
+             '<polyline points="' + line + '" fill="none" stroke="' + rw.col + '" stroke-width="1"/>' +
+             '<line x1="0" x2="' + PR + '" y1="' + bot + '" y2="' + bot + '" stroke="var(--line)" stroke-width=".6"/>' +
+             '<line x1="' + x(d.spike) + '" x2="' + x(d.spike) + '" y1="' + top + '" y2="' + bot + '" stroke="var(--c-swap)" stroke-width="1"/>' +
+             '<text x="2" y="' + (top + 8) + '" font-size="7.5" fill="var(--muted)">' + rw.name + '</text>' +
+             '<text x="' + (PR + 4) + '" y="' + (bot - 3) + '" font-size="7.5" fill="var(--muted)">' + rw.val + '</text>';
     });
+    svg.innerHTML = out;
+    renderBookings(hours);
+  }
+
+  // the Bookings strip: a block per reservation, in its agent's colour; memory tall, the others thin
+  var BOOK = [ // minutes before now (from, to), the agent's colour, what it holds; q: still queued
+    { f: 42, t: 0, c: "--r1", mem: 6, cpu: 6 }, { f: 25, t: 0, c: "--r5", mem: 4, cpu: 6 },
+    { f: 1.2, t: 0, c: "--r3", mem: 8, q: 1 }, { f: 70, t: 0, c: "--r2", disk: 40 }, { f: 24, t: 0, c: "--r4", net: 150 },
+    { f: 300, t: 262, c: "--r1", mem: 6, cpu: 6 }, { f: 290, t: 250, c: "--r5", mem: 3 }, { f: 178, t: 150, c: "--r2", mem: 4, disk: 20 },
+    { f: 520, t: 470, c: "--r4", mem: 2, gpu: 60 }, { f: 880, t: 840, c: "--r6", mem: 5, cpu: 10 }, { f: 1180, t: 1120, c: "--r1", mem: 6, cpu: 6 },
+    { f: 2300, t: 2240, c: "--r3", mem: 4, net: 80 }, { f: 47, t: 30, c: "--r3", mem: 3 }, { f: 12, t: 4, c: "--r2", mem: 2 }
+  ];
+  function renderBookings(hours) {
+    var svg = document.getElementById("bookings"), out = "", span = hours * 60;
+    var x = function (m) { return PR * (1 - Math.min(m, span) / span); };
+    var bands = [ // key, top, height, scale, label
+      { k: "mem", top: 2, h: 36, max: 20, name: "20G" }, { k: "cpu", top: 41, h: 7, max: 14, name: "CPU" },
+      { k: "gpu", top: 50, h: 7, max: 100, name: "GPU" }, { k: "disk", top: 59, h: 7, max: 50, name: "Disk" },
+      { k: "net", top: 68, h: 7, max: 200, name: "Net" }
+    ];
+    bands.forEach(function (b) {
+      out += '<line x1="0" x2="' + PR + '" y1="' + (b.top + b.h + .5) + '" y2="' + (b.top + b.h + .5) + '" stroke="var(--line)" stroke-width=".6"/>' +
+             '<text x="' + (PR + 4) + '" y="' + (b.top + Math.min(b.h, 7) + (b.k === "mem" ? 0 : 0)) + '" font-size="7.5" fill="var(--muted)">' + b.name + '</text>';
+      var stack = {};
+      BOOK.forEach(function (r, i) {
+        if (!r[b.k] || r.f > span * 1.0001 && r.t > span) return;
+        var x0 = x(r.f), x1 = Math.max(x(r.t), x0 + 1.5), lane = Math.round(x0 / 4);
+        var below = 0;
+        BOOK.forEach(function (o, j) { if (j < i && o[b.k] && o.f > r.t && o.t < r.f && !(o.q)) below += o[b.k]; });
+        var hh = b.h * r[b.k] / b.max, yb = b.top + b.h - b.h * Math.min(1, below / b.max) - hh;
+        var col = "var(" + r.c + ")";
+        out += '<rect x="' + x0.toFixed(1) + '" y="' + Math.max(b.top, yb).toFixed(1) + '" width="' + (x1 - x0).toFixed(1) + '" height="' + hh.toFixed(1) +
+               '" rx="1" fill="' + (r.q ? "url(#hatch)" : col) + '"' + (r.q ? ' stroke="' + col + '" stroke-width=".8"' : ' fill-opacity=".85"') + '/>';
+      });
+    });
+    out = '<defs><pattern id="hatch" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)"><rect width="4" height="4" fill="var(--r3)" fill-opacity=".2"/><rect width="1.6" height="4" fill="var(--r3)" fill-opacity=".85"/></pattern></defs>' + out;
     svg.innerHTML = out;
   }
   document.querySelectorAll(".seg button").forEach(function (b) {
@@ -918,15 +1150,18 @@ open ~/Applications/oomph.app</pre>
 
   // ---------------------------------------------------------------- memory-map background
   // Each cell is a memory page. A slow field decides which pages are in use; scroll depth
-  // raises the pressure (more pages in use, more of them compressed or swapped). The cursor
-  // allocates pages around it, a click is a spike. Every 9 s the readout takes a "sample"
-  // of this page's own free memory, like the daemon would.
+  // raises the pressure (more pages in use, more of them compressed or swapped). A few
+  // rectangles are pages booked by agents, tinted in their colours. The cursor allocates
+  // pages around it, a click is a spike. Every 30 s the hero's readout counts a sample,
+  // like the daemon would.
   var canvas = document.getElementById("memmap");
   var ctx = canvas.getContext("2d");
   var W = 0, H = 0, DPR = 1, CELL = 18, GAP = 4, cols = 0, rows = 0;
-  var heat = new Float32Array(0), wired = new Uint8Array(0);
+  var heat = new Float32Array(0), wired = new Uint8Array(0), booked = new Uint8Array(0);
   var scrollPos = 0, mouse = { x: -999, y: -999, active: false };
   var targetPressure = null, pressure = 0.3, sampleNo = 1, lastSweep = 0, freeGB = 12.4;
+  var AGENT_L = ["48,176,199", "175,82,222", "88,86,214", "214,158,0"];
+  var AGENT_D = ["64,200,224", "191,90,242", "109,107,240", "255,194,26"];
 
   function isDark() {
     var t = document.documentElement.getAttribute("data-theme");
@@ -943,8 +1178,15 @@ open ~/Applications/oomph.app</pre>
     cols = Math.ceil(W / CELL) + 1; rows = Math.ceil(H / CELL) + 1;
     heat = new Float32Array(cols * rows);
     wired = new Uint8Array(cols * rows);
+    booked = new Uint8Array(cols * rows);
     var r = rng(4242);
     for (var i = 0; i < wired.length; i++) wired[i] = r() < 0.07 ? 1 : 0;
+    // four reservations: a block of pages each, tinted in its agent's colour
+    for (var a = 0; a < 4; a++) {
+      var bw = 3 + Math.floor(r() * 5), bh = 2 + Math.floor(r() * 3);
+      var c0 = Math.floor(r() * Math.max(1, cols - bw)), r0 = Math.floor(r() * Math.max(1, rows - bh));
+      for (var yy = r0; yy < r0 + bh; yy++) for (var xx = c0; xx < c0 + bw; xx++) booked[yy * cols + xx] = a + 1;
+    }
     draw(lastT);
   }
   function field(cx, cy, t) {
@@ -977,7 +1219,8 @@ open ~/Applications/oomph.app</pre>
     var C = dark
       ? { free: "120,140,170", wired: "150,150,160", app: "91,159,224", comp: "232,180,80", swap: "239,107,86" }
       : { free: "86,101,122", wired: "120,120,128", app: "59,130,196", comp: "214,150,40", swap: "208,80,60" };
-    if (!reduced && t - lastSweep > 9000) { lastSweep = t; sampleNo++; }
+    var AG = dark ? AGENT_D : AGENT_L;
+    if (!reduced && t - lastSweep > 30000) { lastSweep = t; sampleNo++; }
     var s = CELL - GAP, used = 0, total = cols * rows;
     var colL = Math.max(0, (W - 980) / 2), colR = Math.min(W, colL + 980);
 
@@ -987,6 +1230,7 @@ open ~/Applications/oomph.app</pre>
         var o = field(c, r, t) + heat[k];
         var col, a;
         if (wired[k]) { col = C.wired; a = 0.22; used++; }
+        else if (booked[k]) { col = AG[booked[k] - 1]; a = 0.3; used++; }
         else if (o > thr) {
           used++;
           var depth = (o - thr) / Math.max(0.15, pressure);
@@ -1003,13 +1247,12 @@ open ~/Applications/oomph.app</pre>
         if (heat[k] > 0.002) heat[k] *= 0.965;
       }
     }
-    // the readout
+    // the readout: the map's own figure, drawn only where the gutter beside the content has room for it
     freeGB = 36 * (1 - used / total);
-    if (W < 700) return;
     ctx.font = "11px ui-monospace, SF Mono, Menlo, monospace";
+    var label = "map: " + freeGB.toFixed(1) + "G free · " + (freeGB < 2 ? "critical" : freeGB < 6 ? "tight" : "normal");
+    if ((W - 980) / 2 < ctx.measureText(label).width + 32) return;
     ctx.fillStyle = "rgba(" + (dark ? "200,210,225" : "60,70,85") + ",.55)";
-    var label = "sample #" + sampleNo + " · " + freeGB.toFixed(1) + "G free · pressure " +
-                (pressure > 0.85 ? "critical" : pressure > 0.62 ? "warning" : "normal");
     ctx.fillText(label, 16, H - 14);
   }
 
@@ -1017,8 +1260,8 @@ open ~/Applications/oomph.app</pre>
   var tickEl = document.getElementById("tick");
   function tick() {
     if (STATES[cur].s === "off") { tickEl.textContent = "logging is off — click the chip"; return; }
-    var swap = 2.8 + Math.max(0, pressure - 0.55) * 3.2;
-    tickEl.textContent = "sample #" + sampleNo + " · " + freeGB.toFixed(1) + "G free · swap " + Math.min(4, swap).toFixed(1) + "/4G";
+    var st = STATES[cur];
+    tickEl.textContent = "sample #" + sampleNo + " · " + st.label + " free" + (innerWidth < 420 ? "" : " · swap " + st.swap + "/3G");
   }
 
   window.addEventListener("scroll", function () { scrollPos = window.scrollY; if (reduced) { draw(lastT); tick(); } }, { passive: true });
@@ -1045,7 +1288,19 @@ open ~/Applications/oomph.app</pre>
     });
   });
 
+  var popwrap = document.getElementById("popwrap"), popup = popwrap.firstElementChild;
+  function fitPopup() {
+    if (innerWidth > 480) { popwrap.style.height = ""; popwrap.style.removeProperty("--k"); return; }
+    var k = Math.min(1, popwrap.clientWidth / 452);
+    popwrap.style.setProperty("--k", k.toFixed(4));
+    popwrap.style.height = Math.ceil(popup.offsetHeight * k) + "px";
+  }
+  window.addEventListener("resize", fitPopup);
+  document.getElementById("getlink").addEventListener("click", function () { document.getElementById("get").open = true; });
+  if (location.hash === "#get") document.getElementById("get").open = true;
+
   applyState();
+  fitPopup();
   resize();
   tick();
   if (!reduced) {

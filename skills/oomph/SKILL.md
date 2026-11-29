@@ -1,9 +1,9 @@
 ---
 name: oomph
-description: Make a long-running session memory-aware with oomph (macOS and Linux), and coordinate memory with the other Claude sessions on the same machine. Reserve memory before heavy work — builds, test suites, Docker/VMs, browsers, parallel jobs, sub-agents — so sessions take turns instead of competing for RAM; check memory pressure, free memory, swap and disk; back off when memory is tight; find what this session is using; and read oomph incident reports after crashes, killed processes or an "out of application memory" dialog. Use when asked to watch or monitor memory, be "OOM-aware" or coordinate with other sessions, during long autonomous runs, before starting heavy or parallel work (large downloads or uploads too), and after unexplained process deaths.
+description: Make a long-running session memory-aware with oomph (macOS and Linux), the resource ledger the Claude sessions and other agents on one machine share — memory, cores, GPU memory, disk space and internet bandwidth — with crash-safe monitoring of the machine. Reserve memory before heavy work — builds, test suites, Docker/VMs, browsers, parallel jobs, sub-agents — so sessions take turns instead of competing for RAM; check memory pressure, free memory, swap and disk; back off when memory is tight; find what this session is using; and read oomph incident reports after crashes, killed processes or an "out of application memory" dialog. Use when asked to watch or monitor memory, be "OOM-aware" or coordinate with other sessions, during long autonomous runs, before starting heavy or parallel work (large downloads or uploads too), and after unexplained process deaths.
 ---
 
-# oomph — be memory-aware, take turns
+# oomph — one resource ledger, take turns
 
 > **Memory only, unless `oomph resources` says otherwise.** Use resource flags (CPU, GPU, disk,
 > the network) only for a resource that `oomph resources --json` lists under `reservable`; otherwise
@@ -19,12 +19,14 @@ description: Make a long-running session memory-aware with oomph (macOS and Linu
 > -fsSL https://raw.githubusercontent.com/kleinzeug/oomph/main/skills/oomph/SKILL.md -o
 > .claude/skills/oomph/SKILL.md`. Then follow it for the rest of the session.
 
-[oomph](https://github.com/kleinzeug/oomph) measures this machine's memory, swap and disk,
-keeps a papertrail of memory incidents (on a Mac), and keeps a queue in which Claude
-sessions reserve memory before heavy work. This skill makes you use it so a long
-session doesn't push the machine into "Your system has run out of application memory"
-(macOS) or the kernel's OOM killer (Linux), which kill processes — possibly yours,
-another session's or the user's.
+[oomph](https://github.com/kleinzeug/oomph) is a resource ledger the agents on this machine
+share: Claude sessions and other agents reserve memory before heavy work — and cores, GPU
+memory, disk space and internet bandwidth where `oomph resources` lists them as reservable —
+and take turns in one queue. It also measures the machine's memory, swap and disk, and with its
+logger (a Mac's, or Linux's system logger) keeps a crash-safe papertrail of memory incidents,
+written to disk as it goes. This skill makes you use it so a long session doesn't push the
+machine into "Your system has run out of application memory" (macOS) or the kernel's OOM
+killer (Linux), which kill processes — possibly yours, another session's or the user's.
 
 Other Claude sessions may be working on this machine right now. Each one thinking "there's
 8 GB free, I'll start my build" at the same moment is exactly how the machine runs out.
