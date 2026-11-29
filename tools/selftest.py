@@ -1286,6 +1286,17 @@ for args in (["reserve", "--npu", "60", "5G", "--for", "x"], ["reserve", "5G", "
           "strict: `oomph %s` exits 2 (%s)" % (" ".join(args), err.getvalue().splitlines()[0] if err.getvalue() else rc))
 check(len(oomph.read_ledger()["leases"]) == n_before and not os.path.exists(os.path.join(LOG, "ran")),
       "strict: nothing was reserved and nothing ran")
+# CLI-A-7 (1.16.0): the commands parsed by hand refuse an option they do not know and a missing value, with exit 2
+strict7 = []
+for args in (["check", "--jsno"], ["wait", "--timeout"], ["report", "--last"], ["session", "--pid"],
+             ["incidents", "--al"], ["html", "-o"], ["status", "--jsn"]):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = oomph.main(args)
+    strict7.append((rc, ("usage: oomph %s" % args[0]) in err.getvalue()))
+check(all(x == (2, True) for x in strict7),
+      "strict: check, wait, report, session, incidents, html and status refuse an unknown option or a missing value "
+      "(exit 2 and their usage line; a trailing option ended in a traceback, a misspelled one was ignored) %s" % strict7)
 oomph._sample_override = None
 if MAC:  # MCP argument checks in a child process
     reqs2 = [reqs[0], reqs[1]] + [

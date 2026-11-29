@@ -7311,6 +7311,16 @@ class UsageError(Exception):
     an argument too many, a size that isn't one. The command prints it with its usage, exit 2."""
 
 
+# the commands parsed by hand (args.index): their options, checked before they run (CLI-A-7: a trailing option ended in
+# an IndexError traceback, a misspelled one was ignored with exit 0). (options with a value, flags, positionals)
+STRICT_ARGS = {"status": ((), ("--json", "--measure"), 0), "check": ((), ("--json", "--measure"), 0),
+               "report": (("--last", "--since", "--until"), (), 0),
+               "html": (("--last", "--since", "--until", "-o"), ("--open",), 0),
+               "incidents": ((), ("--all",), 0), "incident": ((), ("--html",), 1),
+               "session": (("--pid",), ("--json",), 0), "wait": (("--timeout", "--free"), (), 0),
+               "reservations": ((), ("--json", "--history"), 0)}
+
+
 def _strict(args, takes=(), flags=(), npos=1):
     """Parses args for commands whose numbers matter (reserve, run, amend, release): options in
     `takes` take the next argument as their value, `flags` stand alone, at most `npos`
@@ -8964,6 +8974,15 @@ def _main(argv):
         more = ["--watch", os.path.abspath(sys.argv[0])] if c == "mcp" and "--watch" not in rest else []
         sys.stdout.flush()
         os.execv(sys.executable, self_argv(*(argv + more)))
+    if c in STRICT_ARGS:   # CLI-A-7: an option these do not know is refused, a missing value too (exit 2)
+        takes, flags, npos = STRICT_ARGS[c]
+        try:
+            _strict(rest, takes=takes, flags=flags, npos=npos)
+        except UsageError as e:
+            line = next((x.strip() for x in __doc__.splitlines() if x.strip().startswith("%s %s " % (CMD, c)) or
+                         x.strip() == "%s %s" % (CMD, c)), "%s %s" % (CMD, c))
+            print("%s %s: %s\nusage: %s" % (CMD, c, e, line), file=sys.stderr)
+            return 2
     if c == "status":
         return cmd_status_json() if "--json" in rest else cmd_status()
     if c == "check":
