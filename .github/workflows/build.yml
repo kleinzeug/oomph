@@ -120,6 +120,23 @@ jobs:
         # account, the state and the job. The runner is thrown away afterwards.
         run: sudo CI=1 /usr/bin/python3 -I -B tools/sharetest.py root
 
+  app:
+    # TESTS-2: the app's steps, beside the Python ones of `build` on another runner (the job took 26 minutes serially)
+    name: The app, its renders and the bundle
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history: the version derives from `git describe` (tools/version.sh)
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swiftc --version
+          /usr/bin/python3 --version
+
       - name: Old upgraders build this commit
         # Installed copies upgrade themselves: their own `oomph upgrade build` runs main's
         # build-app.sh. The upgraders of v1.6.2 and v1.8.1 must still get an app out of it.
