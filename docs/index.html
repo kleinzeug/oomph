@@ -291,12 +291,28 @@
   .btn .sub { display: block; font-size: 11.5px; font-weight: 400; opacity: .8; margin-top: 2px; }
   .btn.primary .sub { color: #fff; opacity: .75; }
   .hint { margin-top: 14px; font-size: 13px; color: var(--muted); }
+  /* the hero's last row spans both columns: buttons side by side, then the readout */
+  .hero-foot { grid-column: 1 / -1; min-width: 0; }
+  .hero-foot .cta-row { margin-top: 6px; align-items: center; }
+  .hero-foot .getlink { margin-left: auto; }
+  .hero-foot .jump { margin-top: 0; }
+  .hero-meta { display: flex; align-items: center; gap: 18px 22px; margin-top: 22px; }
+  .hero-meta .statpill, .hero-meta .hint { margin-top: 0; }
+  .hero-meta .statpill { flex: none; }
+  .hero-meta .hint { max-width: 36em; }
+  @media (max-width: 880px) {
+    .hero-foot { order: 1; } .popwrap { order: 2; }
+    .hero-meta { flex-wrap: wrap; }
+    .hero-meta .statpill { flex: 0 1 auto; }
+  }
+  .btn.off { opacity: .55; cursor: not-allowed; }
+  .btn.off:hover { border-color: var(--line); }
 
   /* ---------------- sections ---------------- */
   section { padding: 64px 0; }
   section + section, .hero + section { border-top: 1px solid var(--line); }
   @media (max-width: 600px) { .hero { padding-bottom: 40px; } section { padding: 48px 0; } }
-  @media (max-width: 480px) { .cta-row .btn { flex: 1 1 100%; } }
+  @media (max-width: 480px) { .cta-row .btn { flex: 1 1 100%; } .hero-foot .getlink { margin-left: 0; } }
   .jump { display: inline-block; margin-top: 12px; font-size: 13.5px; color: var(--muted); text-underline-offset: 2px; }
   h2 {
     margin: 14px 0 10px;
@@ -310,13 +326,15 @@
   /* before → after strip */
   .pain {
     display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px;
-    align-items: center; margin-top: 34px;
+    align-items: stretch; margin-top: 34px;
   }
   @media (max-width: 900px) { .pain { grid-template-columns: 1fr; } .pain .arrow { transform: rotate(90deg); justify-self: center; } }
   .pain .before, .pain .after {
     border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px;
     background: var(--surface);
+    display: flex; flex-direction: column; justify-content: center;
   }
+  .pain .arrow { align-self: center; }
   .pain .before { color: var(--muted); }
   .dialog { display: flex; gap: 14px; align-items: flex-start; }
   .dialog .ico { width: 34px; height: 34px; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; flex: none; font-size: 18px; }
@@ -408,19 +426,21 @@
   /* the name */
   .acro { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 12px; margin-top: 34px; position: relative; }
   .acro .l { display: grid; justify-items: center; gap: 8px; }
+  .namerow { display: flex; flex-wrap: wrap; align-items: center; gap: 26px 64px; margin-top: 40px; }
+  .namerow .acro { margin-top: 0; gap: 14px clamp(12px, 1.6vw, 20px); }
   .acro .l b {
-    display: grid; place-items: center; width: 72px; height: 56px; border-radius: 8px;
+    display: grid; place-items: center; width: clamp(72px, 8.6vw, 110px); height: clamp(56px, 6.7vw, 86px); border-radius: 10px;
     background: var(--green); color: var(--ink); box-shadow: 0 0 0 3px var(--pin) inset, var(--shadow);
-    font-size: 36px; font-weight: 900; font-style: italic; position: relative;
+    font-size: clamp(36px, 4.1vw, 54px); font-weight: 900; font-style: italic; position: relative;
   }
   .acro .l b::before, .acro .l b::after {
     content: ""; position: absolute; left: 12px; right: 12px; height: 5px;
     background: repeating-linear-gradient(90deg, var(--pin) 0 6px, transparent 6px 13px);
   }
   .acro .l b::before { top: -8px; } .acro .l b::after { bottom: -8px; }
-  .acro .l span { font-size: 14.5px; color: var(--muted); white-space: nowrap; }
+  .acro .l span { font-size: clamp(14.5px, 1.3vw, 17px); color: var(--muted); white-space: nowrap; }
   .acro .l span u { text-decoration: none; color: var(--text); font-weight: 700; }
-  .acro .amp { font-size: 34px; font-weight: 800; color: var(--muted); align-self: center; margin-bottom: 26px; }
+  .acro .amp { font-size: clamp(34px, 3.4vw, 44px); font-weight: 800; color: var(--muted); align-self: center; margin-bottom: 30px; }
   @media (max-width: 520px) {
     .acro { gap: 12px 6px; flex-wrap: nowrap; }
     .acro .l b { width: 50px; height: 40px; font-size: 26px; box-shadow: 0 0 0 2.5px var(--pin) inset, var(--shadow); }
@@ -437,6 +457,9 @@
     .acro .amp { font-size: 18px; }
   }
   .stickers { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 30px; }
+  .namerow .stickers { margin-top: 0; flex-direction: column; align-items: center; gap: 14px; padding-bottom: 26px; }
+  .namerow .sticker { font-size: 21px; padding: 8px 18px; }
+  @media (max-width: 1000px) { .namerow .stickers { flex-direction: row; padding-bottom: 0; } .namerow .sticker { font-size: 17px; padding: 6px 14px; } }
   .sticker {
     display: inline-block; padding: 6px 14px; border-radius: 8px; font-weight: 800; font-size: 17px;
     background: var(--yellow); color: var(--ink); box-shadow: 0 0 0 2px var(--ink) inset, 0 8px 18px -8px rgba(0,0,0,.45);
@@ -468,6 +491,11 @@
     font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; letter-spacing: .08em; color: var(--muted);
   }
   .proto li b { color: var(--text); }
+  .proto.steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; margin-top: 32px; }
+  @media (max-width: 860px) { .proto.steps { grid-template-columns: 1fr; gap: 16px; } }
+  .proto li.adv { padding-left: 0; }
+  .proto li.adv::before { content: none; counter-increment: none; }
+  .proto li.adv .note { margin: 0; }
   code.long { overflow-wrap: anywhere; }
   .note { margin-top: 22px; font-size: 14px; color: var(--muted); border-left: 3px solid var(--line); padding: 2px 0 2px 14px; text-wrap: pretty; }
   .note b { color: var(--text); }
@@ -513,6 +541,12 @@
   @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
   .two > * { min-width: 0; }
   @media (max-width: 900px) { .two.see { grid-template-columns: 1fr; } }
+  .two.see > .card { display: flex; flex-direction: column; }
+  .two.see > .card + div { display: flex; flex-direction: column; }
+  .two.see > .card + div .term { flex: 1; }
+  .two.see .later { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); }
+  .two.see .later h3 { margin-top: 0; }
+  @media (max-width: 900px) { .two.see .later { margin-top: 22px; } }
   .levels { display: grid; gap: 8px; margin-top: 10px; font-size: 14px; }
   .levels div { display: flex; gap: 10px; align-items: baseline; }
   .levels b { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; padding: 1px 8px; border-radius: 6px; color: #1c222c; flex: none; }
@@ -540,7 +574,8 @@
   .tease .card .more { font-size: 13.5px; color: var(--muted); }
 
   /* faq */
-  .faq { margin-top: 30px; display: grid; gap: 10px; max-width: 760px; }
+  .faq { margin-top: 30px; display: grid; gap: 10px; }
+  details p, details ul { max-width: 52em; }
   details { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; }
   summary { cursor: pointer; font-weight: 600; font-size: 15.5px; padding-left: 1.1em; text-indent: -1.1em; }
   details pre.cmd { overflow-wrap: normal; white-space: pre; overflow-x: auto; }
@@ -606,19 +641,6 @@
           <li style="--p: var(--r1)"><b>One ledger, five resources.</b> Claude sessions, builds and scripts <a href="#ledger">reserve memory, CPU cores and disk space — and, opt-in for now, GPU memory and internet bandwidth —</a> wait in one queue, and give it back when done.</li>
           <li><b>Plus a crash-safe record.</b> A root daemon writes the record to disk as it goes — so when <em>“Your system has run out of application memory”</em> appears, <a href="#crash">the minutes before it</a> are already on file.</li>
         </ul>
-        <div class="statpill mono" aria-label="live sampler readout">
-          <span class="led" id="led"></span>
-          <span id="tick">sample #1 · 8.2G free · swap 1.4/3G</span>
-        </div>
-        <div class="cta-row">
-          <a class="btn primary" href="https://github.com/kleinzeug/oomph">
-            <span class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Build it from source</span>
-            <span class="sub mono">github.com/kleinzeug/oomph</span>
-          </a>
-          <a class="btn ghost" href="#agents">Add it to Claude Code<span class="sub">one paste, or once for every session</span></a>
-        </div>
-        <a class="jump" href="#get" id="getlink">Install: three commands ↓</a>
-        <p class="hint">The page behind this text is a memory map, with a few pages booked by agents. Scroll down to raise the pressure; move or click to allocate.</p>
       </div>
 
       <div class="popwrap" id="popwrap"><div class="popup" role="group" aria-label="Recreation of the oomph popup: five resource tiles, the memory chart, the bookings strip and the reservations agents hold">
@@ -654,6 +676,25 @@
         </div>
         <div class="foot"><span>Deactivate</span><span>Report · ✦ · 🔗</span><span class="sp"></span><span class="chk">☑ Launch at login</span></div>
       </div></div>
+
+      <div class="hero-foot">
+        <div class="cta-row">
+          <a class="btn primary" href="https://github.com/kleinzeug/oomph">
+            <span class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Build it from source</span>
+            <span class="sub mono">github.com/kleinzeug/oomph</span>
+          </a>
+          <a class="btn ghost" href="#agents">Add it to Claude Code<span class="sub">one paste, or once for every session</span></a>
+          <span class="btn ghost off" aria-disabled="true" title="oomph isn't in the Mac App Store yet"><span class="label"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 8.5c0-1.6 1.3-2.4 1.4-2.4-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6C4.4 4.8 3.3 5.5 2.7 6.6c-1.2 2.1-.3 5.2.9 6.9.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.6 2.2-.6s1.3.6 2.2.5c.9 0 1.5-.8 2-1.7.6-.9.9-1.8.9-1.9 0 0-1.8-.7-1.8-3zM9.6 3.6c.5-.6.8-1.4.7-2.2-.7 0-1.5.5-2 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.5-.4 2-1z"/></svg>Mac App Store</span><span class="sub">not available yet</span></span>
+          <span class="getlink"><a class="jump" href="#get" id="getlink">Install: three commands ↓</a></span>
+        </div>
+        <div class="hero-meta">
+          <div class="statpill mono" aria-label="live sampler readout">
+          <span class="led" id="led"></span>
+          <span id="tick">sample #1 · 8.2G free · swap 1.4/3G</span>
+        </div>
+          <p class="hint">The page behind this text is a memory map, with a few pages booked by agents. Scroll down to raise the pressure; move or click to allocate.</p>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -696,20 +737,14 @@
     <span class="tc">0x02 · The ledger</span>
     <h2>Five resources, one queue.</h2>
     <p class="sub">Heavy steps are announced before they start, in one shared ledger. A request is granted when it fits next to what the others hold, and waits its turn when it doesn't.</p>
-    <div class="duo">
-      <div>
-        <ol class="proto">
+        <ol class="proto steps">
           <li><b>Reserve before heavy work.</b> Over MCP (<code>reserve_memory</code>), in a shell (<code>oomph reserve 6G --cpu 8 --for "gradle build"</code>), or wrapped around the command: <code>oomph run --reserve 6G --cpu 4..12 -- make -j{cpu}</code>.</li>
           <li><b>Wait for a turn.</b> First come, first served: a small request can't overtake a big one waiting for the same resource, but a request waiting for cores never holds up memory. A queued agent keeps doing light work until its turn comes.</li>
           <li><b>Amend as it learns.</b> Shrinking takes effect at once and hands the room on. Growing is granted only if the extra fits now and nobody is queued — otherwise it's refused, with the advice to reserve the extra separately. <code>oomph amend r12 --gb 3G</code></li>
           <li><b>Release when done.</b> <code>oomph release r12</code>. A reservation ends when its session or <code>oomph run</code>'s command exits; one made with <code>oomph reserve</code> or <code>reserve_memory</code> also expires after 30 minutes unless extended — nothing gets stuck.</li>
           <li><b>Remember the real peak.</b> Every finished reservation keeps what its job really used, for 14 days (<code>oomph reservations --history</code>), so the next estimate is better.</li>
+          <li class="adv"><p class="note"><b>Advisory:</b> <span class="wm">oomph</span> never stops or kills anything; it limits only what you start with <code>oomph run</code> — the granted cores, card and rate handed to that command. Agents take turns because they agree to — through <a href="#agents">the skill</a>, the MCP tools or the CLI. A grant that uses more than it got is flagged <em>over</em>, one that sits unused <em>idle</em>.</p></li>
         </ol>
-      </div>
-      <div>
-        <p class="note"><b>Advisory:</b> <span class="wm">oomph</span> never stops or kills anything; it limits only what you start with <code>oomph run</code> — the granted cores, card and rate handed to that command. Agents take turns because they agree to — through <a href="#agents">the skill</a>, the MCP tools or the CLI. A grant that uses more than it got is flagged <em>over</em>, one that sits unused <em>idle</em>.</p>
-      </div>
-    </div>
 
     <div class="res">
       <div class="card" style="--t: var(--k-mem)"><h3>Memory</h3><span class="flag mono"><code>--reserve 6G</code><code>gb</code></span><p>The real peak is measured as the job's processes grow, and never counted twice: once as used and again as reserved.</p></div>
@@ -781,6 +816,7 @@
     <span class="tc">0x04 · The name</span>
     <h2>It stands for something. Mostly.</h2>
     <p class="sub">Three letters come from the problem it watches. The other two took a little more effort:</p>
+    <div class="namerow">
     <div class="acro" role="img" aria-label="O O M P H: Out-Of-Memory Processing and Hard disk">
       <div class="l"><b>O</b><span><u>O</u>ut-</span></div>
       <div class="l"><b>O</b><span><u>O</u>f-</span></div>
@@ -791,6 +827,7 @@
     </div>
     <div class="stickers" aria-label="plus GPU, plus network — they didn't fit">
       <span class="sticker b">+ GPU</span><span class="sticker c">+ network</span><small>(they didn't fit)</small>
+    </div>
     </div>
   </div>
 </section>
@@ -810,9 +847,13 @@
       <div class="card">
         <h3>The popup</h3>
         <p>Click the chip: five tiles, each with its figure and biggest consumer; a chart that can stack several on one time axis; the <b>Bookings</b> strip, every reservation in its agent's colour, hatched while it waits; and the incidents, one click from their reports.</p>
+        <div class="later">
+          <h3>In a terminal</h3>
+          <p><code>oomph top</code> draws the same dashboard, keyboard-driven and read-only, in 80 × 24 or a tmux pane; <code>--ssh build-mac</code> shows another Mac.</p>
+        </div>
       </div>
       <div style="min-width:0">
-        <p class="term-lbl">oomph top — the same dashboard in a terminal</p>
+        <p class="term-lbl">$ oomph top --ssh build-mac</p>
 <pre class="term top" aria-label="An oomph top frame in a terminal"> <b>oomph</b>  build-mac             8.2G free <span class="p">[Normal]</span> 18:28
 ╭─ <span class="g1">∞</span>  <b>24h</b>  6h  1h ─ <span class="bar gr"> </span>Wired <span class="bar bl"> </span>App <span class="bar or"> </span>Compressed <span class="bar sw"> </span>Swap ───╮
 │<span class="d">   ··┊·········  ┊···········┊   ········┊···  </span>  40G│
@@ -831,7 +872,6 @@
 ╰────────────────────────────────────────────────────╯</pre>
       </div>
     </div>
-    <p class="sub" style="margin-top:16px"><code>oomph top</code> is keyboard-driven and read-only, fits 80 × 24, runs in tmux, and <code>oomph top --ssh build-mac</code> shows another Mac.</p>
   </div>
 </section>
 
