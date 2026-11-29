@@ -201,6 +201,7 @@ Each finding's commit names its id; `git log --grep <ID>` finds it.
 | Release | Findings |
 |---|---|
 | 1.15.9 (wave 0) | LOGGER-9 (bytecode compiled visibly, CI asserts it, the logger stopped last), TESTS-3 (`tools/testkit.py`), ARCH-9 step 1 (the module-list guard), AI-UPGRADE-1 (the build contract, `app/*.swift`), plus `tools/measure.py` for the gates |
+| 1.15.10 (wave 1) | Bugs: NETGPU-3, LINUX-3, PARITY-4 (1-3, `limit_stall` removed), APP-B-10, LOGGER-2 (1), PARITY-3 (1), VIEW-4 (1), VIEW-5, VIEW-9, AI-UPGRADE-2, AI-UPGRADE-9, AI-UPGRADE-5 (1-2), TOP-1 (the `--once --machine` window). Cheap performance: MACHINES-2, LOGGER-3, LOGGER-1 (a), LOGGER-11 (1-2, plus `daemon.sample_ms`), AI-UPGRADE-4, TESTS-8, TESTS-9. Hygiene: CLI-B-7, ARCH-6 (1), NETGPU-9, VIEW-10, TOP-9, LINUX-4, PARITY-6 (1), PARITY-8 (1-2). And an oomph top status that gives way to its head |
 
 ### Decision log
 
@@ -210,6 +211,12 @@ Each finding's commit names its id; `git log --grep <ID>` finds it.
 | 2026-11-29 | LOGGER-9 (5) | The shared `tools/install-common.sh` is not done | `install.sh` also runs flat from the app bundle's Resources, so a sourced helper would need its own bundle entry; two copies of a 10-line guard, pinned by roottest's messages, do not pay for that |
 | 2026-11-29 | TESTS-3 | Each suite keeps its own environment rule (passed to `run_suite` as `drop=`) instead of one uniform rule | The finding asks to diff each suite's environment before switching; keeping the rules exactly is the no-diff choice. Streaming, timeouts and timing are all in |
 | 2026-11-29 | doctor | The new "no bytecode" check is a note, not a warning | A warning turns doctor's exit to 1; the missing cache costs speed, not function, and linuxtest pins exit 0 |
+| 2026-11-29 | LOGGER-9 | **Settled** by the 1.15.9 install on this Mac: as root (the password dialog), Apple's `/usr/bin/python3 -I` keeps bytecode under `/var/root/Library/Caches/com.apple.python`, so `compileall` wrote there and never into `__pycache__`. The explicit `cfile` path fixed it; the root logger, which reads through that same default prefix, gets its bytecode from CLI-A-1's command-line prefix from 1.15.11 | The install printed "this interpreter keeps bytecode under /var/root/Library/Caches/com.apple.python" |
+| 2026-11-29 | 1.15.9 | The tag's toptest failed one check only when run from a long checkout path ("Logging is off: sudo <path>/install.sh" did not fit 80 columns and the note went); re-run from a short path it passed on both Pythons. The status now gives way to its head (1.15.10) | A test that depends on the checkout's path length, not a release defect |
+| 2026-11-29 | TESTS-8 | Step 2 (reusing the fixture folders for the "40 days later" pass) is not done | Rewriting the fixtures under a shifted clock is part of what that pass shows; the cached `T` already took 13 → 8 s |
+| 2026-11-29 | VIEW-10 | Aligning Swift's `Tile.waiting` with Python's queue rule is left to PARITY-1 | The logger computes the tiles in 1.16.0; one rule then |
+| 2026-11-29 | TOP-9 | The ui/overlay keys' comment block is not written | Documentation only; the named tuple and the initialised fields carry the value |
+| 2026-11-29 | PARITY-8 | `axis_start` moves to oomph_view but oomph top keeps deriving the start from `mirror_gaps` | Its docstring already says the two agree; wiring it into the feed is TOP-1's model unification (wave 4) |
 | 2026-11-29 | roottest | A relative `config.json` open is not a ledger open | The dry run failed 14 checks on any Mac with `/Library/Application Support/oomph/config.json` (this one); the file is read through its own folder's descriptor |
 
 ### Measured after
