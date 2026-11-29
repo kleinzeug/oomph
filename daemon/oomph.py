@@ -7325,7 +7325,7 @@ STRICT_ARGS = {"status": ((), ("--json", "--measure"), 0), "check": ((), ("--jso
                "html": (("--last", "--since", "--until", "-o"), ("--open",), 0),
                "incidents": ((), ("--all",), 0), "incident": ((), ("--html",), 1),
                "session": (("--pid",), ("--json",), 0), "wait": (("--timeout", "--free"), (), 0),
-               "reservations": ((), ("--json", "--history"), 0)}
+               "reservations": (("--last", "--since", "--until", "--limit"), ("--json", "--history"), 0)}
 
 
 def _strict(args, takes=(), flags=(), npos=1):
