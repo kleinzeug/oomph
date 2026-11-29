@@ -21,13 +21,13 @@ import time
 import unicodedata
 import zlib
 
+from oomph_records import QUEUE_STALE_S, MERGE_KEEP, merge_history, key as _key  # noqa: F401  (VIEW-7: oomph's own)
+
 BOLD, REV, UL, DIM = 1, 2, 4, 8
 KEEP = object()          # Frame.put(..., bg=KEEP): leave the cell's background as it is
 MIN_AGE = 300.0          # ages below this share the right edge of the log axis (TimeAxis.minAge)
 GAP_S = 300.0            # longer than this without a sample is a gap (Store.gapSeconds)
-QUEUE_STALE_S = 180.0    # a queue place not polled for this long has lapsed (oomph.QUEUE_STALE_S)
 KEEP_DAYS = 14           # reservations and samples shown (the log keeps 14 days)
-MERGE_KEEP = ("res", "peak", "v", "agent", "user")  # a later record's null does not undo these (oomph.MERGE_KEEP)
 LEVELS = (604800, 86400, 21600, 3600, 900, 300, 60)   # grid levels, coarse first (TimeAxis.levels)
 SERIES = ("wired", "app", "comp", "swap")             # stacked bottom to top
 RES_ROLES = ("r0", "r1", "r2", "r3", "r4", "r5", "r6")  # teal purple pink indigo gold brown green
@@ -678,10 +678,6 @@ def stack_reservations(rs, now, kind="memory"):
     return blocks
 
 
-def _key(o):
-    return o.get("key") or "%s@%d" % (o["id"], int(o.get("requested") or 0))
-
-
 def _s(x, default=None):
     """A string of the shared ledger, cut to LIMITS["str"] (any user can plant a file of megabytes
     there; a frame looks at its strings every second). oomph writes at most 80 characters."""
@@ -913,18 +909,9 @@ def merge_reservations(records, ledger, now, holder_alive=None, own_ns=None):
     def ok(o):
         return (isinstance(o, dict) and isinstance(o.get("id"), str) and isinstance(o.get("requested"), (int, float))
                 and isinstance(o.get("gb"), (int, float)))
-    merged, events = {}, {}
-    for o in records:
-        if not ok(o):
-            continue
-        ev = o["event"] if isinstance(o.get("event"), str) else "end"
-        k = _key(o)
-        if k not in merged:
-            merged[k], events[k] = dict(o), ev
-        elif ev == "end" or events[k] != "end":
-            merged[k].update((f, x) for f, x in o.items() if not (x is None and f in MERGE_KEEP))
-            events[k] = ev
-    by = {k: _norm(o) for k, o in merged.items()}
+    merged = merge_history(o for o in records if ok(o))   # (oomph_records: the rules oomph merges by, VIEW-7)
+    events = {_key(o): o["event"] for o in merged}
+    by = {_key(o): _norm(o) for o in merged}
     ledger = ledger if isinstance(ledger, dict) else {}
     for h in ledger.get("history") or []:
         if ok(h):

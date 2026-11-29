@@ -950,6 +950,7 @@ daemon/oomph_gpu.py               GPU reservations (1.14): the NVIDIA pools per 
                                   request or lease has a GPU part
 daemon/oomph_top.py               `oomph top`: reads the files; the terminal, the keys, the loop, --ssh
 daemon/oomph_view.py              `oomph top`: draws the frame (pure: no I/O, no clock)
+daemon/oomph_records.py           the reservation history's merge rules, shared by the CLI and `oomph top` (no imports)
 daemon/oomph_traffic.py           internet traffic (1.15): parsing nettop and ss, the deltas, the network's identity,
                                   networks.json and `oomph net`; loaded only where a network is shown
 daemon/oomph_net.py               the wire protocol and `oomph serve --stdio` (read only)

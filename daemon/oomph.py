@@ -3869,7 +3869,9 @@ def _ledger_default():
 
 
 LEDGER_DIR = os.environ.get("OOMPH_LEDGER_DIR") or _ledger_default()
-QUEUE_STALE_S = 180          # a queued request lapses if its owner hasn't polled for this long
+_records = _sibling("oomph_records")   # the history's merge rules, shared with oomph_view (VIEW-7)
+QUEUE_STALE_S, MERGE_KEEP, merge_history, _key = (_records.QUEUE_STALE_S, _records.MERGE_KEEP, _records.merge_history,
+                                                  _records.key)
 DEFAULT_TTL_S = 30 * 60      # session-held grants expire unless released or extended
 MAX_TTL_S = 8 * 3600
 POLL_S = 2
@@ -4646,7 +4648,6 @@ _ID = re.compile(r"[\x21-\x7e]{1,80}")    # pool and device ids: compared as str
 _AGENT = re.compile(r"[0-9a-f]{8}")
 _SESSION = re.compile(r"\d{1,10}@\d{1,15}")
 AGENT_SLOTS = 6                           # the agent palette (02 §3.8.3)
-MERGE_KEEP = ("res", "peak", "v", "agent", "user")  # what a later history record without them does not undo
 
 
 def _int(x, lo, hi):
@@ -5286,10 +5287,6 @@ def _history_path():
     return os.path.join(LEDGER_DIR, HISTORY_FILE)
 
 
-def _key(r):
-    return r.get("key") or "%s@%d" % (r["id"], int(r.get("requested") or 0))
-
-
 def _history_max_seq(dfd=None):
     best = 0
     for rec in read_history(dfd=dfd):
@@ -5326,24 +5323,6 @@ def read_history(since=None, dfd=None):
             rec["key"] = _key(rec)
             out.append(rec)
     return out
-
-
-def merge_history(recs):
-    """The history log's records merged per key, in the order keys first appear (02 §9.2): a later
-    record overrides the fields it has, an "end" is never undone by a later record that is not
-    one, and `res`, `peak`, `v`, `agent` and `user` stay from an earlier record when a later one
-    lacks them. So a vector reservation stays a vector when a 1.8 process, which knows none of
-    these, writes its end. A record without `event` is an end (as 1.8.1 read it)."""
-    by = {}
-    for rec in recs:
-        ev = rec["event"] if isinstance(rec.get("event"), str) else "end"
-        prev = by.get(rec["key"])
-        if prev is None:
-            by[rec["key"]] = dict(rec, event=ev)
-        elif ev == "end" or prev["event"] != "end":
-            prev.update((k, x) for k, x in rec.items() if not (x is None and k in MERGE_KEEP))
-            prev["event"] = ev
-    return list(by.values())
 
 
 def _record(r, event, t, **extra):
