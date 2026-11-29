@@ -5768,6 +5768,24 @@ def _evaluate(L, s, procs, now, rated=False, net=None):
     and disk writes are charged. Reservations on a pool that is gone end first (_volumes_gone).
     With a network part in the ledger the line each way is two rate pools (oomph_traffic.net_begin: `net` the
     logger's interval); the network is the sample's (_decide_inputs reads it before the lock: never inside it)."""
+    _retire_gone(L, procs, now)
+    _normalize(L)
+    _give_slots(L, now)  # the agent's colour (D11), before any grant record is written
+    _volumes_gone(L, s, now)
+    anygpu = any(_gpu_parts(r) for r in L["leases"])  # oomph_gpu is loaded only then (_G)
+    if anygpu:
+        _G()._gpus_gone(L, s, now)
+    T = _T() if any(_net_parts(r) for r in L["leases"]) else None  # the line (NET 12.8–12.10), only then
+    nv = T.net_begin(L, s, procs, now, net) if T else None
+
+    children = _charge(L, s, procs, now, rated, anygpu)
+    a = _admit(L, s, procs, now, children, anygpu, T, nv)
+    _summarize_state(L, a, now, T, nv)
+
+
+def _retire_gone(L, procs, now):
+    """_evaluate's first phase (CLI-B-5): everything of a boot before the last goes; then each lease whose holder is
+    gone, that expired, or a request that stopped asking (lapsed) is retired."""
     keep = []
     bid = _boot_id()
     if bid and L.get("boot") and L["boot"] != bid:  # written before the last boot: no holder is alive
@@ -5794,15 +5812,11 @@ def _evaluate(L, s, procs, now, rated=False, net=None):
         else:
             keep.append(r)
     L["leases"] = keep
-    _normalize(L)
-    _give_slots(L, now)  # the agent's colour (D11), before any grant record is written
-    _volumes_gone(L, s, now)
-    anygpu = any(_gpu_parts(r) for r in L["leases"])  # oomph_gpu is loaded only then (_G)
-    if anygpu:
-        _G()._gpus_gone(L, s, now)
-    T = _T() if any(_net_parts(r) for r in L["leases"]) else None  # the line (NET 12.8–12.10), only then
-    nv = T.net_begin(L, s, procs, now, net) if T else None
 
+
+def _charge(L, s, procs, now, rated, anygpu):
+    """_evaluate's second phase: what each grant's processes use is charged to it (memory grown since the grant,
+    and with the logger's rates its cores, disk writes and GPU); returns the process tree it walked."""
     # Memory a grant's processes have added since it was granted counts against the grant, so
     # it isn't counted twice (once as used, once as reserved). Grants watching the same process
     # tree share its growth in grant order.
@@ -5825,7 +5839,12 @@ def _evaluate(L, s, procs, now, rated=False, net=None):
     if anygpu:
         _G()._charge_gpu(L, s, procs, children, now, rated)
     _advice_stale(L, now)
+    return children
 
+
+def _admit(L, s, procs, now, children, anygpu, T, nv):
+    """_evaluate's third phase: queued requests are granted in arrival order, pool by pool, or wait (the rules in
+    _evaluate's docstring); grant records go to the history log. Returns what the state block is made of."""
     v = verdict(s)
     free = free_physical_gb(s)
     margin = margin_for(s)
@@ -5965,6 +5984,15 @@ def _evaluate(L, s, procs, now, rated=False, net=None):
             _append_history(L, recs, now)
         except (OSError, LedgerError):
             pass  # the log is a record, not the ledger
+    return {"v": v, "free": free, "margin": margin, "outstanding": outstanding, "avail": avail, "cpu": cpu,
+            "disks": disks, "gview": gview}
+
+
+def _summarize_state(L, a, now, T, nv):
+    """_evaluate's last phase: the ledger's `state` block, what can still be reserved of each pool (from _admit's
+    figures `a`), for the answers and the readers."""
+    v, free, margin, outstanding, avail = a["v"], a["free"], a["margin"], a["outstanding"], a["avail"]
+    cpu, disks, gview = a["cpu"], a["disks"], a["gview"]
     L["state"] = {"t": round(now, 1), "level": v["level"], "free_gb": free, "margin_gb": round(margin, 1),
                   "reserved_gb": round(outstanding, 1), "available_gb": round(avail, 1),
                   "cpu_cap": cpu["cap"], "cpu_margin": cpu["margin"], "cpu_reserved": round(cpu["reserved"], 1),
