@@ -1662,9 +1662,17 @@ class Daemon:
         day = datetime.date.fromtimestamp(t).isoformat()
         with self.lock:
             append_json(os.path.join(LOG_DIR, "samples-%s.jsonl" % day), s)
-        cur = dict(s)
+        cur = dict(s, fmt=oomph.FMT)
         if pools:
             cur["pools"] = pools
+        # what admission keeps free and what grants still hold (1.16.0: the ledger stores no state; its readers,
+        # here and on another machine, take these from the logger's current sample)
+        try:
+            cur["margin_gb"] = round(oomph.margin_for(s), 1)
+            cur["reserved_gb"] = round(sum(max(0.0, (x.get("gb") or 0) - (x.get("used_gb") or 0))
+                                           for x in s.get("leases") or () if x.get("state") == "granted"), 1)
+        except (KeyError, TypeError, ValueError):
+            pass
         if net_dt and nets:  # who moves the most now (`oomph ps --net`): current.json only, like pools
             tn = T.top_net(nets, procs, net_dt, session_of, P.group_key, group_of=P.group_of)
             if tn:

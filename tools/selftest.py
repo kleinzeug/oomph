@@ -1290,6 +1290,38 @@ check(ino_a == ino_b != ino_c and b"[1]" in lines_b and any(a2.get("id", "?") in
       "history log: appended in place (the same file), a planted line skipped by the readers and scrubbed at the next "
       "rewrite, which a second link forces")
 
+# CLI-B-1 (1.16.0): ledger.json stores no state and is written only when it changed; check and the hook answer from
+# an unlocked read with nothing reserved (no backend loaded, nothing created); a ledger of a later format is refused
+led = os.path.join(os.environ["OOMPH_LEDGER_DIR"], "ledger.json")
+oomph._sample_override = lambda: dict(fixed)
+k1 = oomph.reserve(0.1, "write once", oomph.holder_for(os.getpid()))
+st1 = os.stat(led)
+oomph.coordination(os.getpid(), dict(fixed))       # nothing changed: no write
+st2 = os.stat(led)
+oomph.release(k1.get("id"))
+on_disk = json.load(open(led))
+oomph._sample_override = None
+empty_led, hook_log = tempfile.mkdtemp(prefix="oomph-hook-"), tempfile.mkdtemp(prefix="oomph-hooklog-")
+with open(os.path.join(hook_log, "current.json"), "w") as f:   # a running logger's fresh sample
+    json.dump(dict(fixed, t=time.time(), os=P.OS, daemon={"pid": os.getpid(), "interval": 30, "version": oomph.VERSION,
+                                                           "root": True, "started": time.time() - 60}), f)
+rh = subprocess.run([sys.executable, "-I", "-B", "-X", "importtime", oomph.__file__, "hook"], input="",
+                    capture_output=True, text=True, timeout=60,
+                    env=dict(os.environ, OOMPH_LEDGER_DIR=os.path.join(empty_led, "ledger"), OOMPH_DIR=hook_log))
+newer = tempfile.mkdtemp(prefix="oomph-fmt-")
+with open(os.path.join(newer, "ledger.json"), "w") as f:
+    json.dump({"fmt": oomph.FMT + 1, "leases": [], "history": []}, f)
+try:
+    oomph._valid_ledger(json.load(open(os.path.join(newer, "ledger.json"))))
+    fmt_err = ""
+except oomph.LedgerError as e:
+    fmt_err = str(e)
+check((st1.st_ino, st1.st_mtime_ns) == (st2.st_ino, st2.st_mtime_ns) and "state" not in on_disk and
+      on_disk.get("fmt") == oomph.FMT and rh.returncode == 0 and "oomph_darwin" not in rh.stderr and
+      "oomph_linux" not in rh.stderr and not os.listdir(empty_led) and "newer" in fmt_err,
+      "ledger.json: no state stored, not written when nothing changed; the hook with nothing reserved loads no "
+      "backend and creates nothing; a ledger of a later format is refused in words (%s)" % fmt_err[:60])
+
 # --- strict options: an option this oomph doesn't know is refused, never taken for gigabytes (since 1.12.0 it
 # knows --cpu, since 1.14.0 --gpu: --npu stands in for an option from a newer oomph)
 oomph._sample_override = lambda: dict(fixed)

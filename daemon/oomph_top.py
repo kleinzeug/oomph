@@ -645,6 +645,20 @@ def load_reservations(now, with_state=False):
     return res, None, st
 
 
+def ledger_figures(st, s):
+    """free_gb and margin_gb for a waiting reservation's card: the ledger's (an oomph before 1.16 stored them there),
+    else the current sample's (1.16.0: the logger's sample carries margin_gb, the ledger no state)."""
+    st = dict(st or {})
+    try:
+        if s and not isinstance(st.get("free_gb"), (int, float)):
+            st["free_gb"] = oomph.free_physical_gb(s)
+        if s and not isinstance(st.get("margin_gb"), (int, float)):
+            st["margin_gb"] = s["margin_gb"] if _num(s.get("margin_gb"), None) is not None else oomph.margin_for(s)
+    except (KeyError, TypeError, ValueError):
+        pass
+    return st
+
+
 def host_name():
     n = socket.gethostname().split(".")[0]
     return n or "this Mac"
@@ -697,7 +711,7 @@ def load_model(span="24h", now=None, log_dir=None, live=True, rv=None):
     model = dict(now=now, brand=oomph.BRAND, host=host_name(), os=os_name(), ram=cur["ram"] if cur else None,
                  pts=view.multires(pts, now), first=first, gaps=gaps, res=res, blocks=view.stack_reservations(res, now),
                  incidents=incidents, incidents_90d=n90, cur=cur, events=events, cevents=cevents,
-                 logger=logger, logger_t=logger_t, interval=interval, ledger_state=lstate)
+                 logger=logger, logger_t=logger_t, interval=interval, ledger_state=ledger_figures(lstate, s))
     if note:
         model.update(status=note, status_role="warntx")
     if rv is not None:
@@ -1075,7 +1089,7 @@ class Feed:
                  first=first, gaps=gaps, last_t=self.last_t, res=self.res,
                  blocks=self.blocks, incidents=self.incidents, incidents_90d=self.n90, cur=cur,
                  events=self.events, cevents=self.cevents, logger=logger, logger_t=logger_t, interval=interval,
-                 ledger_state=self.lstate, log_dir=self.log_dir,
+                 ledger_state=ledger_figures(self.lstate, self.cur), log_dir=self.log_dir,
                  off_text=install_hint() if logger == "off" else None, pts_v=pv)
         if self.res_note:
             m.update(status=self.res_note, status_role="warntx")

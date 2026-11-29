@@ -82,9 +82,6 @@ import datetime
 import errno
 import functools
 import grp
-import gzip
-import heapq
-import html as _html
 import io
 import json
 import math
@@ -359,7 +356,11 @@ def open_log(path, cap=None, binary=False, dir_fd=None):
     except BaseException:
         os.close(fd)
         raise
-    raw = gzip.GzipFile(fileobj=f) if path.endswith(".gz") else f
+    if path.endswith(".gz"):
+        import gzip   # (CLI-B-1: imported where a compressed day is read, not by every hook)
+        raw = gzip.GzipFile(fileobj=f)
+    else:
+        raw = f
     return raw if binary else io.TextIOWrapper(raw, encoding="utf-8", errors="replace")
 
 
@@ -459,6 +460,7 @@ def iter_samples(since, until):
     the files gives load_samples' order without sorting them all. Only a wall clock set
     back makes a file go back in time; its samples then come in the order they were
     written, which moves a summary's from/to and a chart point or two, nothing more."""
+    import heapq
     return heapq.merge(*[_samples_in(p, a, b, typed) for d, a, b, typed in _sources(since, until)
                          for p in _day_paths(d, a, b)],
                        key=lambda s: s["t"])
@@ -524,7 +526,7 @@ SAMPLE_KEYS = dict(
     + [(k, "drop") for k in ("top", "groups", "claude", "gone", "leases", "top_cpu", "top_gpu", "top_io", "disks",
                              "linux", "cpu_names", "pools", "net_names", "top_net")]  # pools: this machine's admission
                                                                                      # (02 §5.2), not the wire's
-    + [("daemon", "full")])
+    + [("daemon", "full"), ("fmt", "full"), ("margin_gb", "full"), ("reserved_gb", "full")])
 SLIM_STR = 64        # characters of a string in a slim sample
 AWAY_KEYS = ("idle_s", "display_on", "locked", "sleep_preventers")
 # The blocks of 1.9.1 travel in slim samples with the numbers a chart of another machine needs (roadmap
@@ -681,6 +683,9 @@ def full_sample(s):
                 mm["measures"] = {k[:SLIM_STR]: _scalar(v, SLIM_STR) for k, v in list(m["measures"].items())[:32]
                                   if isinstance(k, str) and _scalar(v, SLIM_STR) is not _NOT}
             out["daemon"]["machine"] = mm
+    for k in ("margin_gb", "reserved_gb"):   # what its admission keeps free and its grants hold (1.16.0)
+        if _num(s.get(k), 0, 1e6):
+            out[k] = s[k]
     return out
 
 
@@ -1058,7 +1063,8 @@ def calm_event(e):
 
 
 def _e(x):
-    return _html.escape(str(x))
+    import html
+    return html.escape(str(x))
 
 
 def _scale(v, lo, hi, a, b):
@@ -2873,6 +2879,7 @@ def _daemon_sample(max_age=45):
     """The daemon's latest sample if it is fresh, else None."""
     try:
         c = load_log_json(os.path.join(LOG_DIR, "current.json"))
+        _check_fmt(c, "the logger's sample")   # a newer logger's: this one measures for itself, never guesses
         if time.time() - c["t"] <= max_age:
             c["source"] = "daemon"
             return c
@@ -3261,7 +3268,7 @@ def checked_verdict(mine=None, s=None, network=False):
         except Exception:
             v["resources"]["disks"] = []
     try:
-        coordination_verdict(v, coordination(mine if mine is not None else holder_for()["pid"], s))
+        coordination_verdict(v, coordination(mine if mine is not None else (lambda: holder_for()["pid"]), s))
     except Exception as e:  # the ledger is a bonus; never let it break a check
         v["coordination"] = {"error": repr(e)}
     if network:
@@ -3847,6 +3854,8 @@ def cpu_reservable():
     """Can cores be reserved here? Only where this machine measures them (roadmap §4.4: what a machine cannot
     measure cannot be reserved there) and its backend says so on purpose (`RESERVES_CPU`): macOS. Linux opts in
     with its own margins in a later step (roadmap gap G2), not as a side effect of reading the ticks (L2)."""
+    if _plat is None:   # not loaded yet: the answer of the backend this system loads, without loading it (the hook,
+        return sys.platform == "darwin"     # CLI-B-1: reading logs imports no native code)
     try:
         return getattr(plat(), "RESERVES_CPU", False) is True and hasattr(plat(), "cpu_ticks")
     except Unsupported:
@@ -3914,6 +3923,8 @@ def disk_reservable():
     """Can disk space be reserved here? Only where this machine lists its volumes by pool id (`mounts`, the
     classes of 02 §4.4: roadmap §4.4, what a machine cannot measure cannot be reserved there) and its backend
     says so on purpose (`RESERVES_DISK`): macOS. Linux lists its volumes (L2, 1.13.0) but does not opt in."""
+    if _plat is None:   # as cpu_reservable: without loading the backend
+        return sys.platform == "darwin"
     try:
         return getattr(plat(), "RESERVES_DISK", False) is True and hasattr(plat(), "mounts")
     except Unsupported:
@@ -4965,12 +4976,32 @@ def _valid_finished(h, log=False):
     return out
 
 
+# The format of ledger.json and current.json (1.16.0: a minor version is a format line). A file of a later format is
+# refused with words, never guessed at: an oomph that reads one was left running across an upgrade.
+FMT = 2
+
+
+class NewerFormat(Exception):
+    pass
+
+
+def _check_fmt(d, what):
+    f = d.get("fmt") if isinstance(d, dict) else None
+    if isinstance(f, int) and not isinstance(f, bool) and f > FMT:
+        raise NewerFormat("%s was written by a newer %s (format %d): restart this program, or upgrade it" % (
+            what, BRAND, f))
+
+
 def _valid_ledger(L):
     """The ledger with every lease and history entry checked field by field. One that doesn't
     fit was never written by oomph and is dropped — and with it the KeyError or TypeError it
-    would cause in every reader. None if it isn't a ledger at all."""
+    would cause in every reader. None if it isn't a ledger at all; LedgerError for a later format's."""
     if not isinstance(L, dict) or not isinstance(L.get("leases"), list):
         return None
+    try:
+        _check_fmt(L, "the reservation ledger")
+    except NewerFormat as e:
+        raise LedgerError(str(e))
     out = dict(L)
     out["leases"] = [x for x in map(_valid_lease, L["leases"]) if x]
     out["history"] = [x for x in map(_valid_finished, L.get("history") if isinstance(L.get("history"), list) else [])
@@ -5040,8 +5071,7 @@ def _per_user_ledger():
 def _token_hex(n):
     """secrets.token_hex, imported at the first temporary name: `oomph top` never needs it (secrets and its hmac,
     hashlib and random are a megabyte of the dashboard's memory budget; 1.14.2)."""
-    import secrets
-    return secrets.token_hex(n)
+    return os.urandom(n).hex()   # (CLI-B-1: as random as secrets.token_hex, without importing it: 3 ms a hook)
 
 
 def _replace(dfd, name, data):
@@ -5134,7 +5164,8 @@ class Ledger:
         try:
             self.fd = _lock(self.dfd, self.wait)
             try:
-                self.data = _read_ledger_at(self.dfd, writer=True)
+                self.raw = read_bounded("ledger.json", LIMITS["ledger"], self.dfd, shared=True)
+                self.data = _read_ledger_at(self.dfd, writer=True, raw=self.raw)
             except BaseException:
                 os.close(self.fd)
                 raise
@@ -5153,8 +5184,14 @@ class Ledger:
                         _write_history(self.data, self.dfd, self.pending, self.pending_t)
                     except (OSError, LedgerError):
                         pass  # the log is a record, not the ledger: never let it block coordination
+                # 1.16.0: the state block is the readers' to compute (the logger's current sample carries its
+                # figures), never stored; and the file is written only when it changed (CLI-B-1: every hook
+                # rewrote it, so the logger ran its ledger child each sample and every viewer fetched it again)
+                out = dict({k: v for k, v in self.data.items() if k != "state"}, fmt=FMT)
+                body = json.dumps(out, indent=1).encode()
                 try:
-                    _replace(self.dfd, "ledger.json", json.dumps(self.data, indent=1).encode())
+                    if body != self.raw:
+                        _replace(self.dfd, "ledger.json", body)
                 except OSError as x:
                     raise LedgerError("can't write %s/ledger.json (%s)" % (self.dir, x.strerror or x))
         finally:
@@ -5164,8 +5201,10 @@ class Ledger:
         return False
 
 
-def _read_ledger_at(dfd, writer=False):
-    L = _valid_ledger(loads_untrusted(read_bounded("ledger.json", LIMITS["ledger"], dfd, shared=True)))
+def _read_ledger_at(dfd, writer=False, raw=None):
+    if raw is None:
+        raw = read_bounded("ledger.json", LIMITS["ledger"], dfd, shared=True)
+    L = _valid_ledger(loads_untrusted(raw))
     if L is None:
         # a fresh (or lost) ledger: the writer continues the numbering of the history log, so ids don't repeat
         # (a reader never uses `seq`: it no longer parses the whole log for it, CLI-B-3); made by vector-aware
@@ -6981,6 +7020,18 @@ def coordination(mine=None, s=None, net=False):
     (02 §7.4: the hook never touches a volume). `net`: the line's pools with a given sample too (`oomph resources`;
     until 1.15.5 it called the line not reservable while no network grant was held)."""
     given = s is not None
+    if given and not net and not _given:
+        # check and the hook (CLI-B-1): with nothing reserved, the answer comes from an unlocked read of the ledger,
+        # with no lock, nothing created in the shared folder, no process table and no write (each hook rewrote it,
+        # so the logger ran its ledger child at almost every sample and each viewer fetched it again)
+        try:
+            pre = read_ledger()
+        except LedgerError:
+            pre = None
+        if pre is not None and not pre["leases"]:
+            L, now = dict(pre, state={}), time.time()
+            _summarize_state(L, _admit(L, s, {}, now, {}, False, None, None), now, None, None)
+            return _coordination_answer(L, s, now, None, given, net)
     s, procs, now = _decide_inputs(s)
     if not given and disk_reservable() and not (isinstance(s.get("disks"), list) and not s.get("disks_partial")) \
             and any(_disk_of(r) for r in _quietly_leases()):
@@ -6994,29 +7045,34 @@ def coordination(mine=None, s=None, net=False):
         s = _net_now(s, anyway=True)
     with Ledger() as L:
         _evaluate(L, s, procs, now)
-        st = L["state"]
-        own = [r for r in L["leases"] if _held_by(r, mine)]
-        others = [r for r in L["leases"] if r not in own]
-        others_out = sum(r["gb"] - r.get("used_gb", 0) for r in others if r["state"] == "granted")
-        cpu = {"cores": st["cpu_cap"], "margin": st["cpu_margin"], "reserved": st["cpu_reserved"],
-               "available": st["cpu_available"], "reservable": cpu_reservable()}
-        if "cpu_idle" in st:
-            cpu["idle"] = st["cpu_idle"]
-        disk = {k: {"name": d["name"], "free": d["free"], "margin": round(d["margin"], 1), "level": d["level"],
-                    "reserved": round(d["reserved"], 1), "available": round(max(0.0, d["left"]), 1)}
-                for k, d in disk_view(s, L["leases"])[0].items()} if disk_reservable() else {}
-        net = _T().coord_net(L["leases"], s, now) if any(_net_parts(r) for r in L["leases"]) or (
-            (not given or net) and net_reservations_on()) else None  # the line (NET 12.13); check and the hook: grants only
-        return {
-            "free_gb": st["free_gb"], "margin_gb": st["margin_gb"], "reserved_gb": st["reserved_gb"],
-            "available_gb": st["available_gb"], "grantable_gb": st["available_gb"], "ledger": ledger_info(),
-            "reserved_by_others_gb": round(others_out, 1),
-            "available_to_me_gb": round(st["free_gb"] - others_out - st["margin_gb"], 1),
-            "cpu": cpu, "disk": disk, "gpu": st.get("gpu") or {}, "net": net,
-            "others": [_brief(r, now) for r in others], "mine": [_brief(r, now) for r in own],
-            "history": _public_recs([dict(h, project=os.path.basename(h.get("project") or "") or None)
-                                     for h in L["history"][-15:]][::-1]),
-        }
+        return _coordination_answer(L, s, now, mine() if callable(mine) else mine, given, net)
+
+
+def _coordination_answer(L, s, now, mine, given, net):
+    """coordination's answer from the evaluated ledger `L` (in memory: its state block is computed, not stored)."""
+    st = L["state"]
+    own = [r for r in L["leases"] if _held_by(r, mine)]
+    others = [r for r in L["leases"] if r not in own]
+    others_out = sum(r["gb"] - r.get("used_gb", 0) for r in others if r["state"] == "granted")
+    cpu = {"cores": st["cpu_cap"], "margin": st["cpu_margin"], "reserved": st["cpu_reserved"],
+           "available": st["cpu_available"], "reservable": cpu_reservable()}
+    if "cpu_idle" in st:
+        cpu["idle"] = st["cpu_idle"]
+    disk = {k: {"name": d["name"], "free": d["free"], "margin": round(d["margin"], 1), "level": d["level"],
+                "reserved": round(d["reserved"], 1), "available": round(max(0.0, d["left"]), 1)}
+            for k, d in disk_view(s, L["leases"])[0].items()} if disk_reservable() else {}
+    net = _T().coord_net(L["leases"], s, now) if any(_net_parts(r) for r in L["leases"]) or (
+        (not given or net) and net_reservations_on()) else None  # the line (NET 12.13); check and the hook: grants only
+    return {
+        "free_gb": st["free_gb"], "margin_gb": st["margin_gb"], "reserved_gb": st["reserved_gb"],
+        "available_gb": st["available_gb"], "grantable_gb": st["available_gb"], "ledger": ledger_info(),
+        "reserved_by_others_gb": round(others_out, 1),
+        "available_to_me_gb": round(st["free_gb"] - others_out - st["margin_gb"], 1),
+        "cpu": cpu, "disk": disk, "gpu": st.get("gpu") or {}, "net": net,
+        "others": [_brief(r, now) for r in others], "mine": [_brief(r, now) for r in own],
+        "history": _public_recs([dict(h, project=os.path.basename(h.get("project") or "") or None)
+                                 for h in L["history"][-15:]][::-1]),
+    }
 
 
 def _public_recs(recs):

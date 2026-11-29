@@ -447,8 +447,10 @@ def remote_coordination(r):
     L, now = remote_ledger(r), r.now
     st = L["state"]
     cur = r.cur or {}
+    # its logger's current sample (1.16.0: the ledger stores no state; an older one's stored figures still count)
     free = st["free_gb"] if oomph._num(st.get("free_gb")) else (oomph.free_physical_gb(cur) if cur else 0.0)
-    margin = st["margin_gb"] if oomph._num(st.get("margin_gb")) else (oomph.margin_for(cur) if cur else 0.0)
+    margin = st["margin_gb"] if oomph._num(st.get("margin_gb")) else cur["margin_gb"] \
+        if oomph._num(cur.get("margin_gb")) else (oomph.margin_for(cur) if cur else 0.0)
     others = [x for x in L["leases"] if x["state"] in ("granted", "queued")]
     out = sum(x["gb"] - (x.get("used_gb") or 0) for x in others if x["state"] == "granted")
     briefs = []
