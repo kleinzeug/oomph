@@ -109,6 +109,20 @@ check(any(x["kind"] == "jetsam_storm" for x in d2.pending_triggers), "jetsam pol
 oomphd.run = lambda cmd, timeout=10: ""
 check(d2.poll_jetsam(123.0) == 123.0, "jetsam poll: a failed query keeps its window for the retry")
 oomphd.run = real_run
+d3 = oomphd.Daemon()
+hot3 = [d3.jetsam_hot()]
+d3.pressure_now = 2
+hot3.append(d3.jetsam_hot())
+d3.pressure_now = 4
+hot3.append(d3.jetsam_hot())
+d3.pressure_now = 1
+d3.handle_log({"eventMessage": "(CoreDiagnostics) Process exampled [1234] killed by jetsam reason low-swap",
+               "processImagePath": "/usr/libexec/ReportSystemMemory"})
+hot3 += [d3.jetsam_hot(), d3.jetsam_hot(time.time() + 61)]
+check(hot3 == [False, False, True, True, False] and "OS_REASON_JETSAM" not in oomph.STREAM_PREDICATE and
+      oomph.JETSAM_EXIT_PREDICATE in oomph.SYSLOG_PREDICATE,
+      "jetsam poll: every 10 s only while memory is critical or a minute after a jetsam kill, else every 60 s; the "
+      "stream's predicate leaves out the launchd lines it never gets (LOGGER-3) %s" % hot3)
 if MAC:  # the real `log show` query needs macOS
     out = oomphd.run(["/usr/bin/log", "show", "--style", "ndjson", "--last", "20s", "--predicate", oomph.JETSAM_EXIT_PREDICATE], timeout=60)
     check('"finished"' in out, "jetsam poll: the real `log show` query runs")

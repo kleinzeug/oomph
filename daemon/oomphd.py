@@ -65,7 +65,7 @@ INCIDENT_MAX_S = 2 * 3600  # a longer incident is closed and, while triggers las
 INCIDENT_LOOKBACK = 15 * 60
 KERNEL_LINES_PER_MIN = 60
 JETSAM_POLL = 60          # s between `log show` queries for launchd's jetsam exits
-JETSAM_POLL_HOT = 10      # ... while memory is under pressure
+JETSAM_POLL_HOT = 10      # ... while memory is critical, or the stream saw a jetsam kill in the last minute
 STALL_TRIGGER_S = 60      # the daemon not running this long while the Mac is awake = starved
 UNOWNED_SUSTAIN_S = 60    # unowned memory must stay above the limit this long to count
 FLAP_WINDOW = 60          # pressure changes closer than this are batched into one event
@@ -953,6 +953,7 @@ class Daemon:
         self.kill_times = []
         self.storm = False
         self.report_trig = False
+        self.pressure_now, self.report_kill_t = 0, 0.0    # what jetsam_hot weighs
         self.prev_big = {}
         self.prev_t = None
         self.prev_pressure = None
@@ -1032,7 +1033,7 @@ class Daemon:
         while not self.stopping:
             try:
                 p = self.stream_proc = subprocess.Popen(["/usr/bin/log", "stream", "--style", "ndjson", "--level", "info",
-                                      "--predicate", oomph.LOG_PREDICATE],
+                                      "--predicate", oomph.STREAM_PREDICATE],
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
                 for line in p.stdout:
                     if line.startswith("{"):
@@ -1044,10 +1045,21 @@ class Daemon:
                 self.event("daemon_error", where="stream", error=str(e))
             time.sleep(5)
 
+    def jetsam_hot(self, now=None):
+        """Whether launchd's jetsam exits are polled every 10 s, not every 60 s: while memory is critical, or the
+        stream saw a ReportSystemMemory kill in the last minute (LOGGER-3: each `log show` costs about 1.5 s of CPU,
+        and "hot" alone made it 15 % of a core whenever memory was merely tight)."""
+        now = time.time() if now is None else now
+        return self.pressure_now >= 4 or now - self.report_kill_t < 60
+
     def poll_loop(self):
-        since = time.time()
+        since = polled = time.time()
         while not self.stopping:
-            time.sleep(JETSAM_POLL_HOT if self.hot else JETSAM_POLL)
+            time.sleep(JETSAM_POLL_HOT)
+            now = time.time()
+            if now - polled < JETSAM_POLL and not self.jetsam_hot(now):
+                continue
+            polled = now
             try:
                 since = self.poll_jetsam(since)
             except Exception as e:  # pragma: no cover
@@ -1097,6 +1109,7 @@ class Daemon:
                     self.wake.set()
                 return
             if r:
+                self.report_kill_t = now
                 reason = r.group(3)
                 jet["reasons"][reason] = jet["reasons"].get(reason, 0) + 1
                 if reason in self.TRIGGER_REASONS and not self.report_trig:
@@ -1312,7 +1325,7 @@ class Daemon:
                 self.event("daemon_error", where="join_incident", error=str(e))
 
     def dump_syslog(self, d):
-        oomph.plat().dump_syslog(d, oomph.LOG_PREDICATE)
+        oomph.plat().dump_syslog(d, oomph.SYSLOG_PREDICATE)
 
     def close_incident(self, t, rolled=False):
         """Close, summarise and write the report. Both read the samples one at a time: the
@@ -1658,6 +1671,7 @@ class Daemon:
     def evaluate(self, s):
         t = s["t"]
         pr = s["pressure"]
+        self.pressure_now = pr if isinstance(pr, int) else 0
         if self.prev_pressure is not None and pr != self.prev_pressure:
             if self.flap is None and t - self.last_pr_event > FLAP_WINDOW:
                 self.event("pressure_change", old=self.prev_pressure, new=pr,

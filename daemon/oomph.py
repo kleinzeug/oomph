@@ -240,12 +240,15 @@ FULL_SPANS = ()
 JETSAM_EXIT_PREDICATE = '(process == "launchd" AND eventMessage CONTAINS "OS_REASON_JETSAM")'
 # a jetsam exit line as launchd logs it: (service, pid); the logger and the AI's syslog tool read it alike
 JETSAM_EXIT_RE = re.compile(r"\[(?:system|gui/\d+|user/\d+|pid/\d+)/([^\s\]]+) \[(\d+)\]:\] exited .*OS_REASON_JETSAM")
-LOG_PREDICATE = (
-    JETSAM_EXIT_PREDICATE +
-    ' OR (process == "ReportSystemMemory" AND eventMessage CONTAINS "killed by jetsam")'
+# What `log stream` follows: without the launchd clause, which the stream never delivers and would test every
+# launchd line against (LOGGER-3). SYSLOG_PREDICATE adds it back for `log show` (an incident's syslog.txt).
+STREAM_PREDICATE = (
+    '(process == "ReportSystemMemory" AND eventMessage CONTAINS "killed by jetsam")'
     ' OR ((process == "loginwindow" OR process == "UserNotificationCenter")'
     ' AND eventMessage CONTAINS[c] "application memory")'
 )
+SYSLOG_PREDICATE = JETSAM_EXIT_PREDICATE + " OR " + STREAM_PREDICATE
+LOG_PREDICATE = SYSLOG_PREDICATE    # (the name before 1.15.10)
 
 PRESSURE = {0: "?", 1: "normal", 2: "WARN", 4: "CRITICAL"}
 AWAY_IDLE_S = 300
