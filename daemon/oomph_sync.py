@@ -1703,7 +1703,8 @@ class Live(Sync):
                     self.changed("events")
                 elif method == "ledger":
                     self.ledger()
-                    self.reservations()
+                    if p.get("history", True) is not False:   # a server since 1.15.12 says when it did not change
+                        self.reservations()
                     self.changed("ledger")
                 elif method == "incident":
                     self.incidents()

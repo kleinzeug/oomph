@@ -523,6 +523,7 @@ class Server:
         self.open = False
         self.subscribed = set()
         self.tail = {}
+        self.ledger_sent, self.ledger_due, self.ledger_hist = (None, -1e9), False, False   # MACHINES-4
         self.session = session          # a Session over TLS (pair or auth needed); None over a pipe
         self.ai = ai_allowed() if ai is None else ai
         self.ai_watch = ai_watch        # over a pipe (SSH): an AiWatch, so `share ai off` reaches the session
@@ -706,13 +707,18 @@ class Server:
         page["to"] = page.pop("last_t")
         return page
 
-    def rpc_ledger(self, p):
+    def _snapshot(self):
+        """The ledger as it travels: leases, state and its short history (MACHINES-4: the live note builds it
+        once, not packed, unpacked and parsed again)."""
         L = oomph._valid_ledger(oomph.loads_untrusted(self.ledger_file("ledger.json", oomph.LIMITS["ledger"])))
-        snap = {"leases": [], "state": {}, "history": []}
-        if L is not None:
-            snap = {"leases": [lease_out(r) for r in L["leases"]][:oomph.LIMITS["leases_n"] * 4],
-                    "state": {k: v for k, v in L["state"].items() if isinstance(k, str)},
-                    "history": [finished_out(h) for h in L["history"]]}
+        if L is None:
+            return {"leases": [], "state": {}, "history": []}
+        return {"leases": [lease_out(r) for r in L["leases"]][:oomph.LIMITS["leases_n"] * 4],
+                "state": {k: v for k, v in L["state"].items() if isinstance(k, str)},
+                "history": [finished_out(h) for h in L["history"]]}
+
+    def rpc_ledger(self, p):
+        snap = self._snapshot()
         truncated = 0
         while True:
             data = pack([dumps(snap)])
@@ -1028,9 +1034,19 @@ class Server:
                             rows.append(scrub(e))
                 if rows:
                     out.append(_note("events", {"events": rows}))
-        if "ledger" in self.subscribed and new["ledger"] != old.get("ledger"):
-            snap = json.loads(unpack(self.rpc_ledger({})["data"])[0])
-            out.append(_note("ledger", {"leases": snap["leases"], "state": snap["state"]}))
+        if "ledger" in self.subscribed and (new["ledger"] != old.get("ledger") or self.ledger_due):
+            # MACHINES-4: a note when the leases or the history changed; a change of `state` alone (every evaluation)
+            # at most once per LEDGER_STATE_S, as the tick's current sample carries the fresh figures anyway.
+            # `history` says whether the client must fetch the reservations again (older clients ignore it)
+            hist = (old.get("ledger") or (None, None))[1] != new["ledger"][1] or self.ledger_hist
+            snap = self._snapshot()
+            key = dumps(snap["leases"])
+            nowm = time.monotonic()
+            if hist or key != self.ledger_sent[0] or nowm - self.ledger_sent[1] >= LEDGER_STATE_S:
+                out.append(_note("ledger", {"leases": snap["leases"], "state": snap["state"], "history": hist}))
+                self.ledger_sent, self.ledger_due, self.ledger_hist = (key, nowm), False, False
+            else:
+                self.ledger_due, self.ledger_hist = True, hist
         if "incidents" in self.subscribed and new["incidents"] != old.get("incidents"):
             ids = self.incident_ids()
             if ids:
@@ -1096,6 +1112,7 @@ def _max_bytes(x):
     return min(max(x, 4096), PAGE) if isinstance(x, int) and not isinstance(x, bool) else PAGE
 
 
+LEDGER_STATE_S = 5.0   # a ledger note for a change of its state alone, at most this often (MACHINES-4)
 _T_PREFIX = re.compile(rb'\{"t": ?(-?[0-9]{1,12}(?:\.[0-9]{1,6})?),')
 _DROP = object()
 
