@@ -201,6 +201,7 @@ def merged_rules(inp, exp):
 # ---------------------------------------------------------------------------------------------- the rules
 def check_rules(v):
     """The expected answers against the gate and against the logger's own figures. A list of failures."""
+    import oomph_linux as L
     import oomph
     import oomph_top
     bad = []
@@ -243,7 +244,7 @@ def check_rules(v):
             some = s["psi"]["mem_some"]
             if cells[6][1] != ("%.1f %%" % some if some < 9.95 else "%.0f %%" % some):
                 bad.append("%s: stall %r, the sample's mem_some is %s" % (who, cells[6][1], some))
-            if cells[6][5] != (some >= 10 or s["psi"].get("mem_full", 0) >= 5):
+            if cells[6][5] != L.stalled(some, s["psi"].get("mem_full", 0)):
                 bad.append("%s: stall red %r at %s %%" % (who, cells[6][5], some))
             if (s["psi"].get("limit") or {}).get("some", 0) >= 0.05 and not (cells[6][2] or "").endswith("▣"):
                 bad.append("%s: the stall taken out at a limit is not shown: %r" % (who, cells[6][2]))
@@ -256,6 +257,8 @@ def check_rules(v):
         if a != [t["reading"], t["flag"], t["top"]]:
             bad.append("memory %s: the app's Linux Memory tile %r, the view block's %r"
                        % (c["case"], a, [t["reading"], t["flag"], t["top"]]))
+    if view.STALL_WARN != (L.P["some_warn"], L.P["full_warn"]):   # (LINUX-1: oomph_view imports no daemon code)
+        bad.append("oomph_view.STALL_WARN %r is not oomph_linux.P's" % (view.STALL_WARN,))
     if len(exp.get("memory") or []) != len(inp["tiles"]):
         bad.append("memory: %d answers for %d cases" % (len(exp.get("memory") or []), len(inp["tiles"])))
     for c, a in zip(inp["group_name"], exp["group_name"]):

@@ -166,13 +166,19 @@ def bounds(ram_gb):
             min(P["lower_pct"] / 100.0 * ram_gb, P["lower_cap_gb"]))
 
 
+def stalled(some, full):
+    """Do tasks wait for memory enough to warn: `some` at least P["some_warn"] % or `full` P["full_warn"] % of the
+    last 10 s (LINUX-1: the rule level(), machine_stall and the kill watcher each wrote out). None for `some`: no."""
+    return some is not None and (some >= P["some_warn"] or (full or 0) >= P["full_warn"])
+
+
 def level(some, full, avail_gb, ram_gb, swap_left):
     """1 normal, 2 warning, 4 critical (the values of macOS's own level), from the stall time of
     the last 10 s (`some`, `full` in %; None without PSI) and the headroom (03 §5.3). Headroom
     alone stops at warning; critical needs measured stall time."""
     upper, lower = bounds(ram_gb)
     low, vlow = avail_gb < upper, avail_gb < lower
-    pain_warn = some is not None and (some >= P["some_warn"] or (full or 0) >= P["full_warn"])
+    pain_warn = stalled(some, full)
     pain_crit = some is not None and (some >= P["some_crit"] or (full or 0) >= P["full_crit"])
     if pain_crit or (pain_warn and vlow and swap_left < P["swap_gone"]):
         return 4
@@ -333,7 +339,7 @@ def machine_stall(raw, avail_gb, upper_gb, cgv):
     if raw is None:
         return None, None, None
     some, full = _avg(raw, "some"), _avg(raw, "full")
-    if not (some >= P["some_warn"] or full >= P["full_warn"]) or avail_gb < upper_gb:
+    if not stalled(some, full) or avail_gb < upper_gb:
         return some, full, None
     L = limit_bound() if cgv == "v2" else None
     if L is None:  # cannot attribute: with room, pain warns but never reads critical
@@ -2063,7 +2069,7 @@ class PressureWatch:
     def tight(self):
         pr = psi_file("/proc/pressure/memory")
         some, full = _avg(pr, "some"), _avg(pr, "full")
-        if some is not None and (some >= P["some_warn"] or (full or 0) >= P["full_warn"]):
+        if stalled(some, full):
             return True
         m = meminfo()
         total = m.get("MemTotal", 0)

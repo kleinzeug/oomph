@@ -1356,6 +1356,9 @@ def view_block(s, recent=None):
     return {"v": 1, "capsule": cap, "tiles": {r: {k: x[k] for k in VIEW_TILE if k in x} for r, x in t.items()}}
 
 
+STALL_WARN = (10, 5)   # a Linux machine's stall that warns: some, full (% of 10 s); oomph_linux.P's, held by linuxvectors
+
+
 def linux_memory(s, t, used, ram, groups):
     """A Linux machine's Memory tile (gap G3, 1.13.3; in the view block since PARITY-6, 1.16.0): the eight tiles'
     words move into it. The RAM (or the cgroup's limit) with its decimal, the biggest group by its Linux name (none
@@ -1371,7 +1374,7 @@ def linux_memory(s, t, used, ram, groups):
     p = s.get("psi") if isinstance(s.get("psi"), dict) else {}
     some, full = num_or_none(p.get("mem_some")), num_or_none(p.get("mem_full")) or 0.0
     if t["flag"] is None and m.get("kind") not in ("desktop", "laptop") and ms.get("psi") is not False \
-            and some is not None and (some >= 10 or full >= 5):
+            and some is not None and (some >= STALL_WARN[0] or full >= STALL_WARN[1]):
         t["flag"] = "stalled"
 
 
@@ -2138,7 +2141,7 @@ def linux_tiles(c, g):
     elif f["psi"]:
         v = stall_pct(f["some"]) + (" +" + stall_pct(f["limit"]) if f["limit"] >= 0.05 else "")
         out.append((v, "Stalled", "stalled", 9 if f["limit"] < 0.05 else 16, 6,
-                    "crit" if f["some"] >= 10 or f["full"] >= 5 else "fg"))
+                    "crit" if f["some"] >= STALL_WARN[0] or f["full"] >= STALL_WARN[1] else "fg"))
     else:
         share = f["free_pct"] if f["free_pct"] is not None else (100 * avail / c["ram"] if c["ram"] else 0)
         out.append(("%.0f %%" % share, "of RAM available", "of RAM avail", 12, 6, "fg"))
