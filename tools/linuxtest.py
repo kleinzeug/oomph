@@ -1112,7 +1112,7 @@ def part_logger():
             f.write("#!/bin/sh\nsleep 2\necho %s-$OOMPH_INCIDENT >> '%s'\n" % (n, ran_f))
         os.chmod(os.path.join(slow, n), 0o755)
     run_short = ("import sys; sys.platform = 'linux'; sys.path.insert(0, sys.argv[1]); import oomph; "
-                 "oomph.ALERT_HOOK_S, oomph.ALERT_RUN_S = 3, 4; sys.exit(oomph.cmd_alert(['--run-hooks']))")
+                 "oomph._alert().ALERT_HOOK_S, oomph._alert().ALERT_RUN_S = 3, 4; sys.exit(oomph.cmd_alert(['--run-hooks']))")
     se = dict(OOMPH_DIR=logs, OOMPH_ALERT_D=slow, STATE_DIRECTORY=os.path.join(TMP, "alert-slow-state"))
     r1 = subprocess.run([sys.executable, "-I", "-B", "-c", run_short, DAEMON], capture_output=True, text=True, timeout=60,
                         env=env(**se))
