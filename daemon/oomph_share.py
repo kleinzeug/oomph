@@ -1260,8 +1260,20 @@ def share_plist(port):
 def install_service(port):
     _run(["/bin/launchctl", "bootout", "system/" + LABEL])
     _write_root_file(os.path.dirname(SHARE_PLIST), os.path.basename(SHARE_PLIST), share_plist(port), 0o644, 0)
+    # Bootout returns before launchd has let go of the service, and a bootstrap in that window fails with
+    # "5: Input/output error" (install.sh met it on a Mac Studio): wait up to 10 s for it to be gone, then
+    # try the bootstrap up to three times a second apart.
+    for _ in range(10):
+        if _run(["/bin/launchctl", "print", "system/" + LABEL]).returncode != 0:
+            break
+        time.sleep(1)
     _run(["/bin/launchctl", "enable", "system/" + LABEL])
-    r = _run(["/bin/launchctl", "bootstrap", "system", SHARE_PLIST])
+    for attempt in range(3):
+        r = _run(["/bin/launchctl", "bootstrap", "system", SHARE_PLIST])
+        if r.returncode == 0:
+            break
+        if attempt < 2:
+            time.sleep(1)
     if r.returncode != 0:
         raise ShareError("launchctl bootstrap failed: %s" % clean((r.stderr or r.stdout).strip(), 200))
     if not warm_service(port):  # best effort: say so, but the service is installed
