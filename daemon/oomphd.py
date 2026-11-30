@@ -842,11 +842,11 @@ class Daemon:
             s["incident"] = self.incident["id"]
 
         day = datetime.date.fromtimestamp(t).isoformat()
-        row, procs = oomph.split_sample(s)    # the day split (ARCH-10, 1.16.0)
+        row, proc_row = oomph.split_sample(s)    # the day split (ARCH-10, 1.16.0); `procs` stays the process list
         with self.lock:
             append_json(os.path.join(LOG_DIR, "samples-%s.jsonl" % day), row)
-            if procs:
-                append_json(os.path.join(LOG_DIR, "procs-%s.jsonl" % day), procs)
+            if proc_row:
+                append_json(os.path.join(LOG_DIR, "procs-%s.jsonl" % day), proc_row)
         cur = dict(s, fmt=oomph.FMT)
         if pools:
             cur["pools"] = pools

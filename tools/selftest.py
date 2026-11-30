@@ -1669,6 +1669,16 @@ for tool, what in (("chartvectors.py", "chart maths agree with the app's (tools/
 check([view.nice_top(r * 1.1) for r in (8, 16, 36, 64)] == [10, 20, 40, 72] and
       view.y_top(36, [("data", dict(t=1, wired=8, app=22, comp=10, swap=0, away=False, kills=0))])[0] == 48,
       "top: the y axis tops out at a round value over 1.1 x RAM and the peak (8 → 10, 16 → 20, 36 → 40, 64 → 72)")
+_vc, _span = {}, sorted(view.SPANS)[0]
+for _i in range(5):   # five reloads (a sample appended each time), two plot widths a frame
+    _m = dict(now=1795180000.0 + 10 * _i, first=None, pts=[dict(t=1795170000.0 + 30 * j, app=8.0, comp=1.0, swap=0.0, wired=3.0, away=False, kills=0) for j in range(300 + _i)],
+              gaps=[], missing=(), pts_v=_i, view_cache=_vc)
+    view.time_geometry(_m, _span, 120)
+    view.time_geometry(_m, _span, 60)
+_geo = _vc.get("geo", {})
+check(len(_geo) == 2 and all(v[0] is _m["pts"] for v in _geo.values()),
+      "top: the time geometry keeps only this frame's (its clock and points version): an older reload's points are "
+      "let go (VIEW-3 kept up to 16 generations, ~3 MB a sample) (%d entries)" % len(_geo))
 check([view.gfmt(x) for x in (5.97, 6.02, 5.5, 16)] == ["6G", "6G", "5.5G", "16G"],
       "top: a label's gigabytes round to the nearest whole within 0.05 (5.97 was \"5G\", VIEW-9)")
 fa = view.Frame(16, 1, ascii_only=True)

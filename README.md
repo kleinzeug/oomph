@@ -338,6 +338,12 @@ shows and `oomph top`'s dialog shares, and `oomph top` names the port when somet
 service, restarted when sharing is turned on or installed over, waits for launchd to let go of the old
 one first.
 
+1.16.2 changes no format. `current.json`'s `top_net` (`oomph ps --net`, who moves the most) names the
+processes again: since 1.16.0 the logger computed it from the day file's process row instead of the
+process list. The reservation child reads the logger's folder its parent reads, so a metered quota's
+`used` is the one the logger counts. `oomph top` no longer grows by a few MB with every sample: since
+1.16.1 its plots kept up to 16 generations of the loaded days alive.
+
 **Versions** come from git history, `git describe` style: the `v1.5.0` tag builds `1.5.0`,
 three commits later builds `1.5.0-3-g<sha>`, uncommitted changes add `-dirty`
 (`tools/version.sh`). The build stamps it into the app, the CLI and the logger.

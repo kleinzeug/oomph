@@ -923,7 +923,9 @@ def ver(tag):
     return tuple(int(x) for x in tag[1:].split("."))
 
 
-tags = sorted((t for t in subprocess.run(["git", "-C", ROOT, "tag", "-l", "v*"], capture_output=True, text=True,
+# only the releases this checkout descends from: a later tag's code needs modules this test's loader does not know
+# (at v1.16.0 the tag v1.16.1's oomph.py raised for want of oomph_records, and every tag's CI rerun failed)
+tags = sorted((t for t in subprocess.run(["git", "-C", ROOT, "tag", "-l", "--merged", "HEAD", "v*"], capture_output=True, text=True,
                                          timeout=30).stdout.split() if re.match(r"v\d+\.\d+\.\d+$", t)
                and ver(t) >= (1, 8, 1)), key=ver)
 # --- N: samples with internet traffic (NET, 1.15) read by older readers: their summary (report, incidents), the slim
