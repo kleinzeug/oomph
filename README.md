@@ -352,6 +352,11 @@ names another root-owned configuration file to read (the tests point it at none)
 three commits later builds `1.5.0-3-g<sha>`, uncommitted changes add `-dirty`
 (`tools/version.sh`). The build stamps it into the app, the CLI and the logger.
 
+**`main` is the release branch.** Work happens on `feature/…` branches, each with a pull request, so CI runs
+on it before it reaches anyone. `main` moves only by a release: the work is merged, a release commit
+`oomph X.Y.Z: …` names what changed, and `main` is pushed together with its tag `vX.Y.Z`. So a clone of `main`
+builds a tagged version, and **Upgrade** offers only releases. A pull request whose CI is red is not merged.
+
 ## The `oomph` command
 
 Everything the app shows is also available in the terminal, without `sudo`:
