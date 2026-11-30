@@ -985,6 +985,7 @@ class Feed:
         self.live, self.live_pts, self.live_at = None, [], -1e9
         self.loaded_all = False
         self.pts_v, self.last_t = 0, None   # the points' version (a frame's cache key), the newest sample's time
+        self.view_cache = {}                # oomph_view's frame-to-frame caches for this machine (VIEW-1)
 
     def _sig(self, path):
         return file_sig(path)
@@ -1077,7 +1078,7 @@ class Feed:
                  blocks=self.blocks, incidents=self.incidents, incidents_90d=self.n90, cur=cur,
                  events=self.events, cevents=self.cevents, logger=logger, logger_t=logger_t, interval=interval,
                  ledger_state=ledger_figures(self.lstate, self.cur), log_dir=self.log_dir,
-                 off_text=install_hint() if logger == "off" else None, pts_v=pv)
+                 off_text=install_hint() if logger == "off" else None, pts_v=pv, view_cache=self.view_cache)
         if self.res_note:
             m.update(status=self.res_note, status_role="warntx")
         if self.res_on and s:

@@ -38,7 +38,7 @@ import vectorkit  # noqa: E402
 
 import oomph  # noqa: E402
 import oomph_top  # noqa: E402
-import oomph_view as V  # noqa: E402
+import oomph_ports as V  # noqa: E402  (VIEW-1: the parity surface alone)
 
 GROUPS = ("mapper", "invert", "color_index", "strip_top", "multires", "gaps", "calm_bands", "stack", "merge", "order",
           "hover", "selection", "capsule", "tiles", "agent", "rows", "band_stack", "band_top", "net_scale", "net_row",
@@ -769,7 +769,7 @@ def main(argv):
         return 2
     bad = compare(expected(v), got, v["tolerance"], who)
     print("chartvectors: %s and tools/vectors/chart.json %s" % (
-        "the app" if app else "oomph_view.py", "agree in all %d groups" % len(GROUPS) if not bad else "DIFFER in %d group(s)" % bad))
+        "the app" if app else "oomph_ports.py", "agree in all %d groups" % len(GROUPS) if not bad else "DIFFER in %d group(s)" % bad))
     return 1 if bad else 0
 
 

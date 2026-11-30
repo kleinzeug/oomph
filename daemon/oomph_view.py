@@ -4,12 +4,10 @@ Pure: no I/O, no clock, no terminal. `render(model, width, height, caps, ui)` re
 the Frame prints itself as plain text, as ANSI escape sequences, or in the golden format the
 self-test compares. oomph_top.py reads the files and builds the model.
 
-The chart maths of the first table in the design (mapper, multires and worst, find_gaps,
-calm_bands, stack_reservations, strip_top, res_color_index, merge_reservations) are ports of
-the app's own functions in app/*.swift and must give the same numbers: the vectors in
-tools/vectors/chart.json are written by the app (`oomph --chart-vectors`) and checked
-against both programs (tools/chartvectors.py). The rest (columns, axis labels, the y top, the
-cell rules) is the terminal's own and is tested by the golden frames.
+Three layers (VIEW-1): oomph_term, the terminal (themes, capabilities, safe text, the Frame, the writer);
+oomph_ports, what the app has too (the chart maths, the reservations' rules and words, the tiles and the view
+block), held to the app's numbers by the vector files (tools/chartvectors.py, linuxvectors.py); and this module, the
+drawing, the overlays and the keys, tested by the golden frames. The other two's names are this module's too.
 
 Standard library only, Python 3.9.
 """
@@ -21,516 +19,46 @@ import time
 import unicodedata
 import zlib
 
+from oomph_term import (  # noqa: E402,F401  (VIEW-1: the terminal layer; its names are this module's too)
+    AGENT16_DIM, AGENT256, ASCII_WORDS, BOLD, CP437_WORDS, Caps, DIM, FULL, Frame, GLYPHS, HOLES, KEEP, MOD_CODE,
+    ON_PAINT, PICK256, PLACEHOLDER, RES_ROLES, REV, ROLE16, ROLE_CODE, SERIES, THEMES, UL, VARIATION, WIDE2, _CLASS,
+    _CUBE, _INDEX, _PAINT, _blend, _classify, _hex, _in, _muted, _rgb, _xterm, cells_of, diff_ansi, fit,
+    lint_pairing, nearest256, paint, resolve, tw)
+from oomph_ports import (  # noqa: E402,F401  (VIEW-1: the ports, the parity surface)
+    AGENT_ROLES, AGENT_SLOTS, DAYS, GAP_S, HOVER_SERIES, KEEP_DAYS, MIN_AGE, NET_MIXED, NET_PARTS, NET_QUOTA_X,
+    NET_STALE_X, RESOURCES, RES_WORD, SERIES_WORDS, SPANS, STALL_WARN, STRIP_TOPS, VIEW_TILE, _amt, _and, _between,
+    _busiest, _fig, _gb, _lt, _merged, _norm, _queue_key, _s, _since, _totals, _waiting_ids, agent_index, amount_at,
+    amount_segs, amounts_text, amt_g, axis_start, band_top, calm_bands, caption_text, cores_words, day_label,
+    duration, find_gaps, flag_text, gb_at, gpu_amounts, hhmm, holds, hover_info, linux_group, linux_memory,
+    linux_tiles, mapper, mbps, merge_reservations, mid_fit, mirror_gaps, multires, net_amounts, net_names_top,
+    net_num, net_pools, net_rate, net_scale, net_stale, net_tile, net_top, num_or_none, ordered_res, other_text,
+    res_agg, res_color, res_color_index, res_vector, rv_split, selection_apply, selection_shown, series_words,
+    short_duration, stack_reservations, stall_pct, status_text, strip_top, tile_pool, tiles, time_at, use_figure,
+    view_block, waited_resource, worst)
 from oomph_records import QUEUE_STALE_S, MERGE_KEEP, merge_history, key as _key  # noqa: F401  (VIEW-7: oomph's own)
 
-BOLD, REV, UL, DIM = 1, 2, 4, 8
-KEEP = object()          # Frame.put(..., bg=KEEP): leave the cell's background as it is
-MIN_AGE = 300.0          # ages below this share the right edge of the log axis (TimeAxis.minAge)
-GAP_S = 300.0            # longer than this without a sample is a gap (Store.gapSeconds)
-KEEP_DAYS = 14           # reservations and samples shown (the log keeps 14 days)
 LEVELS = (604800, 86400, 21600, 3600, 900, 300, 60)   # grid levels, coarse first (TimeAxis.levels)
-SERIES = ("wired", "app", "comp", "swap")             # stacked bottom to top
-RES_ROLES = ("r0", "r1", "r2", "r3", "r4", "r5", "r6")  # teal purple pink indigo gold brown green
-STRIP_TOPS = (2.0, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256)
 Y_TOPS = (4, 5, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 192, 224,
           256, 320, 384, 448, 512, 640, 768, 1024, 1536, 2048)
-SPANS = {"inf": None, "24h": 86400.0, "6h": 21600.0, "1h": 3600.0}
 SPAN_ORDER = ("inf", "24h", "6h", "1h")
-DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")   # built in: frames are the same in every locale
 RIGHT_W = 48             # the second column of the wide layout
-FULL = "█"               # a fully covered cell; colour terminals get a space on a coloured background
 
 
 # ------------------------------------------------------------------ themes and the colour rule
-# `fg` and `bg` are what the terminal shows for "default" (SGR 39 / 49); they are never painted.
-# `ink` is primary text on a background the program painted (bar, selection, capsule).
-THEMES = {
-    "dark": {
-        "fg": "#DDDDDD", "bg": "#1E1E1E", "ink": "#DADADA", "dim": "#949494", "faint": "#6C6C6C", "line": "#4E4E4E",
-        "grid": "#3A3A3A", "bar": "#262626", "wired": "#98989D", "app": "#0091FF", "comp": "#FF9230", "swap": "#FF4245",
-        "incident": "#FF4245", "ok": "#30D158", "warn": "#FFD60A", "warntx": "#D78700", "crit": "#FF4245",
-        "away": "#303031", "hatch": "#6C6C6C", "sel": "#5F5F5F", "selfg": "#FFFFFF", "trough": "#2B2B2B",
-        "accent": "#0091FF", "onblock": "#111111", "rowsel": "#3A3A3A",
-        "r0": "#06AEB9", "r1": "#BF5AF2", "r2": "#E8507A", "r3": "#7A78F5", "r4": "#D69E00", "r5": "#AC8E68",
-        "r6": "#4CB85C", "r7": "#2D6BAB", "g0": "#7E9A2E", "g1": "#9C4B36", "g2": "#9580C4", "g3": "#B5CF70", "g4": "#D99A82",
-        "g5": "#CBB0F5", "gx": "#6E6E73",
-    },
-    "light": {
-        "fg": "#262626", "bg": "#FFFFFF", "ink": "#262626", "dim": "#767676", "faint": "#9E9E9E", "line": "#C4C4C4",
-        "grid": "#E2E2E2", "bar": "#EEEEEE", "wired": "#8E8E93", "app": "#0088FF", "comp": "#FF8D28", "swap": "#FF383C",
-        "incident": "#FF383C", "ok": "#1F8A3B", "warn": "#8A6A00", "warntx": "#8A6A00", "crit": "#C4262A",
-        "away": "#EEEEEF", "hatch": "#A8A8A8", "sel": "#FFFFFF", "selfg": "#000000", "trough": "#E4E4E4",
-        "accent": "#0088FF", "onblock": "#FFFFFF", "rowsel": "#DCDCDC",
-        "r0": "#12A5B0", "r1": "#A550E0", "r2": "#F04F78", "r3": "#5E5CE6", "r4": "#C89400", "r5": "#A2845E",
-        "r6": "#34A853", "r7": "#2B48A9", "g0": "#0E9021", "g1": "#8A3D24", "g2": "#986AC5", "g3": "#7BC98A", "g4": "#D08A5E",
-        "g5": "#CDA0EE", "gx": "#A3A3A8",
-    },
-}
-ON_PAINT = ("ink", "selfg", "onblock")      # text colours that only make sense on a painted background
-# One stable character per role for the golden format: a new style never renames the others.
-ROLE_CODE = {None: ".", "fg": ".", "ink": "I", "dim": "d", "faint": "f", "line": "l", "grid": "g", "bar": "B",
-             "trough": "T", "sel": "S", "selfg": "s", "wired": "w", "app": "a", "comp": "c", "swap": "p",
-             "incident": "i", "ok": "o", "warn": "W", "warntx": "x", "crit": "C", "away": "y", "hatch": "h",
-             "accent": "A", "onblock": "k", "rowsel": "R", "r0": "0", "r1": "1", "r2": "2", "r3": "3", "r4": "4", "r5": "5", "r6": "6", "r7": "7",
-             "g0": "u", "g1": "v", "g2": "z", "g3": "q", "g4": "j", "g5": "e", "gx": "n"}
-MOD_CODE = {"": ".", "off": "o"}
-# 16 colours: the index (0-7 normal, 8-15 bright) or None for the terminal's default. Whatever is a
-# block or a background is one of the eight base colours, so it works as SGR 40-47 too.
-ROLE16 = {"fg": None, "ink": None, "selfg": None, "dim": 8, "faint": 8, "line": 8, "grid": 8, "hatch": 8,
-          "wired": 7, "app": 4, "comp": 3, "swap": 1, "incident": 9, "crit": 1, "ok": 2, "warn": 3, "warntx": 3,
-          "accent": 12, "onblock": 0, "r0": 6, "r1": 5, "r2": 1, "r3": 4, "r4": 3, "r5": 7, "r6": 2, "r7": 4,
-          "g0": None, "g1": None, "g2": None, "g3": None, "g4": None, "g5": None, "gx": 8}
-# With 16 colours an agent is the text colour, neighbouring slots alternating full and medium (dim) shade:
-# every free index is a state's or a resource's hue (02 §3.8.3, §16 "04 Terminal dashboard").
-AGENT16_DIM = ("g1", "g3", "g5")
-# The reference theme: hand-picked xterm-256 indexes where the nearest one loses the hue.
-# "name@off" is the muted palette of what is no longer live.
-AGENT256 = {"g0": 28, "g1": 94, "g2": 140, "g3": 114, "g4": 173, "g5": 183, "gx": 248}   # 02 §3.8.3, both themes
-PICK256 = {"dark": {"comp": 208, "ok": 41, "warn": 220, "warntx": 172, "swap": 203, "incident": 203, "r4": 178,
-                    "ink": 253, "dim": 246, "faint": 242, "hatch": 242, "bar": 235, "trough": 236, "sel": 59,
-                    "rowsel": 237, "wired@off": 243, "app@off": 67, "comp@off": 137, "swap@off": 131},
-           "light": {"comp": 208, "ok": 28, "warn": 94, "warntx": 94, "swap": 203, "incident": 203, "away": 254,
-                     "bar": 255, "trough": 253, "sel": 231, "ink": 235, "dim": 243, "faint": 247, "hatch": 248, "rowsel": 253,
-                     "wired@off": 247, "app@off": 110, "comp@off": 180, "swap@off": 174}}
 for _t in PICK256.values():
     _t.update(AGENT256)
-_CUBE = (0, 95, 135, 175, 215, 255)
-
-
-def _rgb(h):
-    return int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
-
-
-def _hex(r, g, b):
-    return "#%02X%02X%02X" % (int(round(r)), int(round(g)), int(round(b)))
-
-
-def _blend(a, b, k):
-    """k of the way from colour a to colour b."""
-    ra, ga, ba = _rgb(a)
-    rb, gb, bb = _rgb(b)
-    return _hex(ra + (rb - ra) * k, ga + (gb - ga) * k, ba + (bb - ba) * k)
-
-
-def _muted(h, keep=0.38):
-    """Desaturated to about a third: the hue stays readable, the colour stops shouting."""
-    r, g, b = _rgb(h)
-    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    return _hex(y + (r - y) * keep, y + (g - y) * keep, y + (b - y) * keep)
-
-
-def _xterm(i):
-    if i >= 232:
-        return (8 + 10 * (i - 232),) * 3
-    i -= 16
-    return _CUBE[i // 36], _CUBE[(i // 6) % 6], _CUBE[i % 6]
-
-
-def nearest256(h):
-    """The xterm-256 index (16-255: the cube and the grey ramp, never the 16 themable ones)."""
-    r, g, b = _rgb(h)
-    best, bd = 16, 1e18
-    for i in range(16, 256):
-        x, y, z = _xterm(i)
-        d = (x - r) ** 2 * 0.30 + (y - g) ** 2 * 0.59 + (z - b) ** 2 * 0.11
-        if d < bd:
-            best, bd = i, d
-    return best
-
-
-class Caps:
-    """What the terminal can do. color: truecolor | 256 | 16 | none; glyphs: unicode | cells | ascii | cp437;
-    theme: dark | light (a guess about the terminal's background: everything stays readable when
-    it is wrong)."""
-
-    def __init__(self, color="256", glyphs="unicode", theme="dark"):
-        self.color, self.glyphs, self.theme = color, glyphs, theme
-
-    def true_hex(self, role):
-        t = THEMES[self.theme]
-        name, _, mod = role.partition("@")
-        h = t[name]
-        if mod == "off":        # no longer live: muted, pulled toward the background
-            h = _blend(_muted(h), t["bg"], 0.30 if name in SERIES or name in RES_ROLES or name == "incident" else 0.38)
-        return h
-
-    def index(self, role):
-        key = (self.theme, role)
-        i = _INDEX.get(key)
-        if i is None:
-            i = _INDEX[key] = PICK256[self.theme].get(role) or nearest256(self.true_hex(role))
-        return i
-
-
-_INDEX = {}         # (theme, role) → xterm-256 index: the search over 240 colours runs once per role
-_PAINT = {}         # (depth, glyphs, theme, full?, fg, bg, flags) → (character for a full cell, SGR)
-
-
-GLYPHS = {
-    "unicode": dict(h="─", v="│", tl="╭", tr="╮", bl="╰", br="╯", lt="├", rt="┤", eighths=" ▁▂▃▄▅▆▇█",
-                    hatch="╱", grid="┊", inc="┃", awaydot="·", sw="■", swq="□", dot="●", odot="○",
-                    sel="›", ell="…", inf="∞", mid="·", shades="█▓▒░", queued="▒", ram=("_", "╌", "‾"),
-                    meter="█", meterbg="░", arrows="←→", updown="↑↓", legend_sw="■", legend_away="░",
-                    more_l="‹", more_r="›", up="▴", down="▾", dash="–", arrow="→", miss=":", close="×", queue="◻", upper="▀",
-                    marks=dict(ok="●", warn="◐", crit="◆", silent="◦", busy="↻", off="⊘", att="▲")),
-    "ascii": dict(h="-", v="|", tl="+", tr="+", bl="+", br="+", lt="+", rt="+", eighths=" ...::###",
-                  hatch="/", grid=" ", inc="!", awaydot=".", sw="#", swq="o", dot="*", odot="o",
-                  sel=">", ell="~", inf="all", mid="-", shades="#=:*", queued="?", ram=("_", "-", "-"),
-                  meter="#", meterbg=".", arrows="<>", updown="^v", legend_sw="#", legend_away=".",
-                  more_l="<", more_r=">", up="^", down="v", dash="-", arrow="->", miss=":", close="x", queue="#", upper="=",
-                  marks=dict(ok="*", warn="w", crit="C", silent="-", busy="~", off="o", att="^")),
-}
-GLYPHS["cells"] = dict(GLYPHS["unicode"])      # --glyphs cells: the rasteriser differs, the characters do not
-# --glyphs cp437, the Linux console (TERM=linux; 04 §3.11, T3): its font has the full and lower half block, the three
-# shades, single-line boxes and a few symbols of code page 437, but no eighths, no rounded corners and no circles. The
-# chart drops to half-row accuracy (a cell is empty, half or full); the marks are the ASCII set's.
-GLYPHS["cp437"] = dict(GLYPHS["unicode"], tl="┌", tr="┐", bl="└", br="┘", eighths="  ▄▄▄▄███", hatch="/", grid="·",
-                       inc="│", sw="■", swq="o", dot="*", odot="o", sel="►", ell="~",
-                       mid="·", queued="▒", ram=("_", "─", "─"), legend_away="░", more_l="◄", more_r="►", up="▲",
-                       down="▼", dash="-", arrow="→", miss=":", close="x", queue="■", arrows="←→", updown="↑↓",
-                       marks=dict(GLYPHS["ascii"]["marks"]))
-# The view's own words hold a few characters code page 437 does not have (an ellipsis, a dash, rounded corners, a
-# circle): on the Linux console a frame puts them as these (one cell for one cell; no-data is "/", not a shade, so
-# that without colour it differs from Swap's shade and from away).
-CP437_WORDS = {ord(k): v for k, v in {
-    "…": "~", "–": "-", "—": "-", "›": ">", "‹": "<", "×": "x", "“": '"', "”": '"', "‘": "'", "’": "'", "◻": "■",
-    "●": "*", "○": "o", "◦": "o", "◐": "w", "◆": "C", "⊘": "o", "↻": "~", "╭": "┌", "╮": "┐", "╰": "└", "╯": "┘",
-    "╱": "/", "┊": "│", "┃": "│", "╌": "─", "‾": "─", "▴": "▲", "▾": "▼", "▁": "_", "▂": "▄", "▃": "▄", "▅": "▄",
-    "▆": "█", "▇": "█"}.items()}
-
-
-def resolve(cell, caps):
-    """A cell → (char, fg SGR, bg SGR, flags) as this terminal gets it (None: the terminal's own).
-    The rules, in one place:
-      1. Primary text on an unpainted cell is the terminal's own foreground, never a colour of ours.
-      2. A painted background gets a painted foreground of the same theme ('fg' becomes 'ink').
-      3. A fully covered cell is a space on a coloured background (backgrounds tile in every
-         terminal; a FULL BLOCK glyph depends on the font). Without colour it stays the glyph."""
-    ch, fg, bg, fl = cell
-    if caps.color == "none":
-        mod = (fg or "").partition("@")[2] or (bg or "").partition("@")[2]
-        return ch, None, None, fl | (DIM if mod else 0)
-    fg = fg or "fg"
-    fname, _, fmod = fg.partition("@")
-    bname, _, bmod = (bg or "").partition("@")
-    if caps.color == "16":
-        if bname in ("sel", "rowsel"):                       # selection is reverse video
-            fl, bname = fl | REV, ""
-        elif bname in ("bar", "trough", "away"):             # surfaces are not painted
-            bname = ""
-        if fmod or bmod or fname in AGENT16_DIM or bname in AGENT16_DIM:
-            fl |= DIM
-        fi = ROLE16.get(fname)
-        bi = ROLE16.get(bname) if bname else None
-        if ch == FULL and fi is not None and fi < 8:
-            ch, bi, fi = " ", fi, None
-        return (ch, None if fi is None else str(30 + fi if fi < 8 else 82 + fi),
-                None if bi is None else str(40 + bi if bi < 8 else 92 + bi), fl)
-    if bg is None:
-        fspec = None if fg == "fg" else fg                   # rule 1
-    else:
-        fspec = "ink" + ("@" + fmod if fmod else "") if fname == "fg" else fg   # rule 2
-    bspec = bg
-    if ch == FULL and fspec is not None:                     # rule 3
-        ch, bspec, fspec = " ", fspec, None
-
-    def sgr(role, lead):
-        if role is None:
-            return None
-        if caps.color == "truecolor":
-            return "%s;2;%d;%d;%d" % ((lead,) + _rgb(caps.true_hex(role)))
-        return "%s;5;%d" % (lead, caps.index(role))
-    return ch, sgr(fspec, "38"), sgr(bspec, "48"), fl
-
-
-def paint(cell, caps):
-    """(char to write, the SGR sequence that must be in force). Remembered per style: a frame has a
-    few dozen styles and thousands of cells."""
-    key = (caps.color, caps.glyphs, caps.theme, cell[0] == FULL, cell[1], cell[2], cell[3])
-    hit = _PAINT.get(key)
-    if hit is None:
-        ch, f, b, fl = resolve(cell, caps)
-        codes = ["0"]
-        for bit, code in ((BOLD, "1"), (DIM, "2"), (UL, "4"), (REV, "7")):
-            if fl & bit:
-                codes.append(code)
-        codes += [c for c in (f, b) if c]
-        if len(_PAINT) > 4096:
-            _PAINT.clear()
-        hit = _PAINT[key] = (ch if cell[0] == FULL else None, "\x1b[%sm" % ";".join(codes))
-    return (cell[0] if hit[0] is None else hit[0]), hit[1]
-
-
-def lint_pairing(frame):
-    """The colour rule as a test: no text colour of a painted surface on an unpainted cell."""
-    return [(x, y, ch) for y, row in enumerate(frame.c) for x, (ch, fg, bg, fl) in enumerate(row)
-            if bg is None and (fg or "fg").partition("@")[0] in ON_PAINT and ch not in (" ", "")]
 
 
 # ------------------------------------------------------------------ text that cannot hurt
-# Two cells wide: exactly these ranges (CJK, kana, Hangul, fullwidth forms). A table of our own: the
-# interpreter's differs by version, and golden frames must be the same on every runner.
-WIDE2 = ((0x1100, 0x115F), (0x2E80, 0x303E), (0x3041, 0x33FF), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xA000, 0xA4CF),
-         (0xA960, 0xA97F), (0xAC00, 0xD7A3), (0xF900, 0xFAFF), (0xFE30, 0xFE6F), (0xFF01, 0xFF60), (0xFFE0, 0xFFE6),
-         (0x20000, 0x2FFFD), (0x30000, 0x3FFFD))
-# Never drawn: jamo that terminals join or draw zero-width, and the blocks whose width differs between
-# terminals (emoji and their neighbours).
-HOLES = ((0x1160, 0x11FF), (0xD7B0, 0xD7FF), (0x231A, 0x231B), (0x2329, 0x232A), (0x23E9, 0x23F3), (0x25FD, 0x25FE),
-         (0x2600, 0x27BF), (0x2B1B, 0x2B1C), (0x2B50, 0x2B55), (0x1F000, 0x1FAFF), (0xE0000, 0xE0FFF))
-VARIATION = ((0xFE00, 0xFE0F), (0xE0100, 0xE01EF))      # dropped: they only select a presentation
-PLACEHOLDER = "·"
-_CLASS = {}
-
-
-def _in(cp, ranges):
-    return any(a <= cp <= b for a, b in ranges)
-
-
-def _classify(ch):
-    """1 or 2: cells · 'm': a mark that joins the cell before it · 0: dropped · -1: replaced."""
-    cp = ord(ch)
-    if 0x20 <= cp < 0x7F:
-        return 1
-    if _in(cp, VARIATION):
-        return 0
-    if _in(cp, HOLES):
-        return -1
-    cat = unicodedata.category(ch)
-    if cat in ("Mn", "Me"):
-        return "m"
-    if cat[0] not in "LNPS" and cat != "Zs":      # Cc Cf Cs Co Cn Zl Zp Mc
-        return -1
-    if unicodedata.bidirectional(ch) in ("R", "AL", "AN"):   # terminals reorder these runs themselves
-        return -1
-    return 2 if _in(cp, WIDE2) else 1
-
-
-def cells_of(text, ascii_only=False):
-    """Untrusted text → a list of cell strings: a base character with at most two marks, or "" for
-    the second half of a two-cell character. Nothing that could move the cursor, change a colour,
-    reorder the row or take an unknown width gets through."""
-    if text.isascii() and text.isprintable():
-        return list(text)
-    out = []
-    for ch in unicodedata.normalize("NFC", text):
-        k = _CLASS.get(ch)
-        if k is None:
-            if len(_CLASS) > 4096:              # a day of hostile text must not grow it without end
-                _CLASS.clear()
-            k = _CLASS[ch] = _classify(ch)
-        if k == 1:
-            c = " " if unicodedata.category(ch) == "Zs" else ch
-            out.append(c if (not ascii_only or ord(c) < 128) else "?")
-        elif k == 2:
-            out += ["?", "?"] if ascii_only else [ch, ""]
-        elif k == "m":
-            if out and out[-1] not in ("", PLACEHOLDER, "?") and len(out[-1]) < 3 and not ascii_only:
-                out[-1] += ch
-        elif k == -1:
-            out.append("." if ascii_only else PLACEHOLDER)
-    return out
-
-
-def tw(text):
-    """Display width in cells."""
-    return len(cells_of(text))
-
-
-def fit(text, n, g=None):
-    """Cut to n cells with an ellipsis; never splits a two-cell character. Only the first 4n + 8
-    characters are looked at: a longer text ends in the ellipsis wherever those end (a frame must
-    not pay for megabytes of a planted purpose)."""
-    cut = len(text) > 4 * n + 8
-    cells = cells_of(text[:4 * n + 8] if cut else text)
-    if len(cells) <= n and not cut:
-        return "".join(cells)
-    ell = (g or GLYPHS["unicode"])["ell"][:1]
-    keep = cells[:max(n - 1, 0)]
-    if len(keep) < len(cells) and cells[len(keep)] == "" and keep:      # the cut fell inside a pair
-        keep[-1] = " "
-    return "".join(keep) + (ell if n > 0 else "")
 
 
 # ------------------------------------------------------------------ the frame
-class Frame:
-    """The whole screen as cells [char, fg role, bg role, flags]; char is "" in the second cell of a
-    two-cell character. put() is the only way text gets in, and it cleans."""
-
-    def __init__(self, w, h, ascii_only=False, cp437=False):
-        self.w, self.h, self.ascii_only, self.cp437 = w, h, ascii_only, cp437   # CP437_WORDS / ASCII_WORDS on every put
-        self.yhold = None           # what the plot's y axis holds for the next frame (the loop keeps it)
-        self.tab_hits = []          # row 0's tabs, counters and + as drawn: (x0, x1, kind, which), for a click
-        self.c = [[[" ", None, None, 0] for _ in range(w)] for _ in range(h)]
-
-    def put(self, x, y, text, fg=None, bg=KEEP, fl=0):
-        if not text.isascii():  # the glyph set's punctuation, in one place for every text (VIEW-5)
-            if self.cp437:
-                text = text.translate(CP437_WORDS)
-            elif self.ascii_only:
-                text = text.translate(ASCII_WORDS)
-        cells = cells_of(text, self.ascii_only)
-        if not 0 <= y < self.h:
-            return x + len(cells)
-        row = self.c[y]
-        i = 0
-        while i < len(cells):
-            ch = cells[i]
-            wide = i + 1 < len(cells) and cells[i + 1] == ""
-            if wide and not (0 <= x and x + 1 < self.w):
-                ch, wide = " ", False                  # half of it would be outside: a blank instead
-                cells[i + 1] = " "
-            if 0 <= x < self.w:
-                self._unpair(row, x)
-                cell = row[x]
-                cell[0], cell[1], cell[3] = ch, fg, fl
-                if bg is not KEEP:
-                    cell[2] = bg
-                if wide:
-                    self._unpair(row, x + 1)
-                    nxt = row[x + 1]
-                    nxt[0], nxt[1], nxt[3] = "", fg, fl
-                    if bg is not KEEP:
-                        nxt[2] = bg
-            x += 2 if wide else 1
-            i += 2 if wide else 1
-        return x
-
-    def _unpair(self, row, x):
-        """Writing over half of a two-cell character blanks the other half, as a terminal does."""
-        if row[x][0] == "" and x > 0:
-            row[x - 1][0] = " "
-        elif x + 1 < self.w and row[x + 1][0] == "":
-            row[x + 1][0] = " "
-
-    def rput(self, x_right, y, text, fg=None, bg=KEEP, fl=0):
-        """Right-aligned: the last cell lands on x_right."""
-        self.put(x_right - tw(text) + 1, y, text, fg, bg, fl)
-
-    def fill(self, x, y, w, h, ch=" ", fg=None, bg=None, fl=0):
-        for yy in range(y, y + h):
-            self.put(x, yy, ch * max(w, 0), fg, bg, fl)
-
-    def hline(self, x, y, w, g, fg="line", left=None, right=None):
-        self.put(x, y, g["h"] * w, fg)
-        if left:
-            self.put(x, y, left, fg)
-        if right:
-            self.put(x + w - 1, y, right, fg)
-
-    def box(self, x, y, w, h, g, fg="line"):
-        self.hline(x, y, w, g, fg, g["tl"], g["tr"])
-        self.hline(x, y + h - 1, w, g, fg, g["bl"], g["br"])
-        for yy in range(y + 1, y + h - 1):
-            self.put(x, yy, g["v"], fg)
-            self.put(x + w - 1, yy, g["v"], fg)
-
-    def bg(self, x, y, w, h, role):
-        """Paint the background of a rectangle, keeping what is drawn there."""
-        for yy in range(max(y, 0), min(y + h, self.h)):
-            for xx in range(max(x, 0), min(x + w, self.w)):
-                self.c[yy][xx][2] = role
-
-    def flag(self, x, y, w, h, fl):
-        for yy in range(max(y, 0), min(y + h, self.h)):
-            for xx in range(max(x, 0), min(x + w, self.w)):
-                self.c[yy][xx][3] |= fl
-
-    def restyle(self, x, y, w, h, mod):
-        """Append a role modifier ('off') to every colour in a rectangle."""
-        for yy in range(max(y, 0), min(y + h, self.h)):
-            for xx in range(max(x, 0), min(x + w, self.w)):
-                cell = self.c[yy][xx]
-                cell[1] = (cell[1] or "fg").partition("@")[0] + "@" + mod
-                if cell[2]:
-                    cell[2] = cell[2].partition("@")[0] + "@" + mod
-
-    # ---- exporters
-    def text(self):
-        return "\n".join("".join(cell[0] for cell in row) for row in self.c) + "\n"
-
-    def ansi(self, caps):
-        """SGR escape sequences, one line per row: `cat` it in a terminal."""
-        lines = []
-        for row in self.c:
-            s, last = [], None
-            for cell in row:
-                if cell[0] == "":
-                    continue
-                ch, sgr = paint(cell, caps)
-                if sgr != last:
-                    s.append(sgr)
-                    last = sgr
-                s.append(ch)
-            lines.append("".join(s) + "\x1b[0m")
-        return "\n".join(lines) + "\n"
-
-    def golden(self, header):
-        """The snapshot-test format: the characters, then one plane each for foreground role,
-        background role, attributes and (where used) the role modifier. Every role has a fixed code
-        (ROLE_CODE), so a new style never renames the others; a role without one fails loudly."""
-        fgp, bgp, atp, mdp, used, any_mod = [], [], [], [], set(), False
-        for row in self.c:
-            f, b, a, m = [], [], [], []
-            for ch, fg, bg, fl in row:
-                fn, _, fm = (fg or "").partition("@")
-                bn, _, bm = (bg or "").partition("@")
-                if (fn or None) not in ROLE_CODE or (bn or None) not in ROLE_CODE:
-                    raise KeyError("no golden code for role %r / %r" % (fg, bg))
-                f.append(ROLE_CODE[fn or None])
-                b.append(ROLE_CODE[bn or None])
-                a.append("." if not fl else "%x" % fl)
-                m.append(MOD_CODE[fm or bm])
-                any_mod = any_mod or bool(fm or bm)
-                used.update((fn or "fg", bn or None))
-            fgp.append("".join(f))
-            bgp.append("".join(b))
-            atp.append("".join(a))
-            mdp.append("".join(m))
-        legend = "  ".join("%s=%s" % (ROLE_CODE[r], r) for r in sorted(used - {None, "fg"}))
-        out = ["# %s" % header, "--- text", self.text().rstrip("\n"), "--- fg", "\n".join(fgp), "--- bg",
-               "\n".join(bgp), "--- attr (1 bold, 2 reverse, 4 underline, 8 dim; hex sum)", "\n".join(atp)]
-        if any_mod:
-            out += ["--- mod (o no longer live)", "\n".join(mdp)]
-        out += ["--- roles", ". = primary text (fg plane) / not painted (bg plane)  " + legend]
-        return "\n".join(out) + "\n"
 
 
 # ------------------------------------------------------------------ chart maths: ports of the app's
-# Keep these in step with app/*.swift; tools/vectors/chart.json holds both to the same numbers.
-def mapper(now, first, span_s):
-    """TimeAxis.mapper with blend 0 (linear: the last span_s seconds) or, span_s None, blend 1 (log
-    in age over all history, ages under MIN_AGE at the right edge). Time → x in 0…1 (1 = now), and
-    its inverse."""
-    if span_s is None:
-        sp = math.log10(max(now - first, 3600.0) / MIN_AGE)
-        return (lambda t: 1 - math.log10(max(now - t, MIN_AGE) / MIN_AGE) / sp,
-                lambda x: now - MIN_AGE * 10 ** ((1 - x) * sp))
-    return (lambda t: 1 - max(now - t, 0) / span_s), (lambda x: now - (1 - x) * span_s)
-
-
-def find_gaps(pts, now):
-    """Store.findGaps: more than GAP_S between samples as logged (before thinning), and from the last
-    sample to now."""
-    gaps = [(a["t"], b["t"]) for a, b in zip(pts, pts[1:]) if b["t"] - a["t"] > GAP_S]
-    if pts and now - pts[-1]["t"] > GAP_S:
-        gaps.append((pts[-1]["t"], now))
-    return gaps
-
-
-def worst(bucket):
-    """Store.worst: the point with the most app + compressed + swap, away if any was, kills summed;
-    the other resources, where the points carry them, aggregated (res_agg)."""
-    w = max(bucket, key=lambda p: p["app"] + p["comp"] + p["swap"])
-    if len(bucket) == 1:
-        return w
-    out = dict(w, away=any(p["away"] for p in bucket), kills=sum(p["kills"] for p in bucket))
-    if "cpu" in w:
-        out.update(res_agg(bucket))
-    return out
 
 
 RES_POINT = ("cpu", "sys", "gpu", "gmem", "disk", "nd", "nu")   # a point's other resources (oomph_top.res_point)
-NET_MIXED = 255         # a bucket's `nk` when its samples were on more than one network (net_key)
 
 
 def net_key(nb):
@@ -550,339 +78,14 @@ def net_point(s):
     return (net_rate(nb, "down_mbps"), net_rate(nb, "up_mbps"), nb.get("src") == "flows", net_key(nb))
 
 
-def res_agg(rows):
-    """Point.aggregate: the mean of the rates, the GPU's of the newest kind only (a bucket never averages
-    busy time with the figure at full speed, 02 §3.4.11), the most GPU memory, the least free disk."""
-    def mean(xs):
-        return sum(xs) / len(xs) if xs else None
-    full = next((r["gfull"] for r in reversed(rows) if r.get("gpu") is not None), False)
-    gm, dk = [r["gmem"] for r in rows if r.get("gmem") is not None], [r["disk"] for r in rows if r.get("disk") is not None]
-    nd, nu = [r for r in rows if r.get("nd") is not None], [r for r in rows if r.get("nu") is not None]
-    return {"nd": mean([r["nd"] for r in nd]), "nu": mean([r["nu"] for r in nu]),     # the network: mean and peak
-            "ndp": max([r.get("ndp", r["nd"]) for r in nd]) if nd else None,
-            "nup": max([r.get("nup", r["nu"]) for r in nu]) if nu else None,
-            "nf": all(r.get("nf") is True for r in rows),
-            "nk": rows[0].get("nk", 0) if all(r.get("nk", 0) == rows[0].get("nk", 0) for r in rows) else NET_MIXED,
-            "cpu": mean([r["cpu"] for r in rows if r.get("cpu") is not None]),
-            "sys": mean([r["sys"] for r in rows if r.get("sys") is not None]),
-            "gpu": mean([r["gpu"] for r in rows if r.get("gpu") is not None and r["gfull"] == full]), "gfull": full,
-            "gmem": max(gm) if gm else None, "disk": min(dk) if dk else None}
-
-
-def multires(pts, now):
-    """Store.multires: buckets max(30 s, age/720) wide, each its worst point, never across a gap."""
-    out, j = [], len(pts) - 1
-    while j >= 0:
-        width = max(30.0, (now - pts[j]["t"]) / 720)
-        i = j
-        while i > 0 and pts[i - 1]["t"] > pts[j]["t"] - width and pts[i]["t"] - pts[i - 1]["t"] <= GAP_S:
-            i -= 1
-        out.append(worst(pts[i:j + 1]))
-        j = i - 1
-    out.reverse()
-    return out
-
-
-def calm_bands(away, gaps, tolerance):
-    """TimeAxis.calmBands: spans closer than `tolerance` merge. Grey: away spans, bridged by the
-    no-data stretches that touch them. Returns (grey spans, hatched spans). The app calls it with
-    pixels and 2 px; the terminal with columns and 0."""
-    def merge(spans):
-        out = []
-        for a, b, flag in sorted(spans, key=lambda s: s[0]):
-            if out and a - out[-1][1] <= tolerance:
-                out[-1] = (out[-1][0], max(out[-1][1], b), out[-1][2] or flag)
-            else:
-                out.append((a, b, flag))
-        return out
-    grey = [(a, b) for a, b, flag in merge([(a, b, True) for a, b in away] + [(a, b, False) for a, b in gaps]) if flag]
-    return grey, [(a, b) for a, b, _ in merge([(a, b, True) for a, b in gaps])]
-
-
-def strip_top(tallest):
-    """MemoryChart.stripTop: the strip's scale, the first round figure at or above the tallest stack."""
-    return next((s for s in STRIP_TOPS if s >= tallest), tallest)
-
-
-def res_color_index(purpose):
-    """Reservation.colorIndex: the same purpose always gets the same colour, by a stable hash over its
-    Unicode scalars."""
-    h = 5381
-    for ch in purpose:
-        h = ((h * 33) & 0xFFFFFFFF) ^ ord(ch)
-    return h % len(RES_ROLES)
-
-
-def res_color(purpose):
-    return RES_ROLES[res_color_index(purpose)]
-
-
 def res_role(model, r):
     """A reservation's colour: its agent's (D11, 02 §3.8)."""
     i = r.get("agent", -1)
     return AGENT_ROLES[i] if isinstance(i, int) and 0 <= i < len(AGENT_ROLES) else "gx"
 
 
-def gb_at(r, t):
-    """Reservation.gb(at:): its size at time t."""
-    return ([g for s, g in r["segments"] if s <= t] or [r["segments"][0][1]])[-1]
-
-
-def amount_at(r, k, t):
-    """Reservation.amount(_:at:): its amount of resource k at time t."""
-    if k == "memory":
-        return gb_at(r, t)
-    segs = amount_segs(r, k)
-    return ([x for s, x in segs if s <= t] or [segs[0][1]])[-1]
-
-
-def stack_reservations(rs, now, kind="memory"):
-    """ResBlock.stack: lanes first-fit by request time; steps [a, b) with the stacked GB below (lo) and
-    at the top (hi) of each block. An unchanged step is extended instead of repeated, except at the
-    moment of the grant. `kind`: the band's resource (its amounts over time, amount_segs); the caller passes
-    the reservations that hold it."""
-    blocks = [dict(res=r, end=max(r["ended"] if r.get("ended") is not None else now, r["requested"] + 1), lane=0,
-                   steps=[]) for r in sorted(rs, key=lambda r: r["requested"])]
-    lane_end = []
-    for b in blocks:
-        for k, e in enumerate(lane_end):
-            if e <= b["res"]["requested"]:
-                b["lane"], lane_end[k] = k, b["end"]
-                break
-        else:
-            b["lane"] = len(lane_end)
-            lane_end.append(b["end"])
-    bps = set()
-    for b in blocks:
-        r = b["res"]
-        bps.update((r["requested"], b["end"]))
-        if r.get("granted") is not None and r["requested"] < r["granted"] < b["end"]:
-            bps.add(r["granted"])
-        bps.update(t for t, _ in amount_segs(r, kind) if r["requested"] < t < b["end"])
-    ts = sorted(bps)
-    active, nxt = [], 0
-    for a, bb in zip(ts, ts[1:]):
-        while nxt < len(blocks) and blocks[nxt]["res"]["requested"] <= a:
-            active.append(nxt)
-            nxt += 1
-        active = [j for j in active if blocks[j]["end"] > a]
-        acc = 0.0
-        for j in sorted(active, key=lambda j: blocks[j]["lane"]):
-            r = blocks[j]["res"]
-            steps, hi = blocks[j]["steps"], acc + amount_at(r, kind, a)
-            if steps and steps[-1][1] == a and steps[-1][2] == acc and steps[-1][3] == hi and r.get("granted") != a:
-                steps[-1] = (steps[-1][0], bb, acc, hi)
-            else:
-                steps.append((a, bb, acc, hi))
-            acc = hi
-    return blocks
-
-
-def _s(x, default=None):
-    """A string of the shared ledger, cut to LIMITS["str"] (any user can plant a file of megabytes
-    there; a frame looks at its strings every second). oomph writes at most 80 characters."""
-    return x[:200] if isinstance(x, str) else default
-
-
-def _norm(o):
-    """Reservation(_:): a lease, a ledger history entry or a history log record, in one shape. The
-    strings are cut to 200 characters; the key stays whole (it is matched, not drawn)."""
-    segs = [(s["t"], s["gb"]) for s in (o.get("segments") or [])
-            if isinstance(s, dict) and isinstance(s.get("t"), (int, float)) and isinstance(s.get("gb"), (int, float))]
-    h = o.get("holder")
-    r = dict(key=_key(o), id=_s(o["id"]), purpose=_s(o.get("purpose"), "?"),
-             project=_s(o.get("project")), holder=_s(h.get("kind") if isinstance(h, dict) else h),
-             pid=h.get("pid") if isinstance(h, dict) and isinstance(h.get("pid"), int) else None,
-             requested=o["requested"], granted=o.get("granted"), ended=o.get("ended"), outcome=_s(o.get("outcome")),
-             peak=o.get("peak_gb") or 0, used=o.get("used_gb"), expires=o.get("expires"),
-             segments=segs or [(o["requested"], o["gb"])], agent=agent_index(o.get("agent")))
-    r.update(res_vector(o))
-    return r
-
-
 # ------------------------------------------------------------------ a reservation's resources (B3, T4b: 02 §3.4.5, §3.4.6)
 BAND_RES = ("memory", "cpu", "disk", "net")     # what agents reserve, in tile order (the GPU from 1.14; the network 1.15)
-RES_WORD = {"memory": "memory", "cpu": "CPU", "gpu": "GPU", "disk": "disk",   # in "waiting for CPU", "over on disk"
-            "net": "the network"}
-NET_PARTS = ("net", "net_up")            # a lease's rate parts on the line, download and upload (NET 12.9)
-
-
-def _amt(x):
-    """An amount of the shared ledger: a finite number 0 … 1e6, else None (any user can write the ledger)."""
-    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and 0 <= x <= 1e6 else None
-
-
-def _since(x):
-    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and 0 < x < 1e11 else None
-
-
-def res_vector(o):
-    """Reservation(_:)'s resources (Reservation.vector): what a lease (`res` of parts) or a record (`res` of amounts,
-    02 §6.2) holds besides its gb mirror. `mem`: does it hold memory (a vector without `ram` whose gb is the 0.01
-    mirror does not); `cpu` cores and `disk` GB (granted, or asked while queued; None: not held), `pool` and
-    `pool_name` of the disk; `cpu_used`, `disk_w` (written since the grant); `flags` {resource: [over|idle, since]}
-    (a grant's advice, 02 §6.3); `waiting` the resources a queued lease waits for, in tile order; `rsegs` the
-    amounts over time {cpu: [(t, cores)], disk: [...]} from its segments. Only what differs from "memory alone,
-    nothing else" is returned (readers use .get with those defaults): 14 days of records stay small in oomph top.
-    The network (NET 12.9, 1.15): `net`, `net_up` the rate in Mbit/s (granted, else asked; none for an unmanaged part),
-    `net_gb`, `net_up_gb` the volume, `net_moved`, `net_up_moved` what it moved, `net_used` the download it uses,
-    `net_eta` when it should be done, `net_unmanaged` (a network without a figure); its advice is flags["net"]."""
-    res = o.get("res") if isinstance(o.get("res"), dict) else None
-    out = {}
-    if res is None:
-        queued = o.get("granted") is None and o.get("ended") is None
-        # another machine's queued lease as its mirror carries it (no `res`, no `waiting_on`) without memory: it waits
-        # for what the mirror does not say (the network's parts): "waiting", never "0G … for memory" (N4-4). A
-        # granted one stays as 1.14.2 had it (a 0.0G row): a CPU-, disk- or GPU-only grant carries gb 0.01 too.
-        if queued and (_amt(o.get("gb")) or 0.0) <= 0.015 and o.get("waiting_on") is None:
-            return {"mem": False}
-        if queued:
-            w = [k for k in RESOURCES if k in {waited_resource(i) for i in _waiting_ids(o, ["ram"])}]
-            if w:
-                out["waiting"] = w
-        return out
-    lease = any(isinstance(x, dict) for x in res.values())
-    mem = "ram" in res or (_amt(o.get("gb")) or 0.0) > 0.015
-    if not mem:
-        out["mem"] = False
-    granted = o.get("granted") is not None
-    if lease:
-        flags = {}
-        for k in ("cpu", "disk"):
-            part = res.get(k) if isinstance(res.get(k), dict) else {}
-            amt = (_amt(part.get("got")) if granted else None)
-            amt = amt if amt is not None else _amt(part.get("ask"))
-            if amt is None:
-                continue
-            out[k] = amt
-            if granted and part.get("flag") in ("over", "idle"):
-                flags[k] = [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
-        # the GPU (1.15.4): a card's memory, unless it is a Mac's unified memory (charged as memory: its ram part), and
-        # the percentage of the GPU's time
-        v = res.get("vram") if isinstance(res.get("vram"), dict) else {}
-        g = res.get("gpu") if isinstance(res.get("gpu"), dict) else {}
-        for k, part in (("vram", v if v.get("unified") is not True else {}), ("gpu", g)):
-            amt = (_amt(part.get("got")) if granted else None)
-            amt = amt if amt is not None else _amt(part.get("ask"))
-            if amt is None:
-                continue
-            out[k] = amt
-            if granted and part.get("flag") in ("over", "idle") and "gpu" not in flags:
-                flags["gpu"] = [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
-        if "vram" in out:
-            dev = v.get("dev")
-            dev = _s(dev) if isinstance(dev, str) else ("gpu%d" % dev if isinstance(dev, int) and not isinstance(dev, bool) else None)
-            if dev is not None:
-                out["vram_dev"] = dev
-            if _amt(v.get("used")) is not None:
-                out["vram_used"] = _amt(v["used"])
-        d = res.get("disk") if isinstance(res.get("disk"), dict) else {}
-        if "disk" in out:
-            for f, x in (("pool", _s(d.get("pool"))), ("pool_name", _s(d.get("name")))):
-                if x is not None:
-                    out[f] = x
-        x = _amt((res.get("cpu") or {}).get("used")) if isinstance(res.get("cpu"), dict) else None
-        if x is not None:
-            out["cpu_used"] = x
-        x = _amt(d.get("w"))
-        if x is not None:
-            out["disk_w"] = x
-        for k in NET_PARTS:
-            part = res.get(k) if isinstance(res.get(k), dict) else None
-            if part is None:
-                continue
-            unmanaged = part.get("unmanaged") is True     # no rate: its `ask` is kept for a later network's figure
-            rate = _amt(part.get("got")) if granted and not unmanaged else None
-            rate = rate if rate is not None or unmanaged else _amt(part.get("ask"))
-            for f, x in ((k, rate), (k + "_gb", _amt(part.get("gb"))), (k + "_moved", _amt(part.get("moved")))):
-                if x is not None:
-                    out[f] = x
-            if k == "net" and _amt(part.get("used")) is not None:
-                out["net_used"] = _amt(part.get("used"))
-            if _since(part.get("eta")) is not None and "net_eta" not in out:
-                out["net_eta"] = _since(part["eta"])
-            if unmanaged:
-                out["net_unmanaged"] = True
-            if granted and part.get("flag") in ("over", "idle") and "net" not in flags:
-                flags["net"] = [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
-        if flags:
-            out["flags"] = flags
-    else:
-        for k in ("cpu", "disk", "net", "net_up", "net_gb", "net_up_gb"):
-            x = _amt(res.get(k))
-            if x is not None:
-                out[k] = x
-        x = _s(res.get("disk_pool")) if "disk" in out else None
-        if x is not None:
-            out["pool"] = x
-        x = _amt(res.get("gpu"))
-        if x is not None:
-            out["gpu"] = x
-        dev = _s(res.get("gpu_dev"))
-        x = _amt(res.get("vram")) if dev is not None else None  # a card's (a Mac's record names none)
-        if x is not None:
-            out["vram"] = x
-            if not dev.startswith(("GPU-", "MIG-")):  # a record names its card by UUID: too long for a row
-                out["vram_dev"] = dev
-    rsegs = {}
-    for k in ("cpu", "disk", "net"):
-        if k not in out:
-            continue
-        seq = [(sg["t"], _amt(sg["res"].get(k))) for sg in (o.get("segments") or [])
-               if isinstance(sg, dict) and isinstance(sg.get("t"), (int, float)) and isinstance(sg.get("res"), dict)]
-        seq = [(t, x) for t, x in seq if x is not None]
-        if seq:
-            rsegs[k] = seq
-    if rsegs:
-        out["rsegs"] = rsegs
-    if not granted and o.get("ended") is None:
-        got = {waited_resource(i) for i in _waiting_ids(o, (["ram"] if mem else []) +
-                                                        [k for k in ("cpu", "disk") if k in out] +
-                                                        (["vram"] if "vram" in out else []) +
-                                                        (["gpu"] if "gpu" in out else []) +
-                                                        (["net.down"] if holds(out, "net", band=True) else
-                                                         ["net.up"] if holds(out, "net") else []))}
-        w = [k for k in RESOURCES if k in got]
-        if w:
-            out["waiting"] = w
-    return out
-
-
-def _waiting_ids(o, default):
-    """A queued lease's `waiting_on` (pool ids, 02 §6.4); `default` where it has none (written by older code, or not
-    evaluated yet: what it asks for)."""
-    w = o.get("waiting_on")
-    return [x for x in w[:16] if isinstance(x, str)] if isinstance(w, list) and w else default
-
-
-def waited_resource(pool_id):
-    """The resource of a pool id in `waiting_on` (02 §6.4): ram and mem, and "critical" (memory is critical), are
-    memory; cpu; gpu and vram; net.down, net.up and net.quota the network (NET 1.15, the Network tile's band);
-    disk:<id> is disk."""
-    i = str(pool_id)
-    return "memory" if i in ("ram", "mem", "critical") else "cpu" if i == "cpu" else \
-        "gpu" if i.startswith(("gpu", "vram")) else "net" if i.startswith("net.") else "disk"
-
-
-def holds(r, k, pool=None, band=False):
-    """Does reservation r hold resource k (for disk: on `pool`, when one is named)? `band`: in k's band, which for the
-    network is the download's (NET 12.15): a lease with an upload part alone has a row but no block there."""
-    if k == "memory":
-        return r.get("mem", True)
-    if k == "disk":
-        return r.get("disk") is not None and (pool is None or r.get("pool") == pool)
-    if k == "net":              # a rate or a volume, either way (an unmanaged part has a volume only)
-        return any(r.get(f) is not None for f in (("net", "net_gb") if band else ("net", "net_up", "net_gb", "net_up_gb")))
-    if k == "gpu":              # a card's memory or a share of the GPU's time (1.15.4)
-        return r.get("gpu") is not None or r.get("vram") is not None
-    return r.get(k) is not None
-
-
-def amount_segs(r, k):
-    """r's amount of k over time: [(t, amount)], the first from its request."""
-    if k == "memory":
-        return r["segments"]
-    return (r.get("rsegs") or {}).get(k) or [(r["requested"], r.get(k) or 0.0)]
 
 
 def bands(res, shown, focus, pool=None):
@@ -894,56 +97,19 @@ def bands(res, shown, focus, pool=None):
     return ([focus] if focus in have else []) + [k for k in have if k != focus]
 
 
-def merge_reservations(records, ledger, now, holder_alive=None, own_ns=None):
-    """Store.mergeReservations: the records of the history log merged per key (a later record
-    overrides the fields it has, a null not those of MERGE_KEEP; an "end" is never undone by a
-    later record of another kind, an "edit" or a newer writer's "grant"; oomph.merge_history), then
-    the ledger's own short history, then the live leases. As in the app, a grant past its expiry
-    ends as "expired", a queue place not polled for QUEUE_STALE_S as "lapsed", a lease whose holder
-    is gone as "holder_gone" (only when holder_alive is given: the local machine; and only for a
-    holder without `ns` or with own_ns, the viewer's pid namespace, None on a Mac: another's pid
-    means something else here; oomph._holder_gone), and a
-    reservation whose records end in no "end" and whose lease is no longer in the ledger as
-    "unknown" (the ledger was reset under it). Returns what ended in the last KEEP_DAYS or is
-    live, by request time."""
-    def ok(o):
-        return (isinstance(o, dict) and isinstance(o.get("id"), str) and isinstance(o.get("requested"), (int, float))
-                and isinstance(o.get("gb"), (int, float)))
-    merged = merge_history(o for o in records if ok(o))   # (oomph_records: the rules oomph merges by, VIEW-7)
-    events = {_key(o): o["event"] for o in merged}
-    by = {_key(o): _norm(o) for o in merged}
-    ledger = ledger if isinstance(ledger, dict) else {}
-    for h in ledger.get("history") or []:
-        if ok(h):
-            by.setdefault(_key(h), _norm(h))
-    live = set()
-    for pos, lease in enumerate(ledger.get("leases") or []):
-        if not ok(lease):
-            continue
-        r, k = _norm(lease), _key(lease)
-        r["queue"] = pos                    # the ledger's order is the queue's (a grown request moves back)
-        live.add(k)
-        seen = lease.get("seen") if isinstance(lease.get("seen"), (int, float)) else r["requested"]
-        h = lease.get("holder")
-        pid = h.get("pid") if isinstance(h, dict) and isinstance(h.get("pid"), int) \
-            and h.get("ns") in (None, own_ns) else 0
-        if r["expires"] is not None and r["granted"] is not None and r["expires"] < now:
-            r.update(ended=r["expires"], outcome="expired")
-        elif r["granted"] is None and now - seen > QUEUE_STALE_S:
-            r.update(ended=seen + QUEUE_STALE_S, outcome="lapsed")
-        elif holder_alive is not None and pid > 0 and not holder_alive(pid):
-            r.update(ended=max(seen, r["granted"] if r["granted"] is not None else r["requested"]), outcome="holder_gone")
-        by[k] = r
-    for k, ev in events.items():
-        if ev != "end" and by[k]["ended"] is None and k not in live:
-            by[k].update(ended=by[k]["segments"][-1][0], outcome="unknown")
-    keep = now - KEEP_DAYS * 86400
-    return sorted((r for r in by.values() if (r["ended"] if r["ended"] is not None else now) >= keep),
-                  key=lambda r: (r["requested"], r["key"]))
-
-
 # ------------------------------------------------------------------ chart maths: the terminal's own
-_GEO = {}   # time_geometry's memo: (W, now, first, span, pts_v) -> (pts, gaps, missing, (f, finv, cols))
+def view_cache(model, name, default=None):
+    """The model's frame-to-frame cache `name` (VIEW-1: module state before; the module draws and keeps nothing):
+    oomph top's Feed hands one dict in its models (`view_cache`), so a machine's frames share it; a model without
+    one (a test, --once) draws everything afresh into a cache of its own."""
+    c = model.get("view_cache")
+    if not isinstance(c, dict):
+        return default() if default else {}
+    if name not in c:
+        c[name] = default() if default else {}
+    return c[name]
+
+
 
 
 def time_geometry(model, span, W):
@@ -955,15 +121,16 @@ def time_geometry(model, span, W):
     first = model.get("first") or (model["pts"][0]["t"] if model["pts"] else now)
     pts, gaps, missing = model["pts"], model["gaps"], model.get("missing") or ()
     key = (W, now, first, span, model.get("pts_v"))
-    hit = _GEO.get(key) if model.get("pts_v") is not None else None
+    geo = view_cache(model, "geo")   # (W, now, first, span, pts_v) -> (pts, gaps, missing, (f, finv, cols))
+    hit = geo.get(key) if model.get("pts_v") is not None else None
     if hit and hit[0] is pts and hit[1] is gaps and hit[2] is missing:
         return hit[3]
     f, finv = mapper(now, first, SPANS[span])
     out = (f, finv, columns(pts, gaps, f, finv, W, now, first, missing))
     if model.get("pts_v") is not None:
-        if len(_GEO) >= 16:
-            _GEO.clear()
-        _GEO[key] = (pts, gaps, missing, out)
+        if len(geo) >= 16:
+            geo.clear()
+        geo[key] = (pts, gaps, missing, out)
     return out
 
 
@@ -1008,20 +175,6 @@ def columns(pts, gaps, f, finv, W, now, first=None, missing=()):
                     break
             cols[c] = ("data", near) if near else ("none", None)
     return cols
-
-
-def _lt(t):
-    return time.localtime(t)
-
-
-def day_label(t):
-    lt = _lt(t)
-    return "%s %d" % (DAYS[lt.tm_wday], lt.tm_mday)
-
-
-def hhmm(t):
-    lt = _lt(t)
-    return "%02d:%02d" % (lt.tm_hour, lt.tm_min)
 
 
 def day_hhmm(t):
@@ -1201,10 +354,6 @@ def gfmt(v):
     return "%dG" % int(round(v)) if abs(v - round(v)) < 0.05 else "%.1fG" % v
 
 
-def _gb(x):
-    return x if isinstance(x, (int, float)) else 0.0
-
-
 # ------------------------------------------------------------------ row 0 and the readings
 def capsule(model):
     """(text, role): the verdict's words (capsule_rv)."""
@@ -1212,10 +361,6 @@ def capsule(model):
 
 
 # ------------------------------------------------------------------ four resources (M6–M8 and T4a: 02 §3.7, §3.8)
-# Behind the resources switch (`"resourcesUI": true` in top.json; the app's resourcesUI): model["rv"] is then
-# {"sel": [...], "focus": ...}, the resources shown and the one with the plot. The selection, the tiles' words and
-# the agent's colour are the app's too, held together by tools/vectors/chart.json.
-RESOURCES = ("memory", "cpu", "gpu", "disk", "net")     # tile order; the network from 1.15 (NET D-N17)
 RES_WORDS = {"memory": "Memory", "cpu": "CPU", "gpu": "GPU", "disk": "Disk", "net": "Network"}
 RES_SHORT = {"memory": "Mem", "cpu": "CPU", "gpu": "GPU", "disk": "Disk", "net": "Net"}   # a small row's gutter
 # w for the network: n is the next machine (04 §3.10; NET 12.16)
@@ -1223,18 +368,6 @@ RES_KEYS = {"m": "memory", "c": "cpu", "g": "gpu", "d": "disk", "w": "net"}
 # blue, teal, violet, magenta (02 §3.4); the network navy (light) and steel blue (dark), chosen with the dataviz
 # validator in N4 against the four, the six agent colours, red, amber and the memory chart's grey and orange
 RES_HUE = {"memory": "app", "cpu": "r0", "gpu": "r1", "disk": "r2", "net": "r7"}
-AGENT_ROLES = ("g0", "g1", "g2", "g3", "g4", "g5")
-AGENT_SLOTS = len(AGENT_ROLES)
-
-
-def agent_index(agent):
-    """Reservation.agentIndex: the palette slot a lease or record carries (02 §3.8.2), or -1 for "agent
-    not known" (gray): a key of 8 hex digits and a slot 0–5, or nothing."""
-    if not isinstance(agent, dict) or not isinstance(agent.get("key"), str) or len(agent["key"]) != 8 \
-            or any(c not in "0123456789abcdef" for c in agent["key"]):
-        return -1
-    sl = agent.get("slot")
-    return sl if isinstance(sl, int) and not isinstance(sl, bool) and 0 <= sl < AGENT_SLOTS else -1
 
 
 def available(s):
@@ -1244,51 +377,6 @@ def available(s):
     net = isinstance(s, dict) and isinstance(s.get("net"), dict)
     return [r for r in RESOURCES if not (r == "gpu" and isinstance(s, dict) and s.get("gpu") == []) and
             (r != "net" or net)]
-
-
-def selection_shown(sel, focus, avail):
-    """(the resources drawn, in tile order; the focus) for a remembered selection: one that is not
-    available is skipped, not forgotten; an unavailable focus gives way to the first shown, and an
-    empty selection is Memory alone (02 §3.7.9)."""
-    shown = [r for r in RESOURCES if r in sel and r in avail]
-    if not shown:
-        shown = ["memory"]
-    return shown, focus if focus in shown else shown[0]
-
-
-def selection_apply(sel, focus, gesture, res, avail):
-    """Selection.apply (02 §3.7.2): a gesture on a tile. gesture: "click" (m c g d), "cmd" (M C G D, a
-    ⌘-click), "shift" (a ⇧-click). Returns (selection, focus, outcome): "changed", "callout" (a click
-    on the focus shown alone), "refused" (the last resource shown can't be removed) or "none". The
-    focus moves only by a plain click, or to the next shown resource (wrapping) when it is removed."""
-    shown, focus = selection_shown(sel, focus, avail)
-    if res not in avail:
-        return shown, focus, "none"
-    if gesture == "click":
-        if res != focus:
-            return [res], res, "changed"
-        return ([focus], focus, "changed") if len(shown) > 1 else (shown, focus, "callout")
-    if gesture == "cmd":
-        if res not in shown:
-            return [r for r in RESOURCES if r in shown or r == res], focus, "changed"
-        if res != focus:
-            return [r for r in shown if r != res], focus, "changed"
-        if len(shown) == 1:
-            return shown, focus, "refused"
-        i = shown.index(res)
-        return [r for r in shown if r != res], shown[(i + 1) % len(shown)], "changed"
-    if gesture == "shift":
-        if res == focus:
-            return shown, focus, "none"
-        order = [r for r in RESOURCES if r in avail]
-        a, b = sorted((order.index(focus), order.index(res)))
-        out = [r for r in RESOURCES if r in shown or r in order[a:b + 1]]
-        return out, focus, "changed" if out != shown else "none"
-    return shown, focus, "none"
-
-
-def num_or_none(x):
-    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
 
 
 def fit_mid(text, n, g=None):
@@ -1307,283 +395,7 @@ def fit_mid(text, n, g=None):
     return "".join(head) + (g or GLYPHS["unicode"])["ell"][:1] + "".join(tail)
 
 
-def mid_fit(text, n):
-    """A name shortened in its middle to n characters, keeping its start and its end (02 §3.4.2)."""
-    text = str(text)
-    if len(text) <= n:
-        return text
-    a = (n - 1 + 1) // 2
-    return text[:a] + "…" + text[len(text) - (n - 1 - a):]
-
-
-def tile_pool(s):
-    """The pool the Disk tile shows: the one that holds the home folder or the temp directory, else the
-    first watched one, else the first; None for a sample without `disks` (the tile reads disk_free_gb)."""
-    pools = [d for d in (s.get("disks") if isinstance(s.get("disks"), list) else []) if isinstance(d, dict)
-             and num_or_none(d.get("free_gb")) is not None]
-    for want in (lambda d: any(r in ("home", "tmp") for r in (d.get("roles") if isinstance(d.get("roles"), list) else [])),
-                 lambda d: d.get("watch") is True, lambda d: True):
-        for d in pools:
-            if want(d):
-                return d, pools
-    return None, pools
-
-
-def _busiest(rows, key):
-    """The biggest consumer by name: rows grouped by app (`g`, else the name), summed."""
-    tot, order = {}, []
-    for x in rows if isinstance(rows, list) else []:
-        if isinstance(x, dict) and num_or_none(x.get(key)) is not None:
-            name = str(x.get("g") or x.get("name") or "")
-            if name and name not in tot:
-                order.append(name)
-            tot[name] = tot.get(name, 0.0) + x[key]
-    best = max(order, key=lambda k: tot[k], default=None)
-    return best
-
-
-VIEW_TILE = ("reading", "short", "flag", "level", "top", "meter", "note", "full")
-
-
-def view_block(s, recent=None):
-    """current.json's `view` (PARITY-1, 1.16.0): the capsule and every tile's words for a sample, computed once by the
-    logger (and by a mirror's sync for another machine) instead of by each program: {"v": 1, "capsule": {text, level,
-    memory, disk, network}, "tiles": {resource: VIEW_TILE's fields}}. What only a viewer knows stays the viewer's: the
-    queue counts (the ledger's waiting_on) and the "metered?" hint for the network."""
-    import oomph
-    cap = oomph.capsule(s)
-    t = tiles(s, cap, {}, recent, False)
-    return {"v": 1, "capsule": cap, "tiles": {r: {k: x[k] for k in VIEW_TILE if k in x} for r, x in t.items()}}
-
-
-STALL_WARN = (10, 5)   # a Linux machine's stall that warns: some, full (% of 10 s); oomph_linux.P's, held by linuxvectors
-
-
-def linux_memory(s, t, used, ram, groups):
-    """A Linux machine's Memory tile (gap G3, 1.13.3; in the view block since PARITY-6, 1.16.0): the eight tiles'
-    words move into it. The RAM (or the cgroup's limit) with its decimal, the biggest group by its Linux name (none
-    where the logger sees only its own processes), and "stalled" in the flag slot where tasks wait for memory as the
-    stall tile turns red (linux_tiles) and no graver flag is there."""
-    d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
-    m = d.get("machine") if isinstance(d.get("machine"), dict) else {}
-    ms = m.get("measures") if isinstance(m.get("measures"), dict) else {}
-    t["reading"] = "%.1f / %.1f GB" % (used, ram)
-    seen = d.get("all_procs") is not False and ms.get("all_procs") is not False
-    name = next((str(x.get("name")) for x in groups if isinstance(x, dict) and x.get("name")), None)
-    t["top"] = linux_group(name) if seen and name else None
-    p = s.get("psi") if isinstance(s.get("psi"), dict) else {}
-    some, full = num_or_none(p.get("mem_some")), num_or_none(p.get("mem_full")) or 0.0
-    if t["flag"] is None and m.get("kind") not in ("desktop", "laptop") and ms.get("psi") is not False \
-            and some is not None and (some >= STALL_WARN[0] or full >= STALL_WARN[1]):
-        t["flag"] = "stalled"
-
-
-def tiles(s, cap, waiting=None, recent=None, hint=False):
-    """Tile.facts (02 §3.4.1): what each tile says for a sample. `cap`: oomph.capsule of it (the
-    memory and disk levels); `waiting`: waiting_on of the ledger; `recent` and `hint`: the network's (net_tile).
-    {resource: {"reading", "short" (where five tiles leave too little room, NET 12.15), "flag" (the one
-    flag slot: "critical", "tight", "low", "+1 critical", "+1 low", "throttled", "busy", the network's metered
-    words, or None), "level" (2 red, 1 amber, 0 quiet), "queue" (requests waiting for it), "top" (the biggest
-    consumer), "note" (the network's line 4 in place of it), "meter" (0…1, a tank for Disk), "full" (the GPU figure
-    is at full speed)}}. The word "waiting" is the renderer's: a queue shows as "n waiting" alone, or after a flag
-    of rank 1 to 6."""
-    waiting = waiting or {}
-    out = {}
-    ram = num_or_none(s.get("ram_gb")) or 0.0
-    used = sum(num_or_none(s.get(k)) or 0.0 for k in ("app_gb", "wired_gb", "compressed_gb"))
-    lv = cap.get("memory", 0)
-    groups = s.get("groups") if isinstance(s.get("groups"), list) else []
-    out["memory"] = {"reading": "%.1f / %.0f GB" % (used, ram), "short": "%.1f/%.0f GB" % (used, ram),
-                     "meter": used / ram if ram else 0.0,
-                     "flag": "critical" if lv == 2 else "tight" if lv == 1 else None, "level": lv,
-                     "top": next((str(x.get("name")) for x in groups if isinstance(x, dict) and x.get("name")), None)}
-    if s.get("os") == "linux":
-        linux_memory(s, out["memory"], used, ram, groups)
-    c = s.get("cpu") if isinstance(s.get("cpu"), dict) else {}
-    n, busy = num_or_none(c.get("n")), num_or_none(c.get("busy"))
-    flag = "throttled" if (num_or_none(c.get("therm")) or 0) >= 2 else "busy" if n and busy is not None and busy >= 0.9 * n \
-        else None
-    out["cpu"] = {"reading": "%.1f / %d cores" % (busy, n) if n and busy is not None else "–",
-                  "short": "%.1f/%d" % (busy, n) if n and busy is not None else None,
-                  "meter": busy / n if n and busy is not None else 0.0, "flag": flag, "level": 0,
-                  "top": _busiest(s.get("top_cpu"), "cpu")}
-    gl = s.get("gpu") if isinstance(s.get("gpu"), list) else []
-    g = gl[0] if gl and isinstance(gl[0], dict) else {}
-    util, mem, full = num_or_none(g.get("util")), num_or_none(g.get("mem_gb")), g.get("src") == "ioreport"
-    reading = "–"
-    if util is not None:
-        reading = "%.0f %%%s" % (util, "" if full else " busy") + (" · %.1f GB" % mem if mem is not None else "")
-    out["gpu"] = {"reading": reading, "short": "%.0f %%" % util if util is not None else None,
-                  "meter": util / 100.0 if util is not None else 0.0, "full": full,
-                  "flag": "busy" if full and util is not None and util >= 90 else None, "level": 0,
-                  "top": _busiest(s.get("top_gpu"), "gpu")}
-    d, pools = tile_pool(s)
-    free = num_or_none(d.get("free_gb")) if d else num_or_none(s.get("disk_free_gb"))
-    dl = cap.get("disk", 0)
-    flag = "critical" if dl == 2 else "low" if dl == 1 else None
-    if flag is None:
-        others = [p.get("level") for p in pools if p is not d and p.get("watch") is True]
-        k = sum(1 for x in others if x == "critical")
-        if k:
-            flag, dl = "+%d critical" % k, 2
-        elif any(x == "low" for x in others):
-            flag, dl = "+%d low" % sum(1 for x in others if x == "low"), 1
-    reading = "–" if free is None else "%.0f GB free" % free
-    if d is not None and len(pools) > 1:
-        reading += " · " + mid_fit(d.get("name") or d.get("id") or "?", 12)
-    total = num_or_none(d.get("total_gb")) if d else None
-    out["disk"] = {"reading": reading, "short": "–" if free is None else "%.0f GB" % free,
-                   "meter": min(1.0, free / total) if free is not None and total else 0.0,
-                   "flag": flag, "level": dl, "top": _busiest(s.get("top_io"), "w")}
-    out["net"] = net_tile(s, recent, hint)
-    for r in RESOURCES:
-        out[r]["queue"] = int(waiting.get(r, 0))
-    return out
-
-
-def flag_text(t, g=None, short=False):
-    """The flag slot's words (02 §3.4.1): a flag of rank 1 to 6 keeps the queue after it ("critical ◻2");
-    a queue alone is "n waiting" (it outranks busy), or `short` "◻n" where a tile is narrow, where the network's
-    metered words also drop "metered · " (NET 12.15)."""
-    box = (g or GLYPHS["unicode"]).get("queue", "◻")
-    f, q = t.get("flag"), t.get("queue") or 0
-    if short and f and f.startswith("metered · "):
-        f = f[len("metered · "):]
-    if q and (f is None or f == "busy"):
-        return "%s%d" % (box, q) if short else "%d waiting" % q
-    if f and q:
-        return "%s %s%d" % (f, box, q)
-    return f or ""
-
-
 # ------------------------------------------------------------------ the network (NET N4, 1.15: 12.15, 12.16)
-NET_STALE_X = 1.1       # this machine alone above its line's figure by this much: the figure is stale (oomph_traffic)
-NET_QUOTA_X = 0.1       # under this share of a metered cap left the network warns (oomph_traffic.QUOTA_X)
-
-
-def mbps(x):
-    """Mbit/s as the tiles say them (oomph_traffic._mb): 212, 41, 8.1, 0.4."""
-    return "%.0f" % x if x >= 10 else "%.1f" % x
-
-
-def _fig(x, lo, hi):
-    x = num_or_none(x)
-    return x if x is not None and lo <= x <= hi else None
-
-
-def net_rate(nb, k):
-    """A net block's rate `k` (down_mbps, up_mbps): a finite Mbit/s 0 … 1e6 or None (another logger's figures)."""
-    return _fig(nb.get(k), 0, 1e6) if isinstance(nb, dict) else None
-
-
-def net_pools(s):
-    """(down, up, quota): what a sample's pools say about its network (current.json; a mirror's from 1.15), each a
-    dict of checked numbers or None. down and up exist while the line has a figure (D-N3): {"cap", "margin",
-    "reserved", "busy" (its level is busy)}; quota while the network is metered: {"cap", "used"} in GB."""
-    pools = s.get("pools") if isinstance(s, dict) and isinstance(s.get("pools"), dict) else {}
-    out = []
-    for k in ("net.down", "net.up"):
-        P = pools.get(k) if isinstance(pools.get(k), dict) else {}
-        cap = _fig(P.get("cap"), 0.5, 1e5)
-        out.append(None if cap is None else {"cap": cap, "margin": _fig(P.get("margin"), 0, cap) or 0.0,
-                                             "reserved": _fig(P.get("reserved"), 0, 1e6) or 0.0,
-                                             "busy": P.get("level") == "busy"})
-    q = pools.get("net.quota") if isinstance(pools.get("net.quota"), dict) else {}
-    cap, used = _fig(q.get("cap"), 0.1, 1e5), _fig(q.get("used"), 0, 1e6)
-    out.append({"cap": cap, "used": used} if cap is not None and used is not None else None)
-    return tuple(out)
-
-
-def net_stale(down, up, recent):
-    """The stale-figure hint (D-N8, 12.8; oomph_traffic.stale): (direction, seen, figure) when the mean of the last three
-    samples is above NET_STALE_X × the line's figure, else None. `recent`: [(down_mbps, up_mbps, flows, key)] oldest
-    first; all three must have told the LAN from the internet (`flows`): a total alone holds the LAN's traffic too; and
-    all three must be on one network (`key`, net_key; a bucket over a change is NET_MIXED): after a move from a fast
-    line to a slower one the fast line's samples say nothing about the slow one's figure (oomph_traffic.stale). A
-    remote tab's samples name no network (its key stays home, oomph.FULL_BLOCKS): there every mark is 0, and for three
-    samples after a move the hint may still read the network before."""
-    rows = list(recent or [])[-3:]
-    if len(rows) < 3 or not all(r[2] is True for r in rows):
-        return None
-    keys = {r[3] if len(r) > 3 else 0 for r in rows}
-    if len(keys) > 1 or NET_MIXED in keys:
-        return None
-    for i, P in ((0, down), (1, up)):
-        v = [r[i] for r in rows if _fig(r[i], 0, 1e6) is not None]
-        if P and len(v) == 3 and sum(v) / 3 > NET_STALE_X * P["cap"]:
-            return ("down" if i == 0 else "up", round(sum(v) / 3, 1), P["cap"])
-    return None
-
-
-def net_names_top(rows):
-    """The busiest name of net_names (by down + up; a tie keeps the earlier row)."""
-    best, most = None, -1.0
-    for x in rows if isinstance(rows, list) else []:
-        if not isinstance(x, dict) or not isinstance(x.get("name"), str) or not x["name"]:
-            continue
-        v = (_fig(x.get("down"), 0, 1e6) or 0.0) + (_fig(x.get("up"), 0, 1e6) or 0.0)
-        if v > most:
-            best, most = x["name"][:200], v
-    return best
-
-
-def net_tile(s, recent=None, hint=False):
-    """The Network tile (12.15): ↓ and ↑ now in Mbit/s (the unit is the tooltip's and the legend's), "offline" without
-    an interface; the meter the download against the line's figure (no fill without one); the flag slot "metered ·
-    12/20 GB", "1.8 GB left" (amber, under 10 % of the cap), "busy" (the logger's level); line 4 (`note`, in place of
-    the busiest name): the stale hint "seen 940 > 500", "metered?" (`hint`: the app's, from the system), or "line not
-    tested". `recent`: as net_stale."""
-    nb = s.get("net") if isinstance(s, dict) and isinstance(s.get("net"), dict) else None
-    down, up, quota = net_pools(s)
-    d, u = net_rate(nb, "down_mbps"), net_rate(nb, "up_mbps")
-    if nb is None:
-        reading = "–"
-    elif not (isinstance(nb.get("if"), str) and nb["if"]):
-        reading = "offline"
-    else:
-        reading = "↓%s ↑%s" % ("–" if d is None else mbps(d), "–" if u is None else mbps(u))
-    t = {"reading": reading, "short": reading, "meter": min(1.0, d / down["cap"]) if down and d is not None else 0.0,
-         "flag": None, "level": 0, "top": net_names_top(s.get("net_names")) if isinstance(s, dict) else None,
-         "note": None, "full": False}
-    if quota:
-        left = quota["cap"] - quota["used"]
-        if left < NET_QUOTA_X * quota["cap"]:
-            t["flag"], t["level"] = "%.1f GB left" % max(0.0, left), 1
-        else:
-            t["flag"] = "metered · %s/%s GB" % (mbps(quota["used"]), mbps(quota["cap"]))
-    elif (down and down["busy"]) or (up and up["busy"]):
-        t["flag"] = "busy"
-    st = net_stale(down, up, recent)
-    if st:
-        t["note"] = "seen %s%s > %s" % ("" if st[0] == "down" else "↑", mbps(st[1]), mbps(st[2]))
-    elif hint and not quota:
-        t["note"] = "metered?"
-    elif nb is not None and isinstance(nb.get("if"), str) and nb["if"] and not down and not up:
-        t["note"] = "line not tested"
-    return t
-
-
-def net_top(points, caps=()):
-    """The Network chart's Mbit/s scale (the app's): net_scale over the line's figures and the busiest moment of
-    `points` in either direction, the busiest of each point where it has one (PARITY-8: three derivations before)."""
-    peak = max([max(p.get("ndp") or p.get("nd") or 0.0, p.get("nup") or p.get("nu") or 0.0) for p in points] + [0.0])
-    return net_scale(max([c or 0.0 for c in caps] + [peak]))
-
-
-def axis_start(oldest, first_point, now):
-    """TimeAxis.start: the oldest of another machine's reported oldest sample and the first point loaded; the first
-    point alone for this Mac (no oldest), now without either. `oomph top` gets the same start for a mirror from the
-    not-received stretches, which begin at that oldest sample (mirror_gaps)."""
-    if oldest is None:
-        return now if first_point is None else first_point
-    return oldest if first_point is None else min(oldest, first_point)
-
-
-def net_scale(top):
-    """The network chart's scale (12.15): 0 to the first 1, 2, 5 × 10ⁿ Mbit/s at or above `top`, at least 1."""
-    top = max(num_or_none(top) or 0.0, 1.0)
-    e = 10 ** math.floor(math.log10(top))
-    return next(m * e for m in (1, 2, 5, 10) if m * e >= top - 1e-9)
 
 
 def capsule_rv(model):
@@ -1802,14 +614,6 @@ def machine_sentence(t, v, model):
 
 
 MIDDOT = "·"
-# The ASCII glyph set's punctuation, applied by Frame.put to every text (VIEW-5): one cell for one cell, so widths
-# measured before the put stay right. ↓ ↑: the network (12.16); the rest: every CP437_WORDS key, in plain ASCII.
-ASCII_WORDS = {ord(k): v for k, v in {
-    "·": "-", "…": "~", "“": '"', "”": '"', "‘": "'", "’": "'", "›": ">", "‹": "<", "–": "-", "—": "-", "×": "x",
-    "↓": "v", "↑": "^", "→": ">", "←": "<", "▲": "^", "▼": "v", "▴": "^", "▾": "v", "≈": "~", "●": "*", "○": "o",
-    "◦": "o", "◐": "o", "◆": "*", "◻": "#", "■": "#", "⊘": "o", "↻": "~", "╭": "+", "╮": "+", "╰": "+", "╯": "+",
-    "╱": "/", "┊": "|", "┃": "|", "│": "|", "─": "-", "╌": "-", "‾": "-", "▁": "_", "▂": "_", "▃": "_", "▄": "_",
-    "▅": "#", "▆": "#", "▇": "#", "█": "#", "▣": "#"}.items()}
 
 
 def state_words(t, v):
@@ -2039,134 +843,12 @@ def machine_line(fr, y, model, caps, g):
         fr.rput(W - 2, y, right, "faint")
 
 
-def mirror_gaps(no_data, have, gone, oldest, now, down):
-    """MachineStore.mirrorGaps (01 §3.5, §5.7): (the no-data stretches inside the coverage map,
-    the stretches not received with their kind). Outside the map, from the remote's oldest sample
-    (or the first covered moment) to now, a stretch the remote no longer keeps is `gone`, the one
-    that reaches now while the link is down `not_connected`, every other `not_received`. While the
-    link is up the youngest stretch counts only once it is longer than a chart's gap. Every list is
-    sorted and merged first and then walked once (sync.json may hold a megabyte of spans)."""
-    no_data, have, gone = _merged(no_data), _merged(have), _merged(gone)
-    nd, i, j = [], 0, 0
-    while i < len(no_data) and j < len(have):
-        a, b = max(no_data[i][0], have[j][0]), min(no_data[i][1], have[j][1])
-        if b > a:
-            nd.append((a, b))
-        if no_data[i][1] < have[j][1]:
-            i += 1
-        else:
-            j += 1
-    if not have:
-        return nd, [(oldest if oldest is not None else now - KEEP_DAYS * 86400, now,
-                     "not_connected" if down else "not_received")]
-    first = min(have[0][0], gone[0][0] if gone else have[0][0], oldest if oldest is not None else have[0][0])
-    at, holes, out = first, [], []
-    for a, b in have:
-        if a > at:
-            holes.append((at, a))
-        at = max(at, b)
-    if now - at > (0 if down else GAP_S):
-        holes.append((at, now))
-    k = 0
-    for a, b in holes:
-        x = a
-        while k < len(gone) and gone[k][1] <= x:
-            k += 1
-        while k < len(gone) and gone[k][0] < b:
-            ga, gb = gone[k]
-            if ga > x:
-                out.append((x, ga, "not_received"))
-            out.append((max(ga, x), min(gb, b), "gone"))
-            x = min(gb, b)
-            if gb > b:              # it reaches into the next hole
-                break
-            k += 1
-        if b > x:
-            out.append((x, b, "not_connected" if down and b >= now - 1 else "not_received"))
-    return nd, out
-
-
-def _merged(spans):
-    """Spans sorted by start, overlapping and touching ones joined."""
-    out = []
-    for a, b in sorted(spans):
-        if out and a <= out[-1][1]:
-            out[-1][1] = max(out[-1][1], b)
-        else:
-            out.append([a, b])
-    return [(a, b) for a, b in out]
-
-
 def free_word(cur):
     """What the header calls the memory left: "free" on a Mac, "avail" on Linux (03 §5.2: MemAvailable)."""
     return "avail" if (cur or {}).get("linux") is not None else "free"
 
 
-def stall_pct(x):
-    """A stall figure as the app's LinuxTab.pct writes it: one decimal under 10 %, whole numbers above."""
-    return "%.1f %%" % x if x < 9.95 else "%.0f %%" % x
-
-
-def linux_group(name):
-    """A Linux group's name as a tile shows it (03 §3.9 state 7, LinuxTab.groupName): a container's program
-    first and its runtime after it ("nginx · docker"), cut in the middle beyond 22 characters."""
-    m = re.match(r"^(docker|podman|pod):[^ ]+ \((.+)\)$", name)
-    return mid_fit("%s · %s" % (m.group(2), m.group(1)) if m else name, 22)
-
-
-def linux_tiles(c, g):
-    """A Linux machine's eight tiles (03 §3.9's matrix, as LinuxTab.tiles in the app): App, Available (or
-    Compressed where memory is compressed), Kernel, the RAM with its decimal (or the container's limit),
-    swap (or zram where it is the only swap), free disk, stall time on a server (Idle on a desktop, what
-    is available where PSI is off), the biggest group. Each (value, label, one-row label, width, priority,
-    role of the value)."""
-    f = c["linux"]
-    avail = c["free"]
-    out = [("%.1f GB" % c["app"], "App memory", "App", 12, 0, "fg")]
-    out.append(("%.1f GB" % c["comp"], "Compressed", "Compressed", 12, 1, "fg") if f["comp"] else
-               ("%.1f GB" % avail, "Available", "avail", 12, 1, "fg"))
-    out.append(("%.1f GB" % c["wired"], "Kernel", "Kernel", 9, 2, "fg"))
-    out.append(("%.1f GB" % c["ram"], "Memory limit" if f["cgroup"] else "RAM total", "limit" if f["cgroup"] else "RAM", 12, 4,
-                "fg"))
-    if f["zram_only"]:
-        z = f.get("zram")
-        out.append(("%.1f / %.1f GB" % z if z else g["dash"], "zram / size", "zram", 13, 3, "fg"))
-    else:
-        out.append(("%.1f / %.0f GB" % (c["swap"], c["swap_total"]), "Swap / size", "swap", 13, 3, "fg"))
-    out.append(("%.0f GB" % c["disk"], "Free disk", "disk free", 11, 5, "fg"))
-    if f["desktop"]:
-        idle = c.get("idle")
-        out.append((g["dash"] if idle is None else "%d min" % (idle // 60) if idle >= 120 else "%d s" % idle,
-                    "Idle", "idle", 7, 6, "fg"))
-    elif f["psi"]:
-        v = stall_pct(f["some"]) + (" +" + stall_pct(f["limit"]) if f["limit"] >= 0.05 else "")
-        out.append((v, "Stalled", "stalled", 9 if f["limit"] < 0.05 else 16, 6,
-                    "crit" if f["some"] >= STALL_WARN[0] or f["full"] >= STALL_WARN[1] else "fg"))
-    else:
-        share = f["free_pct"] if f["free_pct"] is not None else (100 * avail / c["ram"] if c["ram"] else 0)
-        out.append(("%.0f %%" % share, "of RAM available", "of RAM avail", 12, 6, "fg"))
-    if not f["all_procs"]:
-        out.append((g["dash"], "#1 not visible", "", 18, 7, "fg"))
-    elif c.get("groups"):
-        name, gb, _ = c["groups"][0]
-        out.append(("%.1f GB" % gb, "#1 " + linux_group(name), "", 18, 7, "fg"))
-    return out
-
-
-def series_words(cur):
-    """The memory series as this machine has them, bottom to top, (name, role): a Mac's four; on Linux Kernel
-    for Wired (the same field), and only the series the machine has (03 §3.9: no Compressed without zram or
-    zswap, no Swap without swap: a swap total, swap in use or a swap file, as LinuxTab.Facts in the app)."""
-    f = (cur or {}).get("linux")
-    if f is None:
-        return SERIES_WORDS
-    sw = (cur.get("swap_total") or 0) > 0 or (cur.get("swap") or 0) > 0 or (f.get("swapfiles") or 0) > 0
-    return tuple(x for x in (("Kernel", "wired"), ("App", "app"), ("Compressed", "comp"), ("Swap", "swap"))
-                 if (x[1] != "comp" or f["comp"]) and (x[1] != "swap" or sw))
-
-
 # ------------------------------------------------------------------ the chart
-SERIES_WORDS = (("Wired", "wired"), ("App", "app"), ("Compressed", "comp"), ("Swap", "swap"))
 LEGEND_ORDER = ("away", "no data", "incident")       # as drawn, left to right
 LEGEND_YIELD = ("away", "incident", "no data")       # what gives way, first to last
 LEGEND_ORDER_MISS = ("away", "no data", "not received", "incident")
@@ -2533,9 +1215,6 @@ def plot_geometry(model, span, W, hold=None):
     return f, finv, cols, top, new
 
 
-_PLOT = {}          # the last plot drawn: its key and its cells (04 §4.8: "rasters are cached")
-
-
 def draw_plot(fr, x0, y0, W, H, model, ui, caps, g):
     """The plot, from the raster of the frame before when nothing it draws has changed: the same
     points, gaps, incidents, span, size, y hold and style, and "now" in the same column (a minute on
@@ -2549,14 +1228,15 @@ def draw_plot(fr, x0, y0, W, H, model, ui, caps, g):
     key = (pv, len(model["pts"]), tuple(model["gaps"]), tuple(model.get("missing") or ()), model.get("first"), model.get("ram"),
            tuple((i["start"], i["open"]) for i in model["incidents"]), ui["span"], W, H, x0, y0, held, epoch,
            caps.color, caps.glyphs, caps.theme, fr.ascii_only)
-    hit = _PLOT.get("key") == key
+    plot = view_cache(model, "plot")   # the last plot drawn: its key and its cells (04 §4.8: "rasters are cached")
+    hit = plot.get("key") == key
     if hit:
-        for dy, row in enumerate(_PLOT["cells"]):
+        for dy, row in enumerate(plot["cells"]):
             fr.c[y0 + dy][x0:x0 + len(row)] = [list(c) for c in row]
-        fr.yhold = _PLOT["yhold"]
-        return _PLOT["gridcols"]
+        fr.yhold = plot["yhold"]
+        return plot["gridcols"]
     gridcols = _draw_plot(fr, x0, y0, W, H, model, ui, caps, g)
-    _PLOT.update(key=key, gridcols=gridcols, yhold=fr.yhold,
+    plot.update(key=key, gridcols=gridcols, yhold=fr.yhold,
                  cells=[[tuple(c) for c in fr.c[y0 + dy][x0:min(x0 + W + 5, fr.w)]] for dy in range(H + 1)])
     return gridcols
 
@@ -2662,34 +1342,20 @@ def _draw_plot(fr, x0, y0, W, H, model, ui, caps, g):
     return gridcols
 
 
-_RBLOCKS = {"res": None, "bands": {}}   # the reservations the blocks are of, and (resource, pool, 10 s) → blocks
-
-
 def band_blocks(model, k):
     """The blocks of band k (stack_reservations over what holds k; the Disk band: the tile's pool), kept while the
     model's reservations are the same list (they are reloaded as a new one) and for at most 10 s of its clock,
     as the memory blocks are kept between reloads. The cache holds the list itself and compares by identity: a
     reloaded list can never be taken for the one before it (an id alone can be reused once that one is freed)."""
     res, pool = model["res"], rv_pool(model) if k == "disk" else None
-    c = _RBLOCKS
+    c = view_cache(model, "rblocks", lambda: {"res": None, "bands": {}})   # the reservations the blocks are of,
+    # and (resource, pool, 10 s) → blocks
     if c["res"] is not res or len(c["bands"]) > 16:
         c["res"], c["bands"] = res, {}
     key = (k, pool, int(model["now"] // 10))
     if key not in c["bands"]:
         c["bands"][key] = stack_reservations([r for r in res if holds(r, k, pool, band=True)], model["now"], k)
     return c["bands"][key]
-
-
-def band_top(tallest, k, line=None):
-    """Reservation.bandTop: a band's scale, the first round figure at or above its tallest stack in view; GB of
-    disk go on in steps up to 64 TB; the network's what the line has to share (`line`: its figure less the margin,
-    NET 12.15: a block's height is got / (cap − margin)), else net_scale's steps."""
-    if k == "net":
-        return line if num_or_none(line) is not None and line >= max(tallest, 1.0) else net_scale(tallest)
-    if k == "disk" and tallest > 256:
-        return next((t for t in (384, 512, 768, 1024, 1536, 2048, 3072, 4096, 8192, 16384, 32768, 65536)
-                     if t >= tallest), tallest)
-    return strip_top(tallest)
 
 
 def band_scale(top, k):
@@ -2788,190 +1454,6 @@ def draw_strip(fr, x0, y0, W, H, model, ui, caps, g, gridcols=(), kind=None, lab
 
 
 # ------------------------------------------------------------------ the lists
-def _queue_key(r):
-    """Where a waiting reservation stands: its place in the ledger's list of leases (a queued request
-    that grows moves to the back), the request time where that is not known."""
-    q = r.get("queue")
-    return (q is None, q if isinstance(q, int) else 0, r["requested"], r["key"])
-
-
-def ordered_res(res, flags_first=False):
-    """Waiting first (the queue, head on top), then grants by time left, soonest first (a grant
-    without a ttl last), then finished ones newest first: whatever a short list cuts off is never
-    the reservation that explains why an agent waits. With `flags_first` (the resources on, 02 §3.4.6)
-    a grant with an `over` or `idle` flag comes before them all. The live part is the app's order too
-    (Reservation.listOrder; roadmap C13), held to it by tools/vectors/chart.json."""
-    live = [r for r in res if r.get("ended") is None]
-    waiting = sorted([r for r in live if r.get("granted") is None], key=_queue_key)
-    granted = sorted([r for r in live if r.get("granted") is not None],
-                     key=lambda r: (r.get("expires") is None, r.get("expires") or 0, r["requested"], r["key"]))
-    if flags_first:
-        flagged = [r for r in granted if r.get("flags")]
-        waiting = flagged + waiting
-        granted = [r for r in granted if not r.get("flags")]
-    done = sorted([r for r in res if r.get("ended") is not None], key=lambda r: (-r["ended"], r["key"]))
-    return waiting, granted, done
-
-
-def short_duration(sec):
-    """MemoryChart.shortDuration: '17m', '1h05', '2h' (a time left, in the strip and the list)."""
-    m = max(int(math.floor(sec / 60.0 + 0.5)), 0)
-    return "%dm" % m if m < 60 else "%dh" % (m // 60) if m % 60 == 0 or m >= 600 else "%dh%02d" % (m // 60, m % 60)
-
-
-def amt_g(x):
-    """'6G', '2.5G': GB in a row (no ".0")."""
-    return "%dG" % int(round(x)) if abs(x - round(x)) < 0.05 else "%.1fG" % x
-
-
-def cores_words(x):
-    """'1 core', '6 cores', '2.5 cores' (one decimal, as printf rounds it; no ".0")."""
-    t = "%.1f" % x
-    t = t[:-2] if t.endswith(".0") else t
-    return t + (" core" if t == "1" else " cores")
-
-
-def amounts_text(r, pool=None):
-    """Reservation.amountsText (02 §3.8.5): every amount of a row as text, "5G · 6 cores · 20G disk"; disk space on
-    another pool than the tile's is named ("300G Scratch")."""
-    parts = []
-    if r.get("mem", True):
-        parts.append(amt_g(r["segments"][-1][1]))
-    if r.get("cpu") is not None:
-        parts.append(cores_words(r["cpu"]))
-    if r.get("disk") is not None:
-        other = pool is not None and r.get("pool") not in (None, pool)
-        parts.append(amt_g(r["disk"]) + " " + (mid_fit(r.get("pool_name") or r.get("pool"), 12) if other else "disk"))
-    return " · ".join(parts + gpu_amounts(r) + net_amounts(r)) or "–"
-
-
-def gpu_amounts(r):
-    """The GPU's amounts of a row (1.15.4): "18G VRAM gpu1" (a card's memory, the card it was granted on), "GPU 60 %"."""
-    out = []
-    if r.get("vram") is not None:
-        out.append(amt_g(r["vram"]) + " VRAM" + (" " + mid_fit(r["vram_dev"], 8) if r.get("vram_dev") else ""))
-    if r.get("gpu") is not None:
-        out.append("GPU %d %%" % round(r["gpu"]))
-    return out
-
-
-def net_num(x):
-    """A rate or a volume of the network as people write it: 150, 18.5, 0.5."""
-    return "%d" % round(x) if abs(x - round(x)) < 0.05 else "%.1f" % x
-
-
-def net_amounts(r):
-    """The network's amounts of a row (NET 12.15): "150 Mbit/s · 40 GB" down, "↑20 Mbit/s · ↑5 GB" up; a volume
-    without a rate (unmanaged, a network without a figure) "↓40 GB"."""
-    out = []
-    if r.get("net") is not None:
-        out.append(net_num(r["net"]) + " Mbit/s")
-    if r.get("net_gb") is not None:
-        out.append(("" if r.get("net") is not None else "↓") + net_num(r["net_gb"]) + " GB")
-    if r.get("net_up") is not None:
-        out.append("↑" + net_num(r["net_up"]) + " Mbit/s")
-    if r.get("net_up_gb") is not None:
-        out.append("↑" + net_num(r["net_up_gb"]) + " GB")
-    return out
-
-
-def _and(words):
-    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
-
-
-def use_figure(r, k, now=None):
-    """One use figure of a grant (02 §3.4.6): "using 2.1G", "using 5.2 cores", "wrote 11G of 20G"; the network's
-    "12.3 of 40 GB · ≈ 24 min left" (12.15) or "using 143 Mbit/s"; None unmeasured."""
-    if k == "net":
-        if r.get("net_gb") is not None and r.get("net_moved") is not None:
-            eta = r.get("net_eta")
-            return "%.1f of %s GB" % (r["net_moved"], net_num(r["net_gb"])) + \
-                (" · ≈ %s left" % duration(eta - now) if eta is not None and now is not None and eta > now else "")
-        return "using %s Mbit/s" % mbps(r["net_used"]) if r.get("net_used") is not None else None
-    if k == "memory":
-        return "using %.1fG" % _gb(r.get("used"))
-    if k == "cpu" and r.get("cpu_used") is not None:
-        return "using " + cores_words(r["cpu_used"])
-    if k == "disk" and r.get("disk_w") is not None and r.get("disk") is not None:
-        return "wrote %s of %s" % (amt_g(r["disk_w"]), amt_g(r["disk"]))
-    if k == "gpu" and r.get("vram_used") is not None:
-        return "using %.1fG VRAM" % r["vram_used"]
-    return None
-
-
-def status_text(r, shown, focus, now):
-    """Reservation.statusText (02 §3.4.6, §3.7.7): a waiting row says for how long and what it waits for ("waiting
-    40 s · for CPU"); a grant its flag ("over", "idle 12 min", "over on CPU" when it is not about the focus), one use
-    figure (of the focus if it holds it, else of the first shown resource it holds; none after `idle`), then the
-    time left."""
-    if r.get("granted") is None:
-        w = [RES_WORD[k] for k in r.get("waiting") or []]
-        return "waiting " + duration(now - r["requested"]) + (" · for " + _and(w) if w else "")
-    parts, idle = [], False
-    fl = r.get("flags") or {}
-    fk = next((k for k in [focus] + list(RESOURCES) if k in fl), None)
-    if fk:
-        f, since = fl[fk][0], fl[fk][1]
-        parts.append(f + ("" if fk == focus else " on " + RES_WORD[fk]) +
-                     (" " + duration(now - since) if f == "idle" and since is not None else ""))
-        idle = f == "idle"
-    held = [k for k in RESOURCES if holds(r, k)]
-    if not idle and held:
-        fig = use_figure(r, focus if focus in held else next((k for k in held if k in shown), held[0]), now)
-        if fig:
-            parts.append(fig)
-    if r.get("expires") is not None:
-        parts.append(short_duration(r["expires"] - now) + " left")
-    return " · ".join(parts)
-
-
-def rv_split(live, shown):
-    """(the live reservations that hold a shown resource, the rest) (02 §3.7.7)."""
-    rows = [r for r in live if any(holds(r, k) for k in shown)]
-    return rows, [r for r in live if not any(holds(r, k) for k in shown)]
-
-
-def _totals(rs, which):
-    """The granted totals of `which` over rs, as words: "14.0 GB", "6 cores", "20 GB disk"."""
-    out = []
-    g = [r for r in rs if r.get("granted") is not None]
-    if "memory" in which and any(r.get("mem", True) for r in g):
-        out.append("%.1f GB" % sum(r["segments"][-1][1] for r in g if r.get("mem", True)))
-    if "cpu" in which and any(r.get("cpu") is not None for r in g):
-        out.append(cores_words(sum(r["cpu"] for r in g if r.get("cpu") is not None)))
-    if "disk" in which and any(r.get("disk") is not None for r in g):
-        out.append("%s GB disk" % amt_g(sum(r["disk"] for r in g if r.get("disk") is not None))[:-1])
-    if "gpu" in which and any(r.get("vram") is not None for r in g):
-        out.append("%s GB VRAM" % amt_g(sum(r["vram"] for r in g if r.get("vram") is not None))[:-1])
-    if "gpu" in which and any(r.get("gpu") is not None for r in g):
-        out.append("%d %% GPU" % round(sum(r["gpu"] for r in g if r.get("gpu") is not None)))
-    if "net" in which and any(r.get("net") is not None for r in g):
-        out.append("%s Mbit/s" % net_num(sum(r["net"] for r in g if r.get("net") is not None)))
-    if "net" in which and any(r.get("net_up") is not None for r in g):
-        out.append("↑%s Mbit/s" % net_num(sum(r["net_up"] for r in g if r.get("net_up") is not None)))
-    return out
-
-
-def caption_text(live, shown, n24):
-    """Reservation.captionText (02 §3.7.7): the live grants of the shown resources summed, as text, and how many
-    reservations the last 24 h saw: "14.0 GB · 6 cores · 46 in the last 24 h"."""
-    return " · ".join(_totals(live, shown) + ["%d in the last 24 h" % n24])
-
-
-def other_text(rest, short=False):
-    """Reservation.otherText (02 §3.7.7): the line for what holds no shown resource: its granted totals and how many
-    of it wait, for what. "On other resources: 6 cores and 20 GB disk reserved · 1 waiting for CPU"; short "Other: 6
-    cores, 20 GB disk · 1 waiting". None when there is nothing."""
-    if not rest:
-        return None
-    tot = _totals(rest, RESOURCES)
-    waiting = [r for r in rest if r.get("granted") is None]
-    what = [RES_WORD[k] for k in RESOURCES if any(k in (r.get("waiting") or ()) for r in waiting)]
-    if short:
-        return "Other: " + ", ".join(tot) + (" · " if tot and waiting else "") + \
-            ("%d waiting" % len(waiting) if waiting else "")
-    return "On other resources: " + (_and(tot) + " reserved" if tot else "") + (" · " if tot and waiting else "") + \
-        ("%d waiting%s" % (len(waiting), " for " + _and(what) if what else "") if waiting else "")
 
 
 def res_seq(model):
@@ -4309,52 +2791,10 @@ def card_procs(fr, caps, g, model, kind, item):
 
 
 # ------------------------------------------------------------------ inspect: the keyboard's hover card (04 §3.9)
-# The readout is the app's hover card (MemoryChart.hoverInfo), held to it by the "hover" group of
-# tools/vectors/chart.json: the same column of time, the same readings, words and caps.
-def duration(sec):
-    """MemoryChart.duration: '45 s', '12 min', '3 h 20 min', '11 h', '2 d 4 h'."""
-    s_ = int(math.floor(sec + 0.5)) if sec >= 0 else -int(math.floor(-sec + 0.5))   # Swift's rounded(): half away from 0
-    if s_ < 90:
-        return "%d s" % s_
-    if s_ < 3600:
-        return "%d min" % (s_ // 60)
-    if s_ < 86400:
-        return "%d h" % (s_ // 3600) if s_ % 3600 // 60 == 0 or s_ >= 36000 else "%d h %d min" % (s_ // 3600, s_ % 3600 // 60)
-    d, h = s_ // 86400, s_ % 86400 // 3600
-    return "%d d" % d if h == 0 else "%d d %d h" % (d, h)
-
-
-def time_at(u, f, first, now):
-    """TimeAxis.time(at:): the time at x = u, by bisection over [first - 1, now] (the mapper is
-    monotonic), clamped to that range."""
-    lo, hi = first - 1, now
-    if u >= f(hi):
-        return hi
-    if u <= f(lo):
-        return lo
-    for _ in range(50):
-        mid = (lo + hi) / 2
-        if f(mid) < u:
-            lo = mid
-        else:
-            hi = mid
-    return (lo + hi) / 2
-
-
-def _between(a, lo, hi, key):
-    """The elements of a sorted list with key in lo...hi (MemoryChart.slice)."""
-    i = bisect.bisect_left([key(x) for x in a], lo) if a else 0
-    out = []
-    for x in a[i:]:
-        if key(x) > hi:
-            break
-        out.append(x)
-    return out
 
 
 ChartEv = collections.namedtuple("ChartEv", "t kind text alarming kills top seconds")
 ChartEv.__doc__ = """One line of events.jsonl as the app's ChartEvent has it (a tuple: the inspector keeps thousands)."""
-HOVER_SERIES = (("App", "app"), ("Compressed", "comp"), ("Wired", "wired"), ("Swap", "swap"))
 
 
 def hover_series(cur):
@@ -4364,89 +2804,6 @@ def hover_series(cur):
         return HOVER_SERIES
     have = dict((role, n) for n, role in series_words(cur))
     return tuple((have[k], k) for k in ("app", "comp", "wired", "swap") if k in have)
-
-
-def hover_info(pts, gaps, incidents, events, blocks, now, first, f, u, du, max_res=4, max_ev=6, series=HOVER_SERIES,
-               avail_of=None):
-    """MemoryChart.hoverInfo: everything under one column of the plot (u: its middle, du: its width,
-    both in 0…1), aggregated, since on the log axis one column can hold hours. pts: the thinned points;
-    gaps: (from, to); incidents: as load_incidents gives them; events: ChartEv, oldest first; blocks: stack_reservations' output.
-    `series` and `avail_of` (a Linux machine's RAM: what is available in place of the peak, 03 §3.9) its words."""
-    t0, t1 = time_at(max(u - du / 2, 0), f, first, now), time_at(min(u + du / 2, 1), f, first, now)
-    tc = (t0 + t1) / 2
-    info = {"t0": t0, "t1": t1, "tc": tc}
-    if t1 - t0 < 90:
-        info["when"] = "%s %s" % (day_label(tc), hhmm(tc))
-    elif _lt(t0)[:3] == _lt(t1)[:3]:
-        info["when"] = "%s %s–%s" % (day_label(t0), hhmm(t0), hhmm(t1))
-    else:
-        info["when"] = "%s %s – %s %s" % (day_label(t0), hhmm(t0), day_label(t1), hhmm(t1))
-    info["ago"] = "now" if now - tc < 90 else duration(now - tc) + " ago"
-    gap_here = next((g for g in gaps if g[0] < tc < g[1]), None)
-    here = _between(pts, t0, t1, lambda p: p["t"])
-    if not here and gap_here is None and pts:
-        i = bisect.bisect_left([p["t"] for p in pts], tc)
-        cand = [pts[k] for k in (i - 1, i) if 0 <= k < len(pts)]
-        if cand:
-            before = [p for p in cand if p["t"] < tc]
-            after = [p for p in cand if p["t"] >= tc]
-            near = (before[-1] if before and (not after or tc - before[-1]["t"] <= after[0]["t"] - tc)
-                    else after[0] if after else before[-1])
-            if abs(near["t"] - tc) <= 60:
-                here = [near]
-    info["samples"] = len(here)
-    info["readings"], info["away"], info["peak"] = [], False, 0.0
-    if here:
-        info["readings"] = [(name, min(p[k] for p in here), max(p[k] for p in here)) for name, k in series]
-        if avail_of:
-            av = [max(0.0, avail_of - p["wired"] - p["app"] - p["comp"]) for p in here]
-            info["avail"] = (min(av), max(av))
-        info["away"] = any(p["away"] for p in here)
-        info["peak"] = max(p["wired"] + p["app"] + p["comp"] + p["swap"] for p in here)
-    over = [g for g in gaps if g[0] < t1 and g[1] > t0]
-    info["no_data"] = None
-    if len(over) == 1:
-        info["no_data"] = "no data %s–%s (%s)" % (hhmm(over[0][0]), hhmm(over[0][1]), duration(over[0][1] - over[0][0]))
-    elif len(over) > 1:
-        info["no_data"] = "%d stretches without data, %s in all" % (len(over), duration(sum(b - a for a, b in over)))
-    e0, e1 = time_at(max(u - 3 * du, 0), f, first, now), time_at(min(u + 3 * du, 1), f, first, now)
-    info["incidents"] = ["incident " + hhmm(i["start"]) + (": " + i.get("desc", "") if i.get("nreasons", 1 if i.get("desc")
-                                                                                              else 0) else "")
-                         for i in incidents if i["start"] <= e1 and (i["end"] if i.get("end") is not None else now) >= e0]
-    lines, order, by = [], [], {}
-    for e in _between(events, e0, e1, lambda e: e.t):
-        if e.kind not in by:
-            order.append(e.kind)
-        by.setdefault(e.kind, []).append(e)
-    for k in order:
-        es = by[k]
-        if len(es) == 1:
-            lines.append((es[0].text, es[0].alarming))
-        elif k == "jetsam":
-            kills, top = sum(e.kills for e in es), {}
-            for e in es:
-                for name, n in (e.top or {}).items():
-                    top[name] = top.get(name, 0) + n
-            names = ", ".join("%s ×%d" % kv for kv in sorted(top.items(), key=lambda kv: -kv[1])[:2])
-            lines.append(("%d killed by jetsam" % kills + (" · " + names if names else "") if kills > 0 else
-                          "%d jetsam reports" % len(es), True))
-        elif k == "pressure_change":
-            lines.append(("pressure changed %d× · last: " % len(es) + es[-1].text.replace("pressure ", ""), False))
-        elif k in ("sleep_gap", "stall"):
-            lines.append(("%s %d×, %s in all" % ("system stalled" if k == "stall" else "asleep", len(es),
-                                                duration(sum(e.seconds for e in es))), es[0].alarming))
-        else:
-            lines.append(("%s ×%d" % (es[-1].text, len(es)), es[0].alarming))
-    info["events"], info["more_events"] = lines[:max_ev], max(len(lines) - max_ev, 0)
-    res = [b for b in blocks if b["res"]["requested"] <= t1 and b["end"] >= t0]
-    info["reserved"] = []
-    for b in res[:max_res]:
-        r = b["res"]
-        queued = (r["granted"] if r.get("granted") is not None else float("inf")) > tc
-        info["reserved"].append(("%.1f GB " % gb_at(r, min(max(tc, r["requested"]), b["end"])) + r["purpose"] +
-                                 (" (queued)" if queued else ""), res_color(r["purpose"])))
-    info["more_reserved"] = max(len(res) - max_res, 0)
-    return info
 
 
 def inspect_geometry(model, ui, P):
@@ -5028,49 +3385,3 @@ def draw_body(fr, P, model, ui, caps, g):
 
 
 # ------------------------------------------------------------------ the writer: two frames → bytes
-def diff_ansi(prev, cur, caps, join=4):
-    """The bytes that turn a screen showing `prev` into `cur` (prev None: clear and paint all). Changed
-    cells are grouped into runs; runs fewer than `join` cells apart are written as one (moving the
-    cursor costs more than repainting a few cells). A two-cell character is atomic: a run never
-    starts on its second cell and never ends on its first. One synchronized update per frame; no
-    change writes nothing. Only sequences built here from numbers reach the terminal."""
-    full = prev is None or prev.w != cur.w or prev.h != cur.h
-    out, style = ["\x1b[?2026h" + ("\x1b[0m\x1b[2J" if full else "")], None
-    blank = [" ", None, None, 0]
-    for y in range(cur.h):
-        row = cur.c[y]
-        old = None if full else prev.c[y]
-        x = 0
-        while x < cur.w:
-            if old is not None and old[x] == row[x]:
-                x += 1
-                continue
-            if old is None and row[x] == blank:      # after a clear, blanks are there already
-                x += 1
-                continue
-            end, k, same = x + 1, x + 1, 0
-            while k < cur.w and same < join:
-                unchanged = old[k] == row[k] if old is not None else row[k] == blank
-                if unchanged:
-                    same += 1
-                else:
-                    same, end = 0, k + 1
-                k += 1
-            while x > 0 and (row[x][0] == "" or (old is not None and old[x][0] == "")):   # not inside a pair
-                x -= 1
-            while end < cur.w and (row[end][0] == "" or (old is not None and old[end][0] == "")):
-                end += 1
-            out.append("\x1b[%d;%dH" % (y + 1, x + 1))
-            for cell in row[x:end]:
-                if cell[0] == "":
-                    continue
-                ch, sgr = paint(cell, caps)
-                if sgr != style:
-                    out.append(sgr)
-                    style = sgr
-                out.append(ch)
-            x = end
-    if len(out) == 1 and not full:
-        return ""
-    out.append("\x1b[0m\x1b[?2026l")
-    return "".join(out)
