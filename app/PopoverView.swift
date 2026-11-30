@@ -989,22 +989,24 @@ struct PopoverView: View {
                 } else {
                     let sel = store.selection(for: m)
                     let pool = Tile.pool(m.current?.disks?.v).pool
+                    let bands = stripBands, nf = netFacts   // (APP-B-3: each once a body, not three times)
+                    let sh = stripHeight(bands)
                     MemoryChart(points: m.history, gaps: m.gaps, incidents: m.incidents, events: m.events,
                                 ram: m.current?.ram_gb, axis: axis,
-                                reservations: m.reservations, stripHeight: stripHeight,
-                                stripHead: stripHeight > 0 ? MemoryChart.stripHeadHeight : 0,
-                                bands: stripBands, smallBand: smallBandHeight, highlight: rowHighlight,
+                                reservations: m.reservations, stripHeight: sh,
+                                stripHead: sh > 0 ? MemoryChart.stripHeadHeight : 0,
+                                bands: bands, smallBand: smallBandHeight, highlight: rowHighlight,
                                 focus: sel.focus, rows: smallRows, rowHeight: smallRowHeight, cores: m.current?.cpu?.v?.n,
                                 floors: pool?.watch == true ? pool.flatMap { p in p.low_gb.map { (low: $0, crit: p.crit_gb ?? 0) } } : nil,
-                                netCap: netFacts.cap, netShare: netFacts.share, netLine: netFacts.line,
+                                netCap: nf.cap, netShare: nf.share, netLine: nf.line,
                                 wiredName: m.isLinux ? "Kernel" : "Wired", linux: m.isLinux ? m.facts : nil)
                         .id(sel.focus)  // a plain click cross-fades the chart area (§3.7.4)
                         .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: chartHeight + smallRowsHeight + (stripHeight > 0 ? MemoryChart.stripGap + stripHeight
-                                                                + ((MemoryChart.stripHeadHeight)) : 0))
+            .frame(height: chartHeight + smallRowsHeight + { (h: CGFloat) in h > 0 ? MemoryChart.stripGap + h
+                                                                + MemoryChart.stripHeadHeight : 0 }(stripHeight(stripBands)))
             .tourAnchor("plot")
             .zIndex(1)  // the hover tooltips may reach over what follows
         }
@@ -1020,12 +1022,9 @@ struct PopoverView: View {
 
     /// The reservation strip under the chart: there once any agent reserved memory (14 days kept). With the
     /// resources on, once any agent booked anything, a band per resource booked, whatever the focus.
-    var stripHeight: CGFloat {
+    func stripHeight(_ bands: [(kind: Resource, blocks: [ResBlock])]) -> CGFloat {
         // a band per resource booked (B3): the first 46 pt, each other one 12 (9 from level 2) and its gap
-        let n = stripBands.count
-        return n == 0 ? 0 : 46 + CGFloat(n - 1) * (smallBandHeight + MemoryChart.bandGap)
-        
-        return m.historyLoaded && (!m.history.isEmpty || !m.isLocal) && !m.reservations.isEmpty ? 46 : 0
+        bands.isEmpty ? 0 : 46 + CGFloat(bands.count - 1) * (smallBandHeight + MemoryChart.bandGap)
     }
     var smallBandHeight: CGFloat { store.compactLevel >= 2 ? 9 : 12 }
     /// With the resources on: the strip's bands (02 §3.4.5, §3.7.6), each with its blocks: every resource booked in
