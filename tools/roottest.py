@@ -87,14 +87,24 @@ EVENTS = {"open", "os.rename", "os.remove", "os.rmdir", "os.mkdir", "os.chmod", 
           "os.truncate", "os.utime", "os.listdir", "os.scandir", "os.chflags", "shutil.rmtree", "shutil.copyfile"}
 
 
+# What the ledger directory holds. A name relative to a directory's descriptor is a hit when it is one of these or a
+# temporary file of one (replace_at's "[.]NAME.<hex>.tmp"): reaching that directory by descriptor takes opening it by
+# its path first, which the prefixes catch. Since MACHINES-7 the logger writes its own files (current.json,
+# netdays.json) relative to the log folder's descriptor; counting every relative name made each of them a hit.
+LEDGER_NAMES = ("ledger.json", "ledger.lock", oomph.HISTORY_FILE, "networks.json", "members")
+
+
+def ledger_name(a):
+    a = a[1:] if a.startswith(".") else a
+    return a in LEDGER_NAMES or a.startswith(tuple(n + "." for n in LEDGER_NAMES))
+
+
 def hook(event, args):
     if watching[0] and event in EVENTS:
         for a in args[:2] if event in ("os.rename", "os.link", "os.symlink") else args[:1]:
             if isinstance(a, bytes):
                 a = a.decode("utf-8", "replace")
-            # a relative "config.json" is the machine's switches, read through its own folder's descriptor
-            # (/Library/Application Support/oomph, root's), never a file of the ledger directory
-            if isinstance(a, str) and (a.startswith(PREFIXES) or not a.startswith("/")) and a != "config.json":
+            if isinstance(a, str) and (a.startswith(PREFIXES) or (not a.startswith("/") and ledger_name(a))):
                 hits.append("%s %s (thread %s)" % (event, a, threading.current_thread().name))
 
 
