@@ -961,6 +961,7 @@ daemon/oomph_traffic.py           internet traffic (1.15): parsing nettop and ss
                                   networks.json and `oomph net`; loaded only where a network is shown
 daemon/oomph_netres.py            network reservations (1.15): the line's part of a lease, the logger's pools
 daemon/oomph_net.py               the wire protocol and `oomph serve --stdio` (read only)
+daemon/oomph_share.py             sharing this Mac (`oomph share`): the share folders, TLS, the peer gate, the front ends
 daemon/oomph_sync.py              `oomph remote sync`: the client, coverage and the mirror writer
 daemon/oomph_machines.py          another machine's address, machines.json entry and name (what `oomph top` reads them by)
 daemon/oomph_remote.py            `oomph --machine NAME …`: another machine read here, its reports drawn here (1.14.2)
