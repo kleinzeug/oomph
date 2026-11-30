@@ -249,7 +249,9 @@ def resource_facts(model, s):
 
 
 def load_points(log_dir, now, since, res=False):
-    """Samples from `since` to now, as chart points, oldest first; and whether older ones exist."""
+    """Samples from `since` to now, as chart points, oldest first; and whether older ones exist. Since TOP-1 (1.16.x) no
+    program reads its history this way (load_model is the live Feed's): kept one release as toptest's oracle for
+    History.series, then to go."""
     files = _day_files(log_dir)
     first_day = time.strftime("%Y-%m-%d", time.localtime(since - 86400))   # the day before: the gap into the window
     pts, older = [], False
@@ -676,46 +678,27 @@ def os_name():
     return "macOS %s" % v if v else os.uname().sysname
 
 
+def logger_state(s, now):
+    """(logger, logger_t, interval) of a current sample: "off" without one, "silent" (since logger_t) once it is more
+    than three intervals and 15 s old, else "ok" (TOP-1: the rule was written out in each pipeline)."""
+    if s is None:
+        return "off", None, 30
+    d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
+    interval = num_or(d.get("interval"), 30) or 30
+    return ("silent", s["t"], interval) if now - s["t"] > 3 * interval + 15 else ("ok", None, interval)
+
+
 def load_model(span="24h", now=None, log_dir=None, live=True, rv=None):
-    """Everything one frame shows of this machine. `now` fixed: a reproducible frame (tests). `rv`: the
-    resources' selection (res_view; memory alone where none is given)."""
-    rv = rv or dict(RES_DEFAULT)
-    log_dir = log_dir or oomph.LOG_DIR
+    """Everything one frame shows of this machine, as the live dashboard's Feed builds it (TOP-1: --once, the goldens
+    and the tests had a pipeline of their own): one step that reads every day of the span, the model as of `now`.
+    `now` fixed: a reproducible frame (tests), never measured live. `rv`: the resources' selection (res_view; memory
+    alone where none is given)."""
     fixed = now is not None
     now = float(now if fixed else time.time())
-    s = _current(log_dir)
-    logger, logger_t, interval = "ok", None, 30
-    if s is None:
-        logger = "off"
-        if live and not fixed:
-            try:
-                s = oomph.live_sample(with_procs=False)
-            except Exception:
-                s = None
-    else:
-        d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
-        interval = num_or(d.get("interval"), 30) or 30
-        if now - s["t"] > 3 * interval + 15:
-            logger, logger_t = "silent", s["t"]
-    sp = view.SPANS.get(span)
-    pts, older = load_points(log_dir, now, now - (sp or 400 * 86400), res=True)
-    gaps = view.find_gaps(pts, now)
-    first = pts[0]["t"] if pts else None
-    if older and pts:           # history began before what was read: never "before history" in view
-        first = min(first, now - (sp or 0) - 86400)
-    cur = readings(s) if s else None
-    res, note, lstate = load_reservations(now, with_state=True)
-    incidents, n90 = load_incidents(log_dir, now)
-    events, cevents = load_events(log_dir, chart=True)
-    model = dict(now=now, brand=oomph.BRAND, host=host_name(), os=os_name(), ram=cur["ram"] if cur else None,
-                 pts=view.multires(pts, now), first=first, gaps=gaps, res=res, blocks=view.stack_reservations(res, now),
-                 incidents=incidents, incidents_90d=n90, cur=cur, events=events, cevents=cevents,
-                 logger=logger, logger_t=logger_t, interval=interval, ledger_state=ledger_figures(lstate, s))
-    if note:
-        model.update(status=note, status_role="warntx")
-    model["rv"] = rv
-    if s:
-        resource_facts(model, s)
+    feed = Feed(log_dir or oomph.LOG_DIR, res=True, measure=live and not fixed)
+    feed.step(now, span, full=True)
+    model = at(feed.model(now), now)
+    model["rv"] = rv or dict(RES_DEFAULT)
     return model
 
 
@@ -972,8 +955,8 @@ class Feed:
     only what changed. A mirror is never measured here and its reservations are never ended by
     looking at pids: they are another machine's (04 §4.7)."""
 
-    def __init__(self, log_dir, ledger_dir=None, root=False, res=False):
-        self.log_dir, self.ledger_dir, self.root = log_dir, ledger_dir, root
+    def __init__(self, log_dir, ledger_dir=None, root=False, res=False, measure=True):
+        self.log_dir, self.ledger_dir, self.root, self.measure = log_dir, ledger_dir, root, measure
         self.remote, self.res_on = ledger_dir is not None, res
         self.history = History(log_dir, res)
         self.incident_cache = {}
@@ -1003,16 +986,17 @@ class Feed:
             return True
         return False
 
-    def step(self, now, span):
-        """Read what changed; True when the model did."""
+    def step(self, now, span, full=False):
+        """Read what changed; True when the model did. `full`: the first read takes every day at once (a one-shot
+        model), not today and yesterday first."""
         changed = False
         if self._changed("current", os.path.join(self.log_dir, "current.json")):
             self.cur = _current(self.log_dir)
             changed = True
         hist = False
         if not self.loaded_all:
-            hist = self.history.refresh(newest=2) if self.pts is None else self.history.refresh()
-            self.loaded_all = self.pts is not None
+            hist = self.history.refresh(newest=2) if self.pts is None and not full else self.history.refresh()
+            self.loaded_all = self.pts is not None or full
         elif changed or now - self.points_at > 60:
             hist = self.history.refresh()
         if hist or span != self.points_span or now - self.points_at > 300 or self.pts is None:
@@ -1026,7 +1010,7 @@ class Feed:
                 self.first = min(self.first, now - (sp or 0) - 86400)
             self.last_t = T[-1] if len(T) else None
             self.points_at, self.points_span, changed = now, span, True
-        if self.cur is None and not self.remote and now - self.live_at >= LIVE_S:   # no logger: measure here
+        if self.cur is None and not self.remote and self.measure and now - self.live_at >= LIVE_S:   # no logger: measure
             self.live_at = now
             try:
                 s = oomph.live_sample(with_procs=False)
@@ -1067,21 +1051,16 @@ class Feed:
 
     def model(self, now):
         """The model for render(), as load_model builds it for --once."""
-        s, logger, logger_t, interval = self.cur, "ok", None, 30
+        s = self.cur
+        logger, logger_t, interval = logger_state(s, now) if s is not None or not self.remote else ("ok", None, 30)
         pts, gaps, first, pv = self.pts or [], list(self.gaps or []), self.first, self.pts_v
         if s is None and not self.remote:
-            logger = "off"
             s = self.live
             if self.live_pts and not pts:
                 live = self.live_pts
                 pts = view.multires(live, now)
                 gaps = view.find_gaps(live, now)
                 first, pv = (live[0]["t"] if live else None), None
-        elif s is not None:
-            d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
-            interval = num_or(d.get("interval"), 30) or 30
-            if now - s["t"] > 3 * interval + 15:
-                logger, logger_t = "silent", s["t"]
         cur = readings(s) if s else None
         m = dict(now=now, brand=oomph.BRAND, host=host_name(), os=os_name(), ram=cur["ram"] if cur else None, pts=pts,
                  first=first, gaps=gaps, last_t=self.last_t, res=self.res,
