@@ -5528,6 +5528,20 @@ def _span(rec, now):
     return out
 
 
+# reservation_history's filter by resource (the MCP tool's `resource`; CLI-B-8: a five-way if-chain before)
+RES_FILTER = {"memory": lambda x: x["gb"] > 0,
+              "cpu": lambda x: "cpu" in (x.get("res") or {}),
+              "disk": lambda x: "disk" in (x.get("res") or {}),
+              "gpu": lambda x: bool(set(x.get("res") or {}) & {"gpu", "vram"}),
+              "net": lambda x: bool(set(x.get("res") or {}) & {"net", "net_up", "net_gb", "net_up_gb"})}
+
+
+def vector_kwargs(gpu, vram, card, net):
+    """reserve and run's GPU and network keywords for acquire: the GPU's only when a part of it was asked for (CLI-B-8:
+    the expression was pasted at both)."""
+    return dict({"gpu": gpu, "vram": vram, "gpu_device": card} if gpu is not None or vram is not None else {}, **net)
+
+
 @_unprivileged()
 def reservation_history(since_s=24 * 3600, limit=50):
     """Finished reservations from the history log (last `since_s` seconds) plus the live ones,
@@ -5935,8 +5949,7 @@ def cmd_reserve(args):
     st = acquire(gb, o.get("--for", "unspecified"), holder, parse_dur(o.get("--ttl", "30m")),
                  parse_dur(o.get("--wait", "0s")), ticket, cpu=cpu, cpu_min=cpu_min, disk=disk,
                  disk_path=os.path.abspath(disk_path) if disk_path else None,
-                 **dict({"gpu": gpu, "vram": vram, "gpu_device": card} if gpu is not None or vram is not None else {},
-                        **net))
+                 **vector_kwargs(gpu, vram, card, net))
     if "--json" in o:
         print(json.dumps(st))
     else:
@@ -6182,8 +6195,7 @@ def cmd_run(args):
 
     st = acquire(gb, purpose, me, None, wait_s, watch=None, progress=progress, cpu=cpu, cpu_min=cpu_min, disk=disk,
                  disk_path=os.path.abspath(disk_path) if disk_path else None,
-                 **dict({"gpu": gpu, "vram": vram, "gpu_device": card} if gpu is not None or vram is not None else {},
-                        **net))
+                 **vector_kwargs(gpu, vram, card, net))
     if st["status"] != "granted":
         if st["status"] == "queued":
             _quietly(release, st["id"])
@@ -6602,17 +6614,9 @@ def _mcp_call(name, a):
         h = reservation_history(min(max(float(a.get("hours", 24)), 0.1), 336) * 3600, 500)
         if a.get("purpose"):
             h["reservations"] = [x for x in h["reservations"] if str(a["purpose"]).lower() in x["purpose"].lower()]
-        if a.get("resource") == "cpu":
-            h["reservations"] = [x for x in h["reservations"] if "cpu" in (x.get("res") or {})]
-        elif a.get("resource") == "disk":
-            h["reservations"] = [x for x in h["reservations"] if "disk" in (x.get("res") or {})]
-        elif a.get("resource") == "gpu":
-            h["reservations"] = [x for x in h["reservations"] if set(x.get("res") or {}) & {"gpu", "vram"}]
-        elif a.get("resource") == "net":
-            h["reservations"] = [x for x in h["reservations"] if set(x.get("res") or {}) & {"net", "net_up", "net_gb",
-                                                                                            "net_up_gb"}]
-        elif a.get("resource") == "memory":
-            h["reservations"] = [x for x in h["reservations"] if x["gb"] > 0]
+        held = RES_FILTER.get(a.get("resource"))
+        if held:
+            h["reservations"] = [x for x in h["reservations"] if held(x)]
         h["reservations"] = h["reservations"][:int(a.get("limit", 50))]
         return h
     if name == "my_session":
