@@ -37,6 +37,7 @@ FILE = os.path.join(ROOT, "tools", "vectors", "linux.json")
 DAEMON = os.path.join(ROOT, "daemon")
 sys.path.insert(0, DAEMON)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import vectorkit  # noqa: E402
 
 GROUPS = ("memory", "event", "rows", "who", "remedy", "legend", "labeled",
           "legend_help", "capsule", "hover", "words",   # (these four: L3, 1.13.4)
@@ -439,30 +440,15 @@ def app_answers(binary, inputs):
     import oomph_view
     inputs = dict(inputs, tiles=[dict(c, sample=dict(c["sample"], view=oomph_view.view_block(c["sample"])))
                                  for c in inputs["tiles"]])
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump(inputs, f)
     try:
-        r = subprocess.run([binary, "--linux-vectors", f.name], capture_output=True, text=True, timeout=60)
-    finally:
-        os.unlink(f.name)
-    if r.returncode != 0:
-        print("the app could not answer: %s" % r.stderr.strip())
+        return vectorkit.run_app(binary, "--linux-vectors", inputs, timeout=60)
+    except RuntimeError as e:
+        print("the app could not answer: %s" % e)
         return None
-    return json.loads(r.stdout)
 
 
 def compare(got, want):
-    bad = 0
-    for g in GROUPS:
-        if got.get(g) != want.get(g):
-            bad += 1
-            print("FAIL  the app, %s:" % g)
-            for i, (a, b) in enumerate(zip(got.get(g) or [], want.get(g) or [])):
-                if a != b:
-                    print("        case %d: %r, expected %r" % (i, a, b))
-        else:
-            print("ok    the app agrees on %s (%d cases)" % (g, len(want.get(g) or [])))
-    return bad
+    return vectorkit.compare(got, want, GROUPS, "the app")
 
 
 def main(argv):

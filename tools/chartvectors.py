@@ -34,6 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = os.path.join(ROOT, "tools", "vectors", "chart.json")
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import vectorkit  # noqa: E402
 
 import oomph  # noqa: E402
 import oomph_top  # noqa: E402
@@ -698,19 +699,10 @@ def compare(want, got, tol, who):
 
 def run_app(app, path):
     """The app's answers to the cases in `path`, given with the view blocks the logger would write (with_views)."""
-    import tempfile
     with open(path, encoding="utf-8") as f:
         v = json.load(f)
     with_views(v)
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump(v, f)
-    try:
-        p = subprocess.run([app, "--chart-vectors", f.name], capture_output=True, text=True, timeout=120)
-    finally:
-        os.unlink(f.name)
-    if p.returncode != 0:
-        raise RuntimeError("%s --chart-vectors exited %d: %s" % (app, p.returncode, p.stderr.strip()[-300:]))
-    return json.loads(p.stdout)
+    return vectorkit.run_app(app, "--chart-vectors", v)
 
 
 def _round(x):

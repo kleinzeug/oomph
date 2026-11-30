@@ -19,13 +19,13 @@ Exit 0 when every group agrees, 1 when one differs, 2 when it could not run.
 """
 import json
 import os
-import subprocess
 import sys
-import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = os.path.join(ROOT, "tools", "vectors", "connect.json")
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import vectorkit  # noqa: E402
 
 import oomph_net as net  # noqa: E402
 import oomph_sync as sync  # noqa: E402
@@ -151,30 +151,14 @@ def cli_answers(v):
 
 
 def app_answers(binary, inputs):
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump(inputs, f)
     try:
-        r = subprocess.run([binary, "--connect-vectors", f.name], capture_output=True, text=True, timeout=60)
-    finally:
-        os.unlink(f.name)
-    if r.returncode != 0:
-        print("the app could not answer: %s" % r.stderr.strip())
+        return vectorkit.run_app(binary, "--connect-vectors", inputs, timeout=60)
+    except RuntimeError as e:
+        print("the app could not answer: %s" % e)
         return None
-    return json.loads(r.stdout)
 
 
-def compare(got, want, groups, who):
-    bad = 0
-    for g in groups:
-        if got.get(g) != want.get(g):
-            bad += 1
-            print("FAIL  %s, %s:" % (who, g))
-            for i, (a, b) in enumerate(zip(got.get(g) or [], want.get(g) or [])):
-                if a != b:
-                    print("        case %d: %r, expected %r" % (i, a, b))
-        else:
-            print("ok    %s agrees on %s (%d cases)" % (who, g, len(want.get(g) or [])))
-    return bad
+compare = vectorkit.compare
 
 
 def main(argv):
