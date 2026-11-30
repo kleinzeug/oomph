@@ -13,7 +13,7 @@ import sys
 
 _H = sys.modules["oomph_traffic_host"]
 from oomph_traffic_host import (  # noqa: E402
-    ADVICE_FIELDS, CONFIG_FILE, LedgerError, POOLS_MAX_AGE_S, ToolArgError, UsageError, _children, _cn, _cores,
+    ADVICE_FIELDS, LedgerError, POOLS_MAX_AGE_S, ToolArgError, UsageError, _children, _cn, _cores,
     _holds_besides, _int, _num, _rate_flag, _rated, _t, cores_text, elastic_min, lease_need, ledger_version,
     net_reservations_on, tree_pids, weighable, wrap)
 import oomph_traffic as _TR  # noqa: E402
@@ -44,21 +44,8 @@ def net_margin(d, cap):
 
 
 def net_switch_text(plain=None):
-    """The refusal of a network part while the switch is off (12.11): why, and how to switch it on (for everyone, for
-    one command); `plain` as gpu_switch_text's."""
-    head = ("Network reservations are switched off on this machine (%s 1.15 ships them off until they have been tried "
-            "on real lines). To switch them on for everyone" % _H.BRAND)
-    tail = "For one command: `OOMPH_NET_RESERVATIONS=1 oomph reserve …`. Memory, cores and disk can be reserved as usual."
-    if os.path.lexists(CONFIG_FILE):
-        how, lead, paste = "add \"net_reservations\": true to %s (with sudo)" % CONFIG_FILE, \
-            ", add \"net_reservations\": true to this file (with sudo):", CONFIG_FILE
-    else:
-        paste = "sudo mkdir -p \"%s\"; echo '{\"net_reservations\": true}' | sudo tee \"%s\"" % (
-            os.path.dirname(CONFIG_FILE), CONFIG_FILE)
-        how, lead = paste, ", run:"
-    if plain is None:
-        return "%s: %s. %s" % (head, how, tail)
-    return "%s\n    %s\n%s" % (wrap(head + lead, first=plain), paste, wrap(tail, first="  "))
+    """The refusal of a network part while the switch is off (12.11; oomph.switch_text, NETGPU-6)."""
+    return _H.switch_text("net_reservations", plain)
 
 
 # --- what commands take (12.12)
@@ -1024,8 +1011,7 @@ def net_check(net, ticket=None, gb=0):
     if set(net) - set(_NET_KW):
         raise TypeError("unexpected keyword arguments %s" % sorted(set(net) - set(_NET_KW)))
     new = not ticket and bool(net)
-    off = {"status": "refused", "gb": gb, "advice": net_switch_text(), "switch": "net_reservations"} \
-        if new and not net_reservations_on() else None
+    off = _H.switch_refusal("net_reservations", gb=gb) if new and not net_reservations_on() else None
     return net, new, off
 
 
@@ -1103,9 +1089,7 @@ def change_text(k, v):
 
 def net_off(as_json):
     """A command with a network flag while net_reservations is off (12.11): refused before anything is written, 75."""
-    st = {"status": "refused", "advice": net_switch_text(), "switch": "net_reservations"}
-    print(json.dumps(st) if as_json else net_switch_text("oomph: REFUSED — "))
-    return 75
+    return _H.switch_off("net_reservations", as_json)
 
 
 def run_end(st, h, held):

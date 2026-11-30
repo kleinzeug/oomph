@@ -16,7 +16,7 @@ import sys
 # what it or a test rebinds after import (LOG_DIR, LEDGER_DIR, _lock_wait, BRAND, ...), read through _H each time.
 _H = sys.modules["oomph_gpu_host"]
 from oomph_gpu_host import (  # noqa: E402
-    ADVICE_FIELDS, CONFIG_FILE, GPU_PCT_MAX, NO_MEM_GB, ToolArgError, UsageError, VRAM_MAX_GB, VRAM_MIN_GB, _GPU_DEV,
+    ADVICE_FIELDS, GPU_PCT_MAX, NO_MEM_GB, ToolArgError, UsageError, VRAM_MAX_GB, VRAM_MIN_GB, _GPU_DEV,
     _GPU_UUID, _blocks, _cn, _gb, _holds_besides, _int, _num, _parse_gb, _pid, _rated, _retire, _str, _t, cores_text,
     lease_need, ledger_version, plat, term_text, tree_pids, weighable, wrap)
 
@@ -33,22 +33,8 @@ def _gpu_gb(x):
 
 
 def gpu_switch_text(plain=None):
-    """The refusal of a GPU part while the switch is off: why, and how to switch it on (for everyone, for one command).
-    `plain`: the lead of its first line in a terminal; the text is then wrapped, and what is to be pasted (the
-    command, or the file's path) stands on a line of its own, never broken inside its quoted path."""
-    head = ("GPU reservations are switched off on this machine (%s 1.14 ships them off until they have been measured "
-            "with real model runs). To switch them on for everyone" % _H.BRAND)
-    tail = "For one command: `OOMPH_GPU_RESERVATIONS=1 oomph reserve …`. Memory, cores and disk can be reserved as usual."
-    if os.path.lexists(CONFIG_FILE):
-        how, lead, paste = "add \"gpu_reservations\": true to %s (with sudo)" % CONFIG_FILE, \
-            ", add \"gpu_reservations\": true to this file (with sudo):", CONFIG_FILE
-    else:
-        paste = "sudo mkdir -p \"%s\"; echo '{\"gpu_reservations\": true}' | sudo tee \"%s\"" % (
-            os.path.dirname(CONFIG_FILE), CONFIG_FILE)
-        how, lead = paste, ", run:"
-    if plain is None:
-        return "%s: %s. %s" % (head, how, tail)
-    return "%s\n    %s\n%s" % (wrap(head + lead, first=plain), paste, wrap(tail, first="  "))
+    """The refusal of a GPU part while the switch is off (oomph.switch_text, NETGPU-6)."""
+    return _H.switch_text("gpu_reservations", plain)
 
 
 def parse_gpu(x, zero=False):
@@ -855,9 +841,7 @@ def _gpu_opts(o, zero=False):
 
 def _gpu_off(as_json):
     """A command with a GPU flag while gpu_reservations is off (02 §6.5.1): refused before anything is written, exit 75."""
-    st = {"status": "refused", "advice": gpu_switch_text(), "switch": "gpu_reservations"}
-    print(json.dumps(st) if as_json else gpu_switch_text("oomph: REFUSED — "))
-    return 75
+    return _H.switch_off("gpu_reservations", as_json)
 
 
 def _gpu_asked(card, gpu, vram):

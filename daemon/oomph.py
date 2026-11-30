@@ -2588,19 +2588,61 @@ def _net_parts(r):
     return _T().net_parts(r) if res and ("net" in res or "net_up" in res) else None
 
 
+# The switches of the reservation kinds that ship off (NETGPU-6, 1.16: the two were written out twice): per setting,
+# the noun of its refusal, the release that ships it off and what it waits for. Its environment variable is
+# OOMPH_<SETTING>; the refusal names the switch in `switch` where it is made, never by reading its words back.
+SWITCHES = {"gpu_reservations": ("GPU", "1.14", "measured with real model runs"),
+            "net_reservations": ("Network", "1.15", "tried on real lines")}
+
+
+def reservations_on(name, config=None):
+    """Is the switch `name` (SWITCHES) on: in the root-owned configuration file, or OOMPH_<NAME>=1 (tests, one command,
+    a per-user Linux install without root); read per request. It gates only new or growing parts of its kind:
+    measuring, evaluating, ending and showing them always run."""
+    return switched_on(setting(name, config=config))
+
+
+def switch_text(name, plain=None):
+    """The refusal of a part while the switch `name` is off: why, and how to switch it on (for everyone, for one
+    command). `plain`: the lead of its first line in a terminal; the text is then wrapped, and what is to be pasted
+    (the command, or the file's path) stands on a line of its own, never broken inside its quoted path."""
+    noun, release, until = SWITCHES[name]
+    head = ("%s reservations are switched off on this machine (%s %s ships them off until they have been %s). To switch "
+            "them on for everyone" % (noun, BRAND, release, until))
+    tail = ("For one command: `OOMPH_%s=1 oomph reserve …`. Memory, cores and disk can be reserved as usual."
+            % name.upper())
+    if os.path.lexists(CONFIG_FILE):
+        how, lead, paste = "add \"%s\": true to %s (with sudo)" % (name, CONFIG_FILE), \
+            ", add \"%s\": true to this file (with sudo):" % name, CONFIG_FILE
+    else:
+        paste = "sudo mkdir -p \"%s\"; echo '{\"%s\": true}' | sudo tee \"%s\"" % (
+            os.path.dirname(CONFIG_FILE), name, CONFIG_FILE)
+        how, lead = paste, ", run:"
+    if plain is None:
+        return "%s: %s. %s" % (head, how, tail)
+    return "%s\n    %s\n%s" % (wrap(head + lead, first=plain), paste, wrap(tail, first="  "))
+
+
+def switch_refusal(name, **extra):
+    """The refused answer of a request while the switch `name` is off: status, what `extra` adds, the advice, and the
+    switch by name (what agents read)."""
+    return dict({"status": "refused"}, **extra, advice=switch_text(name), switch=name)
+
+
+def switch_off(name, as_json):
+    """A command with a flag of the switch `name` while it is off: refused before anything is written, exit 75."""
+    print(json.dumps(switch_refusal(name)) if as_json else switch_text(name, "oomph: REFUSED — "))
+    return 75
+
+
 def net_reservations_on(config=None):
-    """Are new network parts allowed here (NET 12.11)? "net_reservations" in the root-owned configuration file, or
-    OOMPH_NET_RESERVATIONS=1; read per request; off by default in 1.15, until they have been tried on real lines. It
-    gates only new or growing network parts: measuring, evaluating, ending and showing them always run."""
-    return switched_on(setting("net_reservations", config=config))
+    """Are new network parts allowed here (NET 12.11)? Off by default in 1.15 (SWITCHES)."""
+    return reservations_on("net_reservations", config)
 
 
 def gpu_reservations_on(config=None):
-    """Are new GPU parts allowed here (02 §6.5.1)? "gpu_reservations" in the root-owned configuration file, or
-    OOMPH_GPU_RESERVATIONS=1 (tests, one command, a per-user Linux install without root); read per request. Off by
-    default in 1.14, until it has been measured with real model runs. It gates only new GPU parts: evaluating,
-    measuring, ending and showing GPU reservations always run."""
-    return switched_on(setting("gpu_reservations", config=config))
+    """Are new GPU parts allowed here (02 §6.5.1)? Off by default in 1.14 (SWITCHES)."""
+    return reservations_on("gpu_reservations", config)
 
 
 def _home_short(p):
@@ -5034,7 +5076,7 @@ def reserve(gb, purpose, holder, ttl_s=DEFAULT_TTL_S, ticket=None, watch="holder
     memory alone keeps the shape every older reader writes. Returns its status dict."""
     gpu_new = not ticket and (gpu is not None or vram is not None or gpu_device is not None)
     if gpu_new and not gpu_reservations_on():  # switched off (1.14): refused before anything is read or written
-        return {"status": "refused", "gb": gb, "advice": _G().gpu_switch_text(), "switch": "gpu_reservations"}
+        return switch_refusal("gpu_reservations", gb=gb)
     net, net_new, off = _T().net_check(net, ticket, gb) if net else ({}, False, None)  # off: switched off (1.15)
     if off:
         return off
