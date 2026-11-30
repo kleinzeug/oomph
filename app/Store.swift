@@ -38,7 +38,16 @@ final class Store: ObservableObject {
 
     /// A change in a machine is a change of the popup.
     private func watchMachines() {
-        watching = machines.map { m in m.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() } }
+        // This Mac's (the chip, the badge) and the shown tab's changes re-render the popup; another tab's sync events
+        // redraw its own tab only (MachineTab observes its machine; APP-A-3: every machine's re-rendered the chart)
+        watching = machines.map { m in
+            m.objectWillChange.sink { [weak self, weak m] _ in
+                guard let self, let m else { return }
+                if m.isLocal || self.machines.indices.contains(self.selected) && self.machines[self.selected] === m {
+                    self.objectWillChange.send()
+                }
+            }
+        }
     }
 
     // MARK: resources (roadmap 02 §3.7, 1.11.0)

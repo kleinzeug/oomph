@@ -342,7 +342,7 @@ struct PopoverView: View {
         let fit = store.fitTabs()
         return HStack(alignment: .bottom, spacing: 2) {
             ForEach(fit.visible, id: \.self) { i in
-                MachineTab(store: store, index: i)
+                MachineTab(store: store, index: i, m: store.machines[i])
             }
             if !fit.hidden.isEmpty && renderMode {
                 Text("» \(fit.hidden.count)").font(.system(size: 11.5)).foregroundStyle(.secondary)
@@ -1732,10 +1732,11 @@ struct PopoverView: View {
 struct MachineTab: View {
     @ObservedObject var store: Store
     let index: Int
+    /// Its machine, observed here (APP-A-3: the store forwards only This Mac's and the shown tab's changes)
+    @ObservedObject var m: MachineStore
     @State private var hover = false
 
     var body: some View {
-        let m = store.machines[index]
         let sel = index == store.selected
         let alarm = m.critical && !sel
         return HStack(spacing: 6) {
