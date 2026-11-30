@@ -20,7 +20,8 @@ invented (never those of the machine that measured them).
     tools/linuxvectors.py --app BINARY     the app against the file (CI runs this after the build)
     tools/linuxvectors.py --app BINARY --write
                                            new inputs (cases below, measured afresh) answered by the app,
-                                           written to the file; then run without --app to check them
+                                           written to the file; then run without --app to check them (it
+                                           fails while the file's inputs are not what cases() makes)
 Exit 0 when everything agrees, 1 when something differs, 2 when it could not run.
 """
 import json
@@ -71,12 +72,16 @@ def measure(scenario, tmp):
     r = subprocess.run([sys.executable, "-I", "-B", "-c", MEASURE, DAEMON], capture_output=True, text=True, timeout=60, env=env)
     if r.returncode != 0:
         raise SystemExit("could not measure %s: %s" % (scenario, r.stderr.strip()[-400:]))
-    return json.loads(r.stdout)
+    out = json.loads(r.stdout)
+    out["s"].update(INVENTED_SAMPLE)
+    return out
 
 
 # what the recorded machines do not cover: the backend reads its host name, kernel, architecture and cores from
 # the machine it runs on, which must not land in a file that is published (it would be the build machine's)
 INVENTED = {"id": "m-3f9c1a7e5b2d4c10", "name": "build-01", "kernel": "6.8.0-48-generic", "arch": "x86_64", "cpus": 48}
+# and its free disk: a recorded machine has none, so statvfs measured the folder it was unpacked in (TESTS-7)
+INVENTED_SAMPLE = {"disk_free_gb": 37.2}
 # a sample's memory figures, which a measurement afresh must reproduce
 MEMORY = ("ram_gb", "app_gb", "wired_gb", "compressed_gb", "swap_used_gb", "swap_total_gb", "free_pct", "pressure", "psi",
           "linux", "scope")
@@ -455,10 +460,10 @@ def main(argv):
     if "--app" in argv:
         binary = argv[argv.index("--app") + 1]
         if "--write" in argv:
-            # the inputs stay the file's: the frozen answers (FROZEN) are to them, and measuring again moves them
-            # (the free disk of the machine writing, what a newer backend measures)
+            # the inputs are cases() (TESTS-7: measured with the host's parts pinned, INVENTED); the frozen answers
+            # (FROZEN) stay the file's, and the rules hold oomph top's tiles to them
             old = json.load(open(FILE))
-            inputs = old["inputs"]
+            inputs = json.loads(json.dumps(cases()))
             got = app_answers(binary, inputs)
             if got is None:
                 return 2
@@ -480,7 +485,7 @@ def main(argv):
             print("FAIL  " + b)
         return 1 if compare(got, v["expected"]) or bad else 0
     v = json.load(open(FILE))
-    bad = check_rules(v) + remeasured(v)
+    bad = check_rules(v) + remeasured(v) + vectorkit.drifted(v["inputs"], cases(), list(v["inputs"]))
     for b in bad:
         print("FAIL  " + b)
     if not bad:

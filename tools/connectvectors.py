@@ -187,7 +187,7 @@ def main(argv):
             print("FAIL  the app, " + b)
         return 1 if compare(got, v["expected"], GROUPS, "the app") or bad else 0
     v = json.load(open(FILE))
-    bad = note_rules(v)
+    bad = note_rules(v) + vectorkit.drifted(v["inputs"], cases(), GROUPS)
     for b in bad:
         print("FAIL  the file, " + b)
     return 1 if compare(cli_answers(v["inputs"]), v["expected"], CLI_GROUPS, "the CLI") or bad else 0

@@ -21,6 +21,14 @@ def run_app(binary, flag, inputs, timeout=120):
     return json.loads(r.stdout)
 
 
+def drifted(file_inputs, cases, groups):
+    """The groups whose inputs in the file are not what the tool's cases() makes now (TESTS-7 step 2: a case added
+    or changed without a re-write, or a measurement that moved), as failure lines naming the fix."""
+    now = json.loads(json.dumps(cases))     # (as the file holds them: tuples are lists)
+    return ["the file's inputs drifted from cases() in %s: run the tool with --app BINARY --write" % g
+            for g in groups if file_inputs.get(g) != now.get(g)]
+
+
 def compare(got, want, groups, who):
     """One line per group, ok or FAIL with the cases that differ; the number of groups that differ."""
     bad = 0

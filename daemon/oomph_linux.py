@@ -1079,8 +1079,9 @@ def net_bytes(ifname):
 
 
 def ss_path():
+    """iproute2's ss, where it is (never for a recorded machine, OOMPH_SYSROOT: TESTS-7, its flows are not the host's)."""
     for p in ("/usr/bin/ss", "/usr/sbin/ss", "/bin/ss", "/sbin/ss"):
-        if os.access(p, os.X_OK):
+        if not ROOT and os.access(p, os.X_OK):
             return p
     return None
 

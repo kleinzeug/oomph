@@ -724,10 +724,13 @@ def _round(x):
 
 
 def dumps(x, ind=""):
-    """JSON with one line per container that fits in 110 characters: reviewable diffs, small file."""
+    """JSON with one line per container that fits in 110 characters, and per record of plain values: reviewable diffs,
+    small file."""
     flat = json.dumps(x, ensure_ascii=False)
     if len(ind) + len(flat) <= 110 or not isinstance(x, (list, dict)) or not x:
         return flat
+    if isinstance(x, dict) and not any(isinstance(y, (list, dict)) for y in x.values()):
+        return flat     # a record of plain values (a chart point) on its own line, however long
     inner = ind + " "
     if isinstance(x, list):
         return "[\n%s\n%s]" % (",\n".join(inner + dumps(y, inner) for y in x), ind)
@@ -775,6 +778,12 @@ def main(argv):
         print("chartvectors: %s" % e)
         return 2
     bad = compare(expected(v), got, v["tolerance"], who)
+    if not app:     # TESTS-7: the inputs are what cases() makes now
+        drift = vectorkit.drifted({g: [{k: x for k, x in c.items() if k != "out"} for c in v[g]] for g in GROUPS},
+                                  cases(), GROUPS)
+        for d in drift:
+            print("  FAIL  " + d)
+        bad += len(drift)
     print("chartvectors: %s and tools/vectors/chart.json %s" % (
         "the app" if app else "oomph_ports.py", "agree in all %d groups" % len(GROUPS) if not bad else "DIFFER in %d group(s)" % bad))
     return 1 if bad else 0
