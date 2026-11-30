@@ -202,50 +202,64 @@ enum ConnectInput {
 
 /// The connect popover's state (roadmap 01 §3.8 rule 2): in the app's memory only, never on disk,
 /// kept for 15 minutes after the last edit; Cancel, success and time discard it.
+@dynamicMemberLookup
 final class ConnectDraft: ObservableObject {
     enum Step: String { case start, connecting, code, ssh, ask, paired, share }
-    @Published var step: Step = .start { didSet { touch() } }
-    @Published var text = "" { didSet { touch() } }
-    @Published var code = "" { didSet { touch() } }
-    /// What Connect and Pair run: HOST[:PORT], USER@HOST or ssh://…
-    @Published var target = ""
-    /// The step an error goes back to.
-    var from: Step = .start
-    /// The key the code step showed (sha256:…): Pair binds the pairing to it (`--fp`).
-    @Published var fp: String?
-    @Published var fpShort = ""
-    @Published var error: String?
-    @Published var errorCode: String?
-    /// macOS denies the local network (the app's own probe): the error offers the settings.
-    @Published var blocked = false
-    /// The pairing there was revoked, or sharing reset: a new code is needed.
-    @Published var revoked = false
-    @Published var askMid = ""
-    @Published var askLabel = ""
-    @Published var pairedMid = ""
-    @Published var pairedName = ""
-    @Published var pairedAbout = ""
-    /// Added, but not a Mac (Linux over ssh): no tab until 1.13, the terminal watches it.
-    @Published var pairedOther = false
-    @Published var tabName = "" { didSet { touch() } }
-    @Published var started: Date?
-    /// A Recents row asking "Forget …?".
-    @Published var forgetting: String?
+    /// Everything one pairing fills in (APP-B-7): reset() starts it over as a whole, so a field added later cannot
+    /// leak into the next pairing as a hand-kept list let it. Read and set by name (draft.text, $draft.code).
+    struct Fields {
+        var step: Step = .start
+        var text = ""
+        var code = ""
+        /// What Connect and Pair run: HOST[:PORT], USER@HOST or ssh://…
+        var target = ""
+        /// The step an error goes back to.
+        var from: Step = .start
+        /// The key the code step showed (sha256:…): Pair binds the pairing to it (`--fp`).
+        var fp: String?
+        var fpShort = ""
+        var error: String?
+        var errorCode: String?
+        /// macOS denies the local network (the app's own probe): the error offers the settings.
+        var blocked = false
+        /// The pairing there was revoked, or sharing reset: a new code is needed.
+        var revoked = false
+        var askMid = ""
+        var askLabel = ""
+        var pairedMid = ""
+        var pairedName = ""
+        var pairedAbout = ""
+        /// Added, but not a Mac (Linux over ssh): no tab until 1.13, the terminal watches it.
+        var pairedOther = false
+        var tabName = ""
+        var started: Date?
+        /// A Recents row asking "Forget …?".
+        var forgetting: String?
+    }
+    @Published var f = Fields() {
+        didSet {   // what someone does keeps the draft alive (`alive`): the step, the text, the code, the tab's name
+            if f.step != oldValue.step || f.text != oldValue.text || f.code != oldValue.code || f.tabName != oldValue.tabName {
+                touch()
+            }
+        }
+    }
     var edited = Date.distantPast
+
+    subscript<T>(dynamicMember k: WritableKeyPath<Fields, T>) -> T {
+        get { f[keyPath: k] }
+        set { f[keyPath: k] = newValue }
+    }
 
     func touch() { edited = Date() }
     var alive: Bool { Date().timeIntervalSince(edited) < 15 * 60 }
-    var host: String { ConnectInput.host(target) }
+    var host: String { ConnectInput.host(f.target) }
 
     func reset() {
-        step = .start; text = ""; code = ""; target = ""; from = .start; fp = nil; fpShort = ""
-        error = nil; errorCode = nil; blocked = false; revoked = false; askMid = ""; askLabel = ""
-        pairedMid = ""; pairedName = ""; pairedAbout = ""; pairedOther = false; tabName = ""; started = nil; forgetting = nil
+        f = Fields()
         edited = .distantPast
     }
 }
 
-/// `oomph share status --json`, read as this user (public files; roadmap 01 §5.9).
 /// A line of `oomph remote add --json --ask` (APP-B-6: read as [String: Any] with some twenty casts before): the
 /// identity question ({"ev": "ask", "known": {mid, label}}), or the result. Every field soft: a field of another shape
 /// is absent, as a failed cast was.
@@ -261,6 +275,7 @@ struct AddReply: Decodable {
     var fp: Soft<String>?; var fp_short: Soft<String>?; var revoked: Soft<Bool>?
 }
 
+/// `oomph share status --json`, read as this user (public files; roadmap 01 §5.9).
 struct ShareStatus: Decodable {
     struct Net: Decodable {
         var iface: String?
