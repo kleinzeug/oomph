@@ -330,6 +330,14 @@ oomph. Install it on every machine you use together.
   switches and `top.json`'s `"resourcesUI": false`), the lease fields `watch_also` and `watch_names`,
   and the event kind `limit_stall` (1.15.10).
 
+1.16.1 changes no format. On a Mac the logger reads the idle time, the screen lock, the console user,
+the power assertions and the GPU's registry in-process through IOKit, so a steady sample starts three
+system tools instead of five and takes about 20 ms less (ioreg and pmset answer only where IOKit
+fails). `oomph remote add --json` adds `message`, the popover's words for a failure, which the app
+shows and `oomph top`'s dialog shares, and `oomph top` names the port when something else answers. The share
+service, restarted when sharing is turned on or installed over, waits for launchd to let go of the old
+one first.
+
 **Versions** come from git history, `git describe` style: the `v1.5.0` tag builds `1.5.0`,
 three commits later builds `1.5.0-3-g<sha>`, uncommitted changes add `-dirty`
 (`tools/version.sh`). The build stamps it into the app, the CLI and the logger.
