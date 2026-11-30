@@ -929,19 +929,19 @@ then read .claude/skills/oomph/SKILL.md and follow it for the rest of this sessi
         <h3>Other machines</h3>
         <p>Watch another Mac or a Linux box as a tab in the popup and in <code>oomph top</code> — read-only. Over your own ssh (it needs <code>oomph</code> there, nothing else), or Mac to Mac over TLS with a one-time pairing code.</p>
         <pre class="cmd mono">oomph remote add sam@atlas</pre>
-        <a class="more" href="https://github.com/kleinzeug/oomph#other-machines-110">How sharing and pairing work →</a>
+        <a class="more" href="https://github.com/kleinzeug/oomph/blob/main/guide/machines.md">How sharing and pairing work →</a>
       </div>
       <div class="card">
         <h3>Linux</h3>
         <p>Agents get the same commands, MCP tools and skill, per user, without root. Once per machine, an unprivileged systemd logger (no extra capabilities, no network) adds history, incidents, who was killed, and NVIDIA GPUs. On Linux agents book memory (and, opt-in, NVIDIA GPU memory); cores and disk space are Mac-only for now.</p>
         <pre class="cmd mono">oomph/linux/install.sh</pre>
-        <a class="more" href="https://github.com/kleinzeug/oomph#on-linux-for-agents">Ubuntu, Debian, RHEL 9 →</a>
+        <a class="more" href="https://github.com/kleinzeug/oomph/blob/main/guide/linux.md">Ubuntu, Debian, RHEL 9 →</a>
       </div>
       <div class="card">
         <h3>AI analysis</h3>
         <p>Off until you connect a provider — Claude, OpenAI or a local Ollama. Then a report asks the model to investigate the logs through read-only tools and write up verdict, root cause and evidence. With Ollama on this Mac, nothing leaves it.</p>
         <pre class="cmd mono">oomph ai-report --provider ollama --model qwen3 --open</pre>
-        <a class="more" href="https://github.com/kleinzeug/oomph#ai-analysis">What is sent, and when →</a>
+        <a class="more" href="https://github.com/kleinzeug/oomph/blob/main/guide/reference.md#privacy">What is sent, and when →</a>
       </div>
     </div>
   </div>

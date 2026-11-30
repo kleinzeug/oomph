@@ -1436,7 +1436,7 @@ if os.path.isfile(os.path.join(ROOT, "daemon", "oomph")):
     ALL_MODS.add("oomph")
 MOD_LISTS = (  # (where, the names it holds, what it leaves out on purpose): the lists still written by hand; the
     # installers, the build, CI, brandlint and the copies in the tests take a glob since 1.15.11 (ARCH-9 step 2)
-    ("README layout", _mods("README.md", "daemon/oomphd.py ", "daemon/local.oomph.daemon.plist",
+    ("CONTRIBUTING.md layout", _mods("CONTRIBUTING.md", "daemon/oomphd.py ", "daemon/local.oomph.daemon.plist",
                             r"daemon/(oomph\w*\.py)"), set()),)
 for where, got, left_out in MOD_LISTS:
     want = {m for m in ALL_MODS - left_out if m != "oomph" or where in ("install.sh", "build-app.sh")}
