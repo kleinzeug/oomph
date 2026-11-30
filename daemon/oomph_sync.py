@@ -1022,13 +1022,11 @@ def status(mirror, state, error=None, detail=None, machine=None, started=None):
     and `was` says what the link last was."""
     now = time.time()
     prev = mirror.json("", "status.json") or {}
-    st = {"v": 1, "state": "idle", "was": state, "since": started or now,
-          "last_contact": now if state == "live" else prev.get("last_contact"),
-          "error": error, "detail": net.clean(detail, 200) if detail else None, "attempt": 0, "next_try": None,
-          "connect_ms": (machine or {}).get("connect_ms", prev.get("connect_ms")), "transport": "pipe",
-          "peer": None, "pid": None, "updated": now}
-    mirror.put_json("", "status.json", st)
-    return st
+    return write_status(mirror, state="idle", was=state, since=started or now,   # (MACHINES-8: the one writer)
+                        last_contact=now if state == "live" else prev.get("last_contact"), error=error,
+                        detail=detail or None, attempt=0, next_try=None,
+                        connect_ms=(machine or {}).get("connect_ms", prev.get("connect_ms")), transport="pipe",
+                        peer=None, pid=None, fast=None)
 
 
 def sync_once(argv, into=None, max_bytes=net.PAGE):
@@ -1417,22 +1415,29 @@ def tls_pair(link, fp, code, name):
     return machine_of(res["machine"], t0, time.time()), client, token
 
 
+def ssh_hello(argv, host, hint=""):
+    """(the Link, what the machine said) of an ssh link's hello (MACHINES-8: written twice): ssh's exit 255 is an ssh
+    that could not sign in (`hint` after its words), 127 an oomph that is not installed there; anything else is the
+    hello's own error."""
+    link = Link(argv=argv)
+    try:
+        return link, link.hello()
+    except SyncError:
+        rc, tail = link.exit_status(2.0), link.stderr_tail()
+        link.close()
+        if rc == 255:
+            raise SyncError("ssh", "ssh could not sign in%s%s" % (tail, hint))
+        if rc == 127:
+            raise SyncError("not_oomph", "%s is not installed on %s" % (oomph.CMD, net.clean(host, 64)))
+        raise
+
+
 def open_link(e, secret):
     """A Link to a known machine, authenticated, and what it said about itself (roadmap 01 §6.2):
     TCP with its pinned certificate and its token, or ssh. A changed key sends nothing past TLS
     (identity_changed); a known key reporting another id is the same."""
     if e["transport"] == "ssh":
-        link = Link(argv=ssh_argv(e["host"], e.get("user"), e.get("port")))
-        try:
-            machine = link.hello()
-        except SyncError as err:
-            rc, tail = link.exit_status(2.0), link.stderr_tail()
-            link.close()
-            if rc == 255:
-                raise SyncError("ssh", "ssh could not sign in%s" % tail)
-            if rc == 127:
-                raise SyncError("not_oomph", "%s is not installed on %s" % (oomph.CMD, net.clean(e["host"], 64)))
-            raise err
+        link, machine = ssh_hello(ssh_argv(e["host"], e.get("user"), e.get("port")), e["host"])
         peer = e["host"]
     else:
         if not (e.get("fp") and secret):
@@ -2165,18 +2170,8 @@ def add_machine(target, code=None, name=None, as_=None, ask=None, expect_fp=None
     client = token = fp_hex = None
     before = list(book.machines)
     if t["transport"] == "ssh":
-        link = Link(argv=ssh_argv(t["host"], t["user"], t["port"]))
-        try:
-            machine = link.hello()
-        except SyncError:
-            rc, tail = link.exit_status(2.0), link.stderr_tail()
-            link.close()
-            if rc == 255:
-                raise SyncError("ssh", "ssh could not sign in%s. Try it in a terminal: ssh %s"
-                                % (tail, show_target(t)))
-            if rc == 127:
-                raise SyncError("not_oomph", "%s is not installed on %s" % (oomph.CMD, net.clean(t["host"], 64)))
-            raise
+        link, machine = ssh_hello(ssh_argv(t["host"], t["user"], t["port"]), t["host"],
+                                  hint=". Try it in a terminal: ssh %s" % show_target(t))
         peer = t["host"]
     else:
         tls, fp, peer = tls_connect(t["host"], t["port"])
