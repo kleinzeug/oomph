@@ -5290,6 +5290,7 @@ def amend(rid, gb=None, ttl_s=None, purpose=None, cpu=None, cpu_min=None, disk=N
             return _status(L, rid, now)
         ram = s.get("ram_gb") or 0
         change, refused = {}, None
+        switch = None   # the switch that refused, named where the refusal is made (NETGPU-6: matched by its words before)
         gp = _gpu_parts(r) or None
         np_ = _net_parts(r) or {}
         vec = _cpu_of(r) is not None or _disk_of(r) is not None or gp is not None or bool(np_)
@@ -5298,7 +5299,7 @@ def amend(rid, gb=None, ttl_s=None, purpose=None, cpu=None, cpu_min=None, disk=N
             any(np_.get(k) and net.get(k + "_gb") != 0 for k in ("net", "net_up"))  # kept besides memory
         before, order = json.loads(json.dumps(r)), list(L["leases"])  # all or nothing: restored when refused
         if (gpu or vram) and not gpu_reservations_on() and _G()._gpu_grows(r, gp, gpu, vram):
-            refused = _G().gpu_switch_text()  # switched off: a GPU part may not be added or grow
+            refused, switch = _G().gpu_switch_text(), "gpu_reservations"  # switched off: a GPU part may not be added or grow
         u = _G()._unified_gb(r) if gp else 0.0  # a Mac's GPU memory, in the gb mirror too
         if refused is None and gb is not None and round(gb, 2) != (0.0 if no_memory(r) else round(r["gb"] - u, 2)):
             gb = round(gb, 2)
@@ -5362,6 +5363,8 @@ def amend(rid, gb=None, ttl_s=None, purpose=None, cpu=None, cpu_min=None, disk=N
                     refused += " Nothing was changed."
         if refused is None and net:  # the line each way (NET 12.10)
             ch, refused = _T().amend_net(L, r, net, now)
+            if refused == _T().net_switch_text():
+                switch = "net_reservations"
             if refused and change:
                 refused += " Nothing was changed."
             change.update(ch or {})
@@ -5411,10 +5414,10 @@ def amend(rid, gb=None, ttl_s=None, purpose=None, cpu=None, cpu_min=None, disk=N
             for k, a in (("requested_gpu", gpu), ("requested_gpu_mem", vram)):
                 if a is not None:
                     out[k] = a
-            if refused.startswith("GPU reservations are switched off"):
-                out["switch"] = "gpu_reservations"
+            if switch:
+                out["switch"] = switch
             if net:
-                _T().net_refused(out, net, refused)
+                _T().net_refused(out, net)
         else:
             out["changed"] = change
         return out

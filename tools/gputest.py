@@ -369,6 +369,7 @@ try:
     lg = lease(g["id"])["res"]
     check(a1.get("changed", {}).get("vram") == [8.0, 12.0] and a2["status"] == "refused" and "only" in a2["advice"]
           and a3.get("changed", {}).get("gpu") == [30, 0] and a4["status"] == "refused" and "switched off" in a4["advice"]
+          and a4.get("switch") == "gpu_reservations"
           and a5.get("changed", {}).get("vram") == [12.0, 6.0] and "gpu" not in lg and lg["vram"]["got"] == 6.0
           and lg["vram"]["uuid"] == U1,
           "amend: GPU memory grows on its card while it fits, its share drops with 0; switched off it may shrink, not "

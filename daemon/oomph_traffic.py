@@ -3058,11 +3058,9 @@ def net_available(st, out):
         out["net_quota_gb"] = max(0.0, st["net_quota_available"])
 
 
-def net_refused(out, net, refused):
-    """amend's refusal: what was asked of the network, and which switch refused it."""
+def net_refused(out, net):
+    """amend's refusal: what was asked of the network (amend names the switch that refused, if one did)."""
     out.update(("requested_" + k, x) for k, x in net.items())
-    if refused.startswith("Network reservations are switched off"):
-        out["switch"] = "net_reservations"
 
 
 def coord_net(leases, s, now):
