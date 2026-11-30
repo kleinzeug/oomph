@@ -947,6 +947,7 @@ daemon/oomph.py                   the CLI, the ledger, the hook and the MCP serv
 daemon/oomph_report.py            the summaries and the HTML reports (the report, html and incident pages; the logger's)
 daemon/oomph_alert.py             Linux: the alert hooks in /etc/oomph/alert.d (`oomph alert`)
 daemon/oomph_darwin.py            everything that measures a Mac (the backend the daemon and CLI call)
+daemon/oomph_jetsam.py            a Mac's kill watcher: the unified log streamed, launchd's jetsam exits polled
 daemon/oomph_linux.py             everything that measures a Linux machine, from /proc and /sys (no root); kills
                                   from the journal, NVIDIA cards through nvidia-smi
 daemon/oomph_ioreport.py          the IOReport helper: the GPU's performance states, as nobody (never root)

@@ -84,7 +84,7 @@ swap() {  # swap TARGET LINK: point LINK at TARGET by renaming a new link over i
 NEW=$(mktemp -d "$LIBDIR/.oomph-new.XXXXXX")
 trap 'rm -rf "$NEW"' EXIT
 for f in "$SRC"/oomph*.py; do   # every module but a Mac's own (ARCH-9)
-  case "${f##*/}" in oomph_darwin.py|oomph_ioreport.py) continue ;; esac
+  case "${f##*/}" in oomph_darwin.py|oomph_jetsam.py|oomph_ioreport.py) continue ;; esac
   cp "$f" "$NEW/${f##*/}"
 done
 [ ! -f "$SRC/oomph" ] || cp "$SRC/oomph" "$NEW/oomph"   # the launcher (ARCH-1): the command imports oomph.py

@@ -244,7 +244,8 @@ def lint(verbose=False):
         for k, ln in enumerate(read(rel).splitlines(), 1):
             if "/Users/Shared" in ln and not re.match(r'(let ledgerDir = |\s+"ledger": "/Users/Shared/oomph",)', ln):
                 errs.append("rule 5: %s:%d names /Users/Shared outside the ledger-directory definition" % (rel, k))
-    for rel in ("daemon/oomphd.py", "daemon/oomph_darwin.py", "daemon/oomph_ioreport.py", "install.sh", "uninstall.sh",
+    for rel in ("daemon/oomphd.py", "daemon/oomph_darwin.py", "daemon/oomph_jetsam.py", "daemon/oomph_ioreport.py",
+                "install.sh", "uninstall.sh",
                 "linux/install.sh", "linux/uninstall.sh"):
         if re.search(r"\bBRAND\b|\bbrand\b", read(rel)):
             errs.append("rule 5: %s uses the brand; root's code and the installers say oomph only" % rel)

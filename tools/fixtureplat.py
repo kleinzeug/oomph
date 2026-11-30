@@ -12,6 +12,7 @@ import subprocess
 import time
 
 OS = "macos"
+from oomph_jetsam import KillWatcher  # noqa: E402,F401  (the Mac's own: the logger makes it, LOGGER-5)
 MB = 1024 * 1024
 GB = 1024 * MB
 
