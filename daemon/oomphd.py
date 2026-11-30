@@ -732,6 +732,11 @@ class Daemon:
     def sample(self):
         P = oomph.plat()
         t = time.time()
+        if self.net is not None:   # nettop's wait overlaps the rest of the sample (its flows are read in network())
+            try:
+                self.net.prefetch()
+            except Exception as e:  # noqa: B902  network() then reads them in place
+                self.soft_error("net prefetch", repr(e))
         sysm = P.system_memory()
         away = P.away_state()
         if away.get("uid") is not None:

@@ -396,6 +396,26 @@ try:
     check(st_cols == "nettop failed (columns)" and sm.status is None and sm.backoff == 0,
           "the cost guard: a nettop that fails otherwise after the pause names that (%s); one that answers again "
           "clears it" % st_cols)
+    # the prefetch (the logger starts nettop first thing; read() collects it): one run a sample, never a stale one
+    pf = FakeNet()
+    sp = T.Sampler(pf)
+    sp.read(tp, now=1795600000)                       # the first sample: no prefetch yet, one run
+    sp.prefetch()
+    sp.read(tp, now=1795600030)
+    one = pf.calls == 2
+    pf.eg = dict(EG, tun="utun4", onlink=["192.168.178.0/24"])
+    sp.prefetch()                                     # for the last egress (no tunnel); this one has a tunnel
+    sp.read(tp, now=1795600060)
+    again = pf.calls == 4 and pf.tun_asked == "utun4"
+    sp.prefetch()
+    sp.prefetch()                                     # a sample that raised before read(): its run is dropped
+    sp.read(tp, now=1795600090)
+    dropped = pf.calls == 6 and sp.pending is None
+    sp.off_until = time.monotonic() + 300
+    sp.prefetch()
+    check(one and again and dropped and sp.pending is None and pf.calls == 6,
+          "the flows prefetched at a sample's start: read() takes them (one run), runs again for another tunnel, "
+          "never takes an earlier sample's, and nothing starts while backing off (%s)" % [one, again, dropped, pf.calls])
     fk.eg = dict(EG, tun="utun4", onlink=["192.168.178.0/24"])
     fk.data = (",interface,state,bytes_in,bytes_out,\nb.2,,,0,0,\n"
                "tcp4 10.8.0.2:5000<->203.0.113.9:443,utun4,Established,100000,0,\n"

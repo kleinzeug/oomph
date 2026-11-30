@@ -27,6 +27,7 @@ import pwd
 import re
 import stat
 import sys
+import threading
 import time
 import unicodedata
 
@@ -464,6 +465,9 @@ class Identity:
         self.id, self.taken = key, True
 
 
+PREFETCH_MAX_S = 10.0   # a prefetched flows reading older than this (a slow sample) is read again
+
+
 class Sampler:
     """What the logger (and a live reading) does per sample: the egress, the identity, the interface's counters,
     the flows (nettop or ss, unless backing off), the deltas. read() returns (block, {pid: [in, out]}, dt); the
@@ -473,6 +477,35 @@ class Sampler:
         self.P, self.traffic, self.ident = P, Traffic(), Identity()
         self.off_until, self.backoff, self.status = 0.0, 0, None
         self.flows_kind = getattr(P, "NET_FLOWS", None)
+        self.tun, self.pending = None, None   # the last egress's tunnel; the flows started early (prefetch)
+
+    def prefetch(self):
+        """Start the flows' program now, in a thread, for this sample's read() to collect: the logger calls it first
+        thing, so nettop's wait (about 36 ms of a Mac's sample, more as root) overlaps the process table and the rest
+        of the sample instead of following them. For the last egress's tunnel; read() runs it again if that changed."""
+        self.pending = None   # one a read() never collected (the sample raised) is never another sample's
+        if not self.flows_kind or time.monotonic() < self.off_until:
+            return
+        box = {"tun": self.tun, "at": time.monotonic()}
+
+        def run():
+            try:
+                box["out"] = self.P.net_flows(box["tun"])
+            except Exception as e:  # noqa: B902  read() then runs it in place and meets the same error there
+                box["err"] = e
+        t = threading.Thread(target=run, name="net flows", daemon=True)
+        box["thread"] = t
+        self.pending = box
+        t.start()
+
+    def _flows(self, tun):
+        """(data, why) of the flows' program: the prefetched run when it was for this tunnel, else one now."""
+        box, self.pending = self.pending, None
+        if box is not None:
+            box["thread"].join()   # run_capped bounds it (NETTOP_TIMEOUT)
+            if box["tun"] == tun and "out" in box and time.monotonic() - box["at"] < PREFETCH_MAX_S:
+                return box["out"]
+        return self.P.net_flows(tun)
 
     def adopt(self, key, asked=None, entry=None):
         """Identity.adopt, the day's counters carried along to the adopted key."""
@@ -489,6 +522,7 @@ class Sampler:
         eg = P.net_route()
         mono = time.monotonic()
         if not eg or not eg.get("if"):
+            self.pending = None
             self.traffic.reset()
             self.ident.tup = self.ident.id = None   # back online, the network is found anew
             return {"if": None}, {}, None
@@ -498,8 +532,9 @@ class Sampler:
             self.traffic.rename(was, network)   # the router's MAC found later: the same network, its day carried on
         wire = P.net_bytes(eg["if"])
         flows, complete = None, False
+        self.tun = eg.get("tun")
         if self.flows_kind and mono >= self.off_until:
-            data, why = P.net_flows(eg.get("tun"))
+            data, why = self._flows(eg.get("tun"))
             if data is not None:
                 parse = nettop_flows if self.flows_kind == "nettop" else ss_flows
                 on = onlink_nets(eg.get("onlink"))
