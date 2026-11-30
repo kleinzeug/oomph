@@ -1,6 +1,10 @@
 import Foundation
 
 struct Away: Decodable { var idle_s: Int?; var display_on: Bool?; var locked: Bool?; var sleep_preventers: [String]? }
+extension Away {
+    /// Away (02 §3): idle 300 s or more, the screen locked, or the display off: the one rule, for a sample and a point.
+    var isAway: Bool { (idle_s ?? 0) >= 300 || (locked ?? false) || display_on == false }
+}
 
 /// A field that may be missing or of another shape (another machine's file, an older or newer logger): nil
 /// then, instead of failing the whole sample.
@@ -98,10 +102,7 @@ struct Sample: Decodable {
     /// a mirror computes another machine's). Absent from a logger before 1.16: the basic view.
     var view: Soft<ViewBlock>?
 
-    var isAway: Bool {
-        guard let a = away else { return false }
-        return (a.idle_s ?? 0) >= 300 || (a.locked ?? false) || a.display_on == false
-    }
+    var isAway: Bool { away?.isAway ?? false }
 }
 
 /// What a stretch without samples is: the machine logged nothing (hatched), or, for another

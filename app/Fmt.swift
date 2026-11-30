@@ -27,7 +27,13 @@ enum Fmt {
     static func when(_ t: Double) -> String {
         let d = Date(timeIntervalSince1970: t)
         if isWallToday(d) { return TimeAxis.timeFmt.string(from: d) }
-        let f = DateFormatter(); f.dateFormat = "EEE d MMM HH:mm"
-        return f.string(from: d)
+        return dayTime.string(from: d)
     }
+
+    // the formatters, made once (APP-A-10: built per call before); each keeps the locale it had
+    static let dayTime: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE d MMM HH:mm"; return f }()
+    static let isoDay: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f }()
+    static let dayMonthPOSIX: DateFormatter = {   // "14 Dec", as the hook and `oomph net` say it
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "d MMM"; return f
+    }()
 }

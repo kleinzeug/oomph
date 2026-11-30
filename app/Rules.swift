@@ -595,10 +595,7 @@ enum Verdict {
         let name: String = (label?.isEmpty == false) ? "the metered network " + String(label!.prefix(32)) : "this metered network"
         var until = ""
         if let t = q.to?.v, t.isFinite, t > 0, t < 1e11 {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")   // "14 Dec", as the hook and `oomph net` say it
-            f.dateFormat = "d MMM"
-            until = " until " + f.string(from: Date(timeIntervalSince1970: t))
+            until = " until " + Fmt.dayMonthPOSIX.string(from: Date(timeIntervalSince1970: t))
         }
         return String(format: "%@: %.1f of %g GB left%@ (oomph net)", name, left, cap, until)
     }
@@ -771,7 +768,6 @@ struct Tile {
         return best
     }
 
-    static func q(_ x: Double) -> String { x >= 10 ? String(format: "%.0f", x) : String(format: "%.1f", x) }
 
     /// The network chart's scale (12.15): 0 to the first 1, 2, 5 × 10ⁿ Mbit/s at or above top, at least 1.
     static func netScale(_ top: Double) -> Double {

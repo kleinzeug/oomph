@@ -1117,7 +1117,7 @@ struct PopoverView: View {
     /// The quiet incidents of a Linux machine, folded (03 §3.9 state 9): grey, "· quiet" after the date, how many
     /// came before it where the kills sit; never orange, never on the tab's badge.
     func quietRow(_ inc: Incident, earlier: Int) -> some View {
-        let f = DateFormatter(); f.dateFormat = "EEE d MMM HH:mm"
+        let f = Fmt.dayTime
         return HStack(alignment: .top, spacing: 6) {
             Circle().fill(Color.secondary.opacity(0.4)).frame(width: 6, height: 6).padding(.top, 5)
             VStack(alignment: .leading, spacing: 0) {
@@ -1140,7 +1140,7 @@ struct PopoverView: View {
     }
 
     func row(_ inc: Incident) -> some View {
-        let f = DateFormatter(); f.dateFormat = "EEE d MMM HH:mm"
+        let f = Fmt.dayTime
         let kills = inc.summary?.jetsam_kills
         return HStack(alignment: .top, spacing: 6) {
             Circle().fill(inc.open == true ? Color.red : (inc.id > m.lastSeenIncident ? Color.orange : Color.secondary.opacity(0.4)))

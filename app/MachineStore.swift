@@ -340,7 +340,7 @@ final class MachineStore: ObservableObject {
     /// an opening: the stretch from its last data to now is then left blank), its oldest sample.
     private func loadHistory(_ state: SyncState?, down: Bool, grace: Bool = false, oldest: Double?) -> Loaded {
         let now = wallNow() + (isLocal ? 0 : state?.offset_s ?? 0)
-        let fmt = DateFormatter(); fmt.dateFormat = "yyyy-MM-dd"
+        let fmt = Fmt.isoDay
         let today = fmt.string(from: wallDate())
         let files = (try? FileManager.default.contentsOfDirectory(atPath: logDir)) ?? []
         var days = Set(files.compactMap { f -> String? in
@@ -489,7 +489,7 @@ final class MachineStore: ObservableObject {
         for line in data.split(separator: 0x0A) {
             let d = Data(line)
             guard let s = try? loadDecoder.decode(ChartSample.self, from: d) else { continue }
-            let away = s.away.map { ($0.idle_s ?? 0) >= 300 || ($0.locked ?? false) || $0.display_on == false } ?? false
+            let away = s.away?.isAway ?? false
             var p = Point(id: s.t, date: Date(timeIntervalSince1970: s.t), wired: s.wired_gb, app: s.app_gb,
                           comp: s.compressed_gb, swap: s.swap_used_gb, away: away, kills: s.jetsam_kills ?? 0)
             if let q = s.psi?.v {  // a Linux machine's (L3): the hover's Stalled line
