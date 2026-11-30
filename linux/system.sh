@@ -23,16 +23,7 @@ own() {  # own MODE DIR: a folder of the logger's, in a folder of root's (made, 
   #        the group syslog on Debian and Ubuntu, which could put a link there between a look and a chmod (1.14.1).
   [ ! -L "$2" ] || { echo "oomph: $2 is a symbolic link; not touching it" >&2; exit 1; }
   mkdir -p "$2"
-  "$PY" -I -c 'import os, sys
-mode, path, owner = int(sys.argv[1], 8), sys.argv[2], sys.argv[3]
-try:
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-except OSError as e:
-    sys.exit("oomph: %s is not a folder (%s); not touching it" % (path, e.strerror))
-if owner:
-    import grp, pwd
-    os.fchown(fd, pwd.getpwnam(owner).pw_uid, grp.getgrnam(owner).gr_gid)
-os.fchmod(fd, mode)' "$1" "$2" "$OWNER" || exit 1
+  "$PY" -I "$HERE/linux/installer.py" own "$1" "$2" "$OWNER" || exit 1
 }
 OWNER=oomphd
 [ -z "$PFX" ] || OWNER=""
@@ -61,16 +52,7 @@ fi
 # 3. the units, with this Python
 [ -n "$PFX" ] || getent group systemd-journal >/dev/null 2>&1 || JOURNAL=0
 unit() {  # unit SRC DEST: the unit with @PY@ filled in (and, with JOURNAL=0, without the journal group)
-  "$PY" -I -c 'import sys
-src, dest, py, journal = sys.argv[1:5]
-s = open(src).read().replace("@PY@", py)
-if journal != "1":
-    s = "".join(l for l in s.splitlines(True) if not l.startswith("SupplementaryGroups=systemd-journal"))
-tmp = dest + ".new"
-open(tmp, "w").write(s)
-import os
-os.chmod(tmp, 0o644)
-os.replace(tmp, dest)' "$1" "$2" "$PY" "$JOURNAL"
+  "$PY" -I "$HERE/linux/installer.py" unit "$1" "$2" "$PY" "$JOURNAL"
 }
 unit "$HERE/linux/oomphd.service" "$UNITS/oomphd.service"
 unit "$HERE/linux/oomph-alert.service" "$UNITS/oomph-alert.service"

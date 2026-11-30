@@ -35,24 +35,14 @@ for a in "$@"; do
   esac
 done
 [ "$SYSTEM" = 1 ] || [ "$JOURNAL" = 1 ] || { echo "oomph: --no-journal goes with --system" >&2; exit 2; }
+# shellcheck source=linux/guard.sh
+. "$(cd "$(dirname "$0")" && pwd -P)/guard.sh"    # the guards shared with uninstall.sh (LINUX-5)
 # root only as itself (a container, `su -`): installs into root's own ~/.local; never for someone under sudo
-if [ "$SYSTEM" = 0 ] && [ "$(id -u)" = 0 ]; then
-  case "${SUDO_UID:-0}${SUDO_USER:-root}" in 0root) ;; *) echo "oomph: run linux/install.sh as yourself, without sudo: it installs into your ~/.local (for the whole machine: sudo linux/install.sh --system)" >&2; exit 1 ;; esac
-  RHOME=$(getent passwd 0 2>/dev/null | cut -d: -f6 || true)
-  [ -n "$RHOME" ] || RHOME=$(awk -F: '$3 == 0 { print $6; exit }' /etc/passwd 2>/dev/null || true)
-  [ -n "${HOME:-}" ] && [ -n "$RHOME" ] && [ "$(cd "$HOME" 2>/dev/null && pwd -P)" = "$(cd "$RHOME" 2>/dev/null && pwd -P)" ] || {
-    echo "oomph: as root, HOME must be root's own folder ($RHOME), not ${HOME:-unset}" >&2; exit 1; }
-fi
+[ "$SYSTEM" = 1 ] || root_as_itself "run linux/install.sh as yourself, without sudo: it installs into your ~/.local (for the whole machine: sudo linux/install.sh --system)"
 PFX=""
 if [ "$SYSTEM" = 1 ]; then
-  PFX="${OOMPH_INSTALL_ROOT:-}"
-  if [ -n "$PFX" ]; then
-    case "$PFX" in /?*) ;; *) echo "oomph: OOMPH_INSTALL_ROOT must be an absolute path" >&2; exit 1 ;; esac
-    [ -d "$PFX" ] || { echo "oomph: OOMPH_INSTALL_ROOT $PFX is not a directory" >&2; exit 1; }
-    [ "$(id -u)" != 0 ] || { echo "oomph: OOMPH_INSTALL_ROOT is for tests, not for root" >&2; exit 1; }
-  else
-    [ "$(id -u)" = 0 ] || { echo "oomph: linux/install.sh --system must run as root: sudo $0 --system" >&2; exit 1; }
-  fi
+  install_root install.sh
+  [ -z "$PFX" ] || [ -d "$PFX" ] || { echo "oomph: OOMPH_INSTALL_ROOT $PFX is not a directory" >&2; exit 1; }
 else
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || { echo "oomph: HOME is not a folder" >&2; exit 1; }
 fi
@@ -87,11 +77,7 @@ BIN="$BINDIR/oomph"
 KEEP_DAYS=7
 mkdir -p "$LIBDIR" "$BINDIR"
 swap() {  # swap TARGET LINK: point LINK at TARGET by renaming a new link over it (atomic, also over a link to a directory)
-  "$PY" -I -c 'import os, secrets, sys
-t, l = sys.argv[1], sys.argv[2]
-tmp = os.path.join(os.path.dirname(l), ".%s.link.%s" % (os.path.basename(l), secrets.token_hex(4)))
-os.symlink(t, tmp)
-os.replace(tmp, l)' "$1" "$2"
+  "$PY" -I "$HERE/linux/installer.py" swap "$1" "$2"
 }
 
 # 1. the new version, complete, in a directory of its own
@@ -118,18 +104,7 @@ gitver() {  # tools/version.sh; as root, as the checkout's owner (git refuses an
 VER=$(gitver 2>/dev/null || echo 0.0.0-nogit)
 COMMIT=$(gitver --commit 2>/dev/null || true)
 # stamp the version and this Python into oomph.py (with Python: sed -i differs between systems)
-"$PY" -I -c 'import os, re, sys
-ver, commit, py = sys.argv[2:5]
-for p in (sys.argv[1], os.path.join(os.path.dirname(sys.argv[1]), "oomph")):   # oomph.py and the launcher
-    if not os.path.isfile(p):
-        continue
-    s = open(p).read()
-    s = re.sub(r"\A#![^\n]*", "#!%s -I" % py, s, count=1)
-    s, n = re.subn(r"(?m)^VERSION = \"dev\".*$", "VERSION = \"%s\"" % ver, s, count=1)
-    if not n:  # a stamp that did nothing would derive 0.0.0-nogit for ever (AI-UPGRADE-5)
-        sys.exit("oomph: the version was not stamped into %s" % os.path.basename(p))
-    s = re.sub(r"(?m)^COMMIT = \"\".*$", "COMMIT = \"%s\"" % commit, s, count=1)
-    open(p, "w").write(s)' "$NEW/oomph.py" "$VER" "$COMMIT" "$PY"
+"$PY" -I "$HERE/linux/installer.py" stamp "$NEW/oomph.py" "$VER" "$COMMIT" "$PY"
 # bytecode, once: every command imports instead of compiling, and oomph top starts again on it. Said out loud,
 # not fatal: a cache that fails to build costs speed and memory, not function.
 (umask 022; "$PY" -I -m compileall -q "$NEW" >/dev/null) || true

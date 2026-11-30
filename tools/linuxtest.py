@@ -1025,11 +1025,11 @@ def part_logger():
     os.chmod(os.path.join(fakebin, "mkdir"), 0o755)
     r = subprocess.run(["/bin/sh", "-c", own_fn + '\nOWNER=""\nown 0755 "$1"\necho reached', "sh",
                         os.path.join(TMP, "own-target")], capture_output=True, text=True, timeout=30,
-                       env=dict(os.environ, PATH=fakebin + ":/usr/bin:/bin", PY=sys.executable, PFX=TMP))
+                       env=dict(os.environ, PATH=fakebin + ":/usr/bin:/bin", PY=sys.executable, PFX=TMP, HERE=ROOT))
     mode = oct(os.stat(victim).st_mode & 0o777)
     plain = os.path.join(TMP, "own-plain")
     r2 = subprocess.run(["/bin/sh", "-c", own_fn + '\nOWNER=""\nown 0750 "$1"', "sh", plain], capture_output=True,
-                        text=True, timeout=30, env=dict(os.environ, PY=sys.executable, PFX=TMP))
+                        text=True, timeout=30, env=dict(os.environ, PY=sys.executable, PFX=TMP, HERE=ROOT))
     check(r.returncode != 0 and "reached" not in r.stdout and mode == "0o700" and r2.returncode == 0 and
           oct(os.stat(plain).st_mode & 0o777) == "0o750",
           "system.sh own(): a folder that became a link after the look is refused, the link's target keeps its mode "
