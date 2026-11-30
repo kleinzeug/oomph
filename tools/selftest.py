@@ -724,7 +724,7 @@ except Exception as e:  # noqa: B902
     ok = repr(e)
 check(ok is True and [b["id"] for b in snap] == ["r900", "r901"], "malformed ledger: coordination, history, snapshot, "
       "release all work (%s)" % ok)
-tick, dt = timed(oomph.ledger_tick, dict(fake), P.collect_procs())
+tick, dt = timed(oomph.ledger_tick, {"s": dict(fake), "procs": P.collect_procs()})
 check(isinstance(tick, tuple) and tick[1] is None and dt < 5, "daemon tick on the repaired ledger (%.2f s)" % dt)
 
 # what root republishes: typed fields, capped
@@ -751,7 +751,7 @@ with redirect_stdout(io.StringIO()), redirect_stderr(err):
 check(rc == 75 and "busy" in err.getvalue(), "held lock: `oomph reserve` exits 75 with %r" % err.getvalue().strip()[:60])
 oomph._lock_wait = oomph.LOCK_WAIT_S
 open(os.path.join(LD, "ledger.json"), "w").write(json.dumps({"seq": 1, "leases": [good], "history": []}))
-tick, dt = timed(oomph.ledger_tick, dict(fake), P.collect_procs())
+tick, dt = timed(oomph.ledger_tick, {"s": dict(fake), "procs": P.collect_procs()})
 check(isinstance(tick, tuple) and "busy" in (tick[1] or "") and [b["id"] for b in tick[0]] == ["r900"] and dt < 3,
       "held lock: the daemon's child gives up after 1 s, still answers the snapshot (%.2f s)" % dt)
 holder.kill()
@@ -947,7 +947,7 @@ with redirect_stdout(io.StringIO()), redirect_stderr(err):
 r1 = oomph.read_ledger()
 check(rc == 1 and "not a plain directory" in err.getvalue() and r1["leases"] == [] and sorted(os.listdir(other_dir))
       == listing, "directory replaced by a link: refused (exit %d), nothing read or written there" % rc)
-tick = timed(oomph.ledger_tick, dict(fake), P.collect_procs())[0]
+tick = timed(oomph.ledger_tick, {"s": dict(fake), "procs": P.collect_procs()})[0]
 check(isinstance(tick, tuple) and tick[0] == [] and "not a plain directory" in (tick[1] or ""),
       "directory replaced by a link: the daemon's child reports it, no snapshot")
 oomph.LEDGER_DIR = real_ld
@@ -965,8 +965,8 @@ hang = threading.Event()
 calls = []
 
 
-def slow_tick(s, procs, **kw):  # rates=…: the Meter's cores per process, from the second sample on
-    calls.append(s["t"])
+def slow_tick(tick, **kw):  # tick["rates"]: the Meter's cores per process, from the second sample on
+    calls.append(tick["s"]["t"])
     hang.wait(20)
     return [], None
 
@@ -979,7 +979,7 @@ times = [timed(dd.sample)[1] for _ in range(4)]
 time.sleep(0.2)
 check(max(times) < 1 and len(calls) == 1, "daemon: the sampler doesn't wait for a hanging ledger child "
       "(samples took %s s)" % ", ".join("%.2f" % t for t in times))
-latest_t = dd.ledger.slot[0]["t"] if dd.ledger.slot else None
+latest_t = dd.ledger.slot["s"]["t"] if dd.ledger.slot else None
 hang.set()
 time.sleep(0.3)
 check(len(calls) == 2 and calls[1] == latest_t, "daemon: the mailbox keeps only the latest sample")
@@ -999,19 +999,19 @@ check(not dd2.ledger.latest(2 * oomphd.INTERVAL), "daemon: a snapshot older than
 net_calls = []
 
 
-def net_tick(s, procs, **kw):  # answers about the first network, then fails (a timeout under memory pressure)
-    net_calls.append(kw.get("net"))
+def net_tick(tick, answer):  # answers about the first network, then fails (a timeout under memory pressure)
+    net_calls.append(tick.get("net"))
     if len(net_calls) == 1:
-        kw["answer"]["network"] = {"asked": "gw:192.168.178.1/24", "key": "rmac:00:00:5e:00:53:03", "entry": {"down": 5.0}}
+        answer["network"] = {"asked": "gw:192.168.178.1/24", "key": "rmac:00:00:5e:00:53:03", "entry": {"down": 5.0}}
         return [], None
     raise oomph.LedgerError("ledger refresh failed: timed out")
 
 
 lw = oomphd.LedgerWorker(lambda *a, **k: None, tick=net_tick)
-lw.run_once({"t": 1}, {}, net={"network": "gw:192.168.178.1/24"})
+lw.run_once({"s": {"t": 1}, "procs": {}, "net": {"network": "gw:192.168.178.1/24"}})
 first_ans = lw.network(60)
 lw.start()
-lw.offer({"t": 2}, {}, net={"network": "gw:10.0.0.1/24"})
+lw.offer({"s": {"t": 2}, "procs": {}, "net": {"network": "gw:10.0.0.1/24"}})
 for _ in range(100):
     if lw.runs >= 2:
         break

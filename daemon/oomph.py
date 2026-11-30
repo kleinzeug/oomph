@@ -5628,21 +5628,26 @@ def refresh_ledger(s, procs, rated=False, net=None):
 # what the ledger's child is told of a process: `agent` marks an old npm session on Linux (is_agent), and nothing the
 # child runs reads `path`, which was half the payload (LOGGER-2)
 PROC_KEYS = ("pid", "ppid", "uid", "name", "start", "fp", "rss", "agent")
+# one sample's tick input (LOGGER-2, 1.16), a dict with these keys, the first two required: what the logger offers its
+# ledger thread and that thread hands ledger_tick
+TICK_KEYS = ("s", "procs", "rates", "writes", "gpus", "nets", "net")
 
 
-def ledger_tick(s, procs, timeout=TICK_TIMEOUT_S, rates=None, writes=None, gpus=None, nets=None, net=None, answer=None):
+def ledger_tick(tick, timeout=TICK_TIMEOUT_S, answer=None):
     """The daemon's ledger work for one sample: refresh_ledger, then the snapshot of live
     reservations for the sample, both in a child — as nobody when the daemon is root (root
     never opens anything in the shared directory, to read or to write), as the same user when
     it isn't. Its answer is at most LIMITS["tick"] bytes of JSON, read within `timeout`, and the
     sample's block is rebuilt from it field by field (sample_leases). Returns (leases, error
     or None). The daemon calls this from a thread of its own: the sampler never waits on it.
+    `tick` (TICK_KEYS): "s", the sample, and "procs", its process table; the rest optional, None as good as missing.
     `rates`: the cores each process kept busy over the last interval ({pid: cores}, the logger's
     Meter); given, the child's input is of version 2 (02 §5.2) and it charges every grant's cores,
     with `writes` ({pid: MB/s written to disk}) every disk grant's writes, and with `gpus` ({pid: % of the
     GPU}) a Mac's GPU grants (an NVIDIA card's are charged from the sample's list of its processes). `nets` ({pid:
     [bytes in, out]}): each process's `ni`/`no`; `net`: the child names this network's networks.json entry, checked
     again into `answer["network"]` (NET 12.7)."""
+    s, procs, rates, writes, gpus, nets, net = (tick.get(k) for k in TICK_KEYS)
     rows = [{k: p[k] for k in PROC_KEYS if k in p} for p in procs.values()]
     for x in rows if nets else ():
         b = nets.get(x["pid"])

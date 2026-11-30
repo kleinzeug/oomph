@@ -1206,8 +1206,8 @@ try:
     with open(os.path.join(os.environ["OOMPH_DIR"], "current.json"), "w") as f:
         json.dump(dict(cur, t=time.time()), f)
     lt_ans = {}
-    oomph.ledger_tick(dict(cur, pools=None), {}, nets={4101: [1000, 20]},
-                      net={"network": "gw:10.9.0.1/16", "gw": "10.9.0.1", "subnet": "10.9.0.0/16"}, answer=lt_ans)
+    oomph.ledger_tick({"s": dict(cur, pools=None), "procs": {}, "nets": {4101: [1000, 20]},
+                       "net": {"network": "gw:10.9.0.1/16", "gw": "10.9.0.1", "subnet": "10.9.0.0/16"}}, answer=lt_ans)
     check((lt_ans.get("network") or {}).get("key") == "rmac:00:00:5e:00:53:30",
           "the logger's tick: the child (another process) answers with this network's entry")
 

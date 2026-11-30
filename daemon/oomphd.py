@@ -150,14 +150,15 @@ class LedgerWorker:
         threading.Thread(target=self.loop, name="ledger", daemon=True).start()
         return self
 
-    def offer(self, s, procs, rates=None, writes=None, gpus=None, nets=None, net=None):
-        """The newest sample and process table, and the cores each process kept busy ({pid: cores}, when the
-        Meter had an interval), the MB/s it wrote to disk ({pid: MB/s}) and its share of the GPU ({pid: %}): the
-        child charges every grant's cores, disk writes and a Mac's GPU share from them (02 §6.3). `nets`: the
-        internet bytes each process moved this interval ({pid: [in, out]}); `net`: the network the logger is on
-        ({network, gw, subnet, dt, complete}), whose entry of networks.json the child answers with (12.7)."""
+    def offer(self, tick):
+        """The newest sample's tick input (oomph.TICK_KEYS, LOGGER-2): "s" and "procs", the sample and its process
+        table; "rates", the cores each process kept busy ({pid: cores}, when the Meter had an interval), "writes", the
+        MB/s it wrote to disk ({pid: MB/s}) and "gpus", its share of the GPU ({pid: %}): the child charges every
+        grant's cores, disk writes and a Mac's GPU share from them (02 §6.3). "nets": the internet bytes each process
+        moved this interval ({pid: [in, out]}); "net": the network the logger is on ({network, gw, subnet, dt,
+        complete}), whose entry of networks.json the child answers with (12.7)."""
         with self.cond:
-            self.slot = (s, procs, rates, writes, gpus, nets, net)
+            self.slot = tick
             self.cond.notify()
 
     def network(self, max_age):
@@ -176,9 +177,9 @@ class LedgerWorker:
             with self.cond:
                 while self.slot is None:
                     self.cond.wait()
-                (s, procs, rates, writes, gpus, nets, net), self.slot = self.slot, None
+                tick, self.slot = self.slot, None
             try:
-                self.run_once(s, procs, rates, writes, gpus, nets, net)
+                self.run_once(tick)
             except Exception as e:
                 self.sig = None
                 self.error(str(e) if isinstance(e, oomph.LedgerError) else repr(e))
@@ -186,23 +187,21 @@ class LedgerWorker:
                     self.runs += 1
                     self.answer = {}  # an answer about the network before a move must not outlive a failed run
 
-    def run_once(self, s, procs, rates=None, writes=None, gpus=None, nets=None, net=None):
+    def run_once(self, tick):
+        net = tick.get("net")
         sig, now = (ledger_signature(),) + ((oomph._T().networks_signature(), net.get("network")) if net else ()), time.time()
         if not self.leases and sig == self.sig and now - self.last_run < self.FORCE_EVERY:
             with self.cond:
                 self.at = now  # still nothing reserved, the same networks.json and network
             return
-        self.sig, self.last_run = sig, now
-        more = dict({"nets": nets} if nets else {}, **({"net": net, "answer": {}} if net else {}))
-        leases, err = self.tick(s, procs, rates=rates, **dict({"writes": writes} if writes else {},
-                                                              **({"gpus": gpus} if gpus else {}), **more)) \
-            if rates is not None else self.tick(s, procs, **more)
+        self.sig, self.last_run, answer = sig, now, {}
+        leases, err = self.tick(tick, answer=answer)
         if err:  # e.g. busy: the snapshot still counts
             self.sig = None
             self.error(err)
         with self.cond:
             self.leases, self.at = leases, time.time()
-            self.answer = more.get("answer") or {}
+            self.answer = answer
             self.runs += 1
 
     def error(self, msg):
@@ -830,9 +829,11 @@ class Daemon:
         net_in = {"network": net["network"], "gw": self.net.ident.tup[1], "subnet": self.net.ident.tup[2],
                   "dt": round(net_dt, 2) if net_dt else None, "complete": net.get("src") == "flows"} \
             if net and net.get("network") and self.net else None
-        self.ledger.offer(dict({k: v for k, v in s.items() if k not in ("top", "groups", "claude", "cpu_names", "net_names")
-                                and k not in TOP_RATES}, **({"pools": pools} if pools else {})),
-                          procs, rates or None, writes or None, gpus or None, nets or None, net_in)
+        self.ledger.offer({"s": dict({k: v for k, v in s.items() if k not in ("top", "groups", "claude", "cpu_names",
+                                                                             "net_names") and k not in TOP_RATES},
+                                     **({"pools": pools} if pools else {})),
+                           "procs": procs, "rates": rates or None, "writes": writes or None, "gpus": gpus or None,
+                           "nets": nets or None, "net": net_in})
         if leases:  # memory sessions have reserved through oomph's ledger (purposes left out where it is a group's)
             s["leases"] = [dict(x, purpose="?", project=None) for x in leases] if ledger_kept_to_group() else leases
         if gone:
