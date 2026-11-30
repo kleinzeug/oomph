@@ -82,6 +82,17 @@ def _iso(t):
     return datetime.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
 
 
+def _in_linux_words(summ):
+    """A summary (oomph.summarize's, incident.json's) in a Linux machine's words, in place: the machine's kills as
+    `kills` and those at a cgroup's limit apart, no jetsam reasons, no unowned memory (AI-UPGRADE-6: the overview and
+    the incident each wrote this out; the stored keys stay what they are, this is the edge)."""
+    summ["kills"] = summ.pop("jetsam_kills", 0)
+    for k in ("jetsam_reasons", "max_unowned_gb"):
+        summ.pop(k, None)
+    summ["kills_at_a_limit"] = summ.pop("cgroup_kills", None)
+    return summ
+
+
 # ------------------------------------------------------------------ the tools
 class Logs:
     """Read-only views of oomph's samples, events, incidents and ledger for one window."""
@@ -136,10 +147,7 @@ class Logs:
         summ["gaps"] = [{"from": _hm(x["t"]), "to": _hm(y["t"]), "minutes": round((y["t"] - x["t"]) / 60)}
                         for x, y in zip(s, s[1:]) if y["t"] - x["t"] > oomph.NO_DATA_S][:10]
         if self.system() == "linux":  # its own words: the machine's kills, those at a limit apart; no unowned memory
-            summ["kills"] = summ.pop("jetsam_kills", 0)
-            for k in ("jetsam_reasons", "max_unowned_gb"):
-                summ.pop(k, None)
-            summ["kills_at_a_limit"] = summ.pop("cgroup_kills", None)
+            _in_linux_words(summ)
         return summ
 
     def timeline(self, args):
@@ -277,12 +285,7 @@ class Logs:
         inc = dict(inc)
         inc.pop("dir", None)
         if self.system() == "linux" and isinstance(inc.get("summary"), dict):   # its own words, as overview's
-            summ = dict(inc["summary"])
-            summ["kills"] = summ.pop("jetsam_kills", 0)
-            for k in ("jetsam_reasons", "max_unowned_gb"):
-                summ.pop(k, None)
-            summ["kills_at_a_limit"] = summ.pop("cgroup_kills", None)
-            inc["summary"] = summ
+            inc["summary"] = _in_linux_words(dict(inc["summary"]))
         return inc
 
     def syslog(self, args):
@@ -544,6 +547,24 @@ def run_tool(logs, name, args):
 
 
 # ------------------------------------------------------------------ prompts
+# the report's sections, the same for both systems but for what the machine's programs are called (AI-UPGRADE-6:
+# written out in each prompt)
+REPORT_FORMAT = """Write the final report in Markdown with exactly these sections:
+## Verdict
+(2–3 sentences: what happened and how serious it was)
+## Timeline
+(a short bulleted timeline with times)
+## Root cause
+## Evidence
+(bullets with the numbers that support it)
+## Who was involved
+(%s, processes, Claude sessions/projects)
+## Risk right now
+## Recommendations
+(concrete, specific to the processes and projects found; most important first)
+
+Keep it under about 900 words. Use local times as HH:MM (with the date when it spans days)."""
+
 SYSTEM = """You are a memory forensics analyst for a Mac. %s, a memory monitor, has logged this Mac's \
 memory every 5–30 seconds (pressure level, app/wired/compressed memory, the compressor's logical size, swap, free \
 disk, the 25 biggest processes with parent, app and Claude Code session, jetsam kills, away state) plus events and \
@@ -564,21 +585,7 @@ Prefer a few targeted calls over many broad ones. Quote concrete times, process 
 what the data shows from what you infer, and say what the data can't tell. If nothing notable happened, say so \
 briefly instead of inventing a problem.
 
-Write the final report in Markdown with exactly these sections:
-## Verdict
-(2–3 sentences: what happened and how serious it was)
-## Timeline
-(a short bulleted timeline with times)
-## Root cause
-## Evidence
-(bullets with the numbers that support it)
-## Who was involved
-(apps, processes, Claude sessions/projects)
-## Risk right now
-## Recommendations
-(concrete, specific to the processes and projects found; most important first)
-
-Keep it under about 900 words. Use local times as HH:MM (with the date when it spans days).""" % oomph.BRAND
+""" % oomph.BRAND + REPORT_FORMAT % "apps"
 
 
 SYSTEM_LINUX = """You are a memory forensics analyst for a Linux machine. %s, a memory monitor, has logged this \
@@ -609,21 +616,7 @@ incident's kernel log). Prefer a few targeted calls over many broad ones. Quote 
 and numbers. Separate what the data shows from what you infer, and say what the data can't tell. If nothing notable \
 happened, say so briefly instead of inventing a problem.
 
-Write the final report in Markdown with exactly these sections:
-## Verdict
-(2–3 sentences: what happened and how serious it was)
-## Timeline
-(a short bulleted timeline with times)
-## Root cause
-## Evidence
-(bullets with the numbers that support it)
-## Who was involved
-(groups, processes, Claude sessions/projects)
-## Risk right now
-## Recommendations
-(concrete, specific to the processes and projects found; most important first)
-
-Keep it under about 900 words. Use local times as HH:MM (with the date when it spans days).""" % oomph.BRAND
+""" % oomph.BRAND + REPORT_FORMAT % "groups"
 
 
 def system_prompt(os_name):
