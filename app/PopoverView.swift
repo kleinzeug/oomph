@@ -1027,8 +1027,7 @@ struct PopoverView: View {
     /// charts do); the Disk band has every pool's. At the solo level only the first.
     var stripBands: [(kind: Resource, blocks: [ResBlock])] {
         guard m.historyLoaded, !m.history.isEmpty || !m.isLocal, !m.reservations.isEmpty else { return [] }
-        let ks = Reservation.stripBands(m.reservations.map(\.res))
-        return (store.compactLevel >= 4 ? Array(ks.prefix(1)) : ks).map { k in (k, m.blocks(for: k, pool: nil)) }
+        return store.compactLevel >= 4 ? m.stripSolo : m.stripAll    // (APP-B-2: made once a load, MachineStore.apply)
     }
 
     /// The big chart with its time labels: 140 pt and its axis, 118 at the tight level (§3.7.5).

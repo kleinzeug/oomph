@@ -278,13 +278,20 @@ final class MachineStore: ObservableObject {
         historyNow = r.now
         if let e = r.events { events = e }
         reservations = r.reservations
-        waiting = r.waiting; bandBlocks = r.bands 
+        waiting = r.waiting; bandBlocks = r.bands
+        // the strip's bands, made once a load (APP-B-2 step 2): the same arrays every body until the next load, so
+        // SwiftUI's own comparison of the chart's inputs can find them unchanged
+        stripAll = Reservation.stripBands(reservations.map(\.res)).map { k in (k, blocks(for: k, pool: nil)) }
+        stripSolo = Array(stripAll.prefix(1))
     }
 
     /// With the resources on, the blocks of each band the strip can draw (B3, 02 §3.4.5), stacked at the load:
     /// "memory" (what holds memory), "cpu", and "disk:<pool id>" per disk pool reserved (the band shows the tile's).
     @Published var bandBlocks: [String: [ResBlock]] = [:]
     private var bandsLoaded: [String: [ResBlock]] = [:]
+    /// The strip's bands with their blocks (PopoverView.stripBands), every resource booked and the solo level's first.
+    private(set) var stripAll: [(kind: Resource, blocks: [ResBlock])] = []
+    private(set) var stripSolo: [(kind: Resource, blocks: [ResBlock])] = []
     func blocks(for k: Resource, pool: String?) -> [ResBlock] {
         bandBlocks[k == .disk ? pool.map { "disk:" + $0 } ?? "disk" : k.rawValue] ?? []
     }
