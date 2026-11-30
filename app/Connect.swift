@@ -712,7 +712,8 @@ extension Store {
         shareError = nil
         sharePaired = nil
         busy = true
-        let words = args.map { w in w.range(of: #"^[a-z0-9-]+$"#, options: .regularExpression) != nil ? w : "" }
+        // (a word of another shape is left out, as joining them into a command line did)
+        let words = args.filter { w in w.range(of: #"^[a-z0-9-]+$"#, options: .regularExpression) != nil }
         DispatchQueue.global().async {
             let r = Admin.run(["/usr/bin/python3", "-I", "-B", Store.installedCLI] + words, prompt: a.prompt)
             let text = r.out ?? ""
