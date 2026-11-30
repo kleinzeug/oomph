@@ -161,7 +161,7 @@ final class Store: ObservableObject {
     var addIn: FileHandle?
     var addBuf = Data()
     var addOpen = 0
-    var addResult: [String: Any]?
+    var addResult: AddReply?   // remote add's result line, read once the process ended
     /// The panel's height follows its content (the tour's strip): AppDelegate places it again.
     var onResize: (() -> Void)?
     /// The panel stays up (under the administrator prompt, while a code waits; §3.8 rule 3).

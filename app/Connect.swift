@@ -246,6 +246,21 @@ final class ConnectDraft: ObservableObject {
 }
 
 /// `oomph share status --json`, read as this user (public files; roadmap 01 §5.9).
+/// A line of `oomph remote add --json --ask` (APP-B-6: read as [String: Any] with some twenty casts before): the
+/// identity question ({"ev": "ask", "known": {mid, label}}), or the result. Every field soft: a field of another shape
+/// is absent, as a failed cast was.
+struct AddReply: Decodable {
+    struct Known: Decodable { var mid: Soft<String>?; var label: Soft<String>? }
+    struct Machine: Decodable {
+        var mid: Soft<String>?; var os: Soft<String>?; var name: Soft<String>?; var os_version: Soft<String>?
+        var ram_gb: Soft<Double>?; var version: Soft<String>?
+    }
+    var ev: Soft<String>?; var known: Soft<Known>?
+    var ok: Soft<Bool>?; var new: Soft<Bool>?; var machine: Soft<Machine>?
+    var error: Soft<String>?; var detail: Soft<String>?; var side: Soft<String>?; var fast: Soft<Bool>?
+    var fp: Soft<String>?; var fp_short: Soft<String>?; var revoked: Soft<Bool>?
+}
+
 struct ShareStatus: Decodable {
     struct Net: Decodable {
         var iface: String?
@@ -507,10 +522,10 @@ extension Store {
         while let i = addBuf.firstIndex(of: 0x0A) {
             let line = addBuf.subdata(in: addBuf.startIndex..<i)
             addBuf.removeSubrange(addBuf.startIndex...i)
-            guard let o = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
-            if o["ev"] as? String == "ask", let k = o["known"] as? [String: Any], let mid = k["mid"] as? String {
+            guard let o = try? JSONDecoder().decode(AddReply.self, from: line) else { continue }
+            if o.ev?.v == "ask", let mid = o.known?.v?.mid?.v {
                 draft.askMid = mid
-                draft.askLabel = (k["label"] as? String) ?? mid
+                draft.askLabel = o.known?.v?.label?.v ?? mid
                 draft.step = .ask
             } else {
                 addResult = o
@@ -525,22 +540,22 @@ extension Store {
         addProcess = nil
         try? addIn?.close()
         addIn = nil
-        let o = addResult ?? [:]
+        let o = addResult ?? AddReply()
         addResult = nil
         guard draft.step == .connecting else { return }
-        if o["ok"] as? Bool == true, let m = o["machine"] as? [String: Any], let mid = m["mid"] as? String {
+        if o.ok?.v == true, let m = o.machine?.v, let mid = m.mid?.v {
             // a machine that is not a Mac (Linux over ssh) is watched from the terminal until 1.13: no tab yet
-            let other = (m["os"] as? String).map { $0 != "macos" } ?? false
+            let other = m.os?.v.map { $0 != "macos" } ?? false
             if !other { machineAdded(mid) }
-            if o["new"] as? Bool == true || other {
-                let name = (m["name"] as? String) ?? draft.host
+            if o.new?.v == true || other {
+                let name = m.name?.v ?? draft.host
                 draft.pairedOther = other
                 draft.pairedMid = mid
                 draft.pairedName = name
                 var about: [String] = []
-                if let v = m["os_version"] as? String { about.append(v) }
-                if let r = (m["ram_gb"] as? NSNumber)?.doubleValue { about.append(String(format: "%.0f GB", r)) }
-                if let v = m["version"] as? String { about.append(brand + " " + v) }
+                if let v = m.os_version?.v { about.append(v) }
+                if let r = m.ram_gb?.v { about.append(String(format: "%.0f GB", r)) }
+                if let v = m.version?.v { about.append(brand + " " + v) }
                 draft.pairedAbout = about.joined(separator: " · ")
                 draft.tabName = ConnectInput.shortName(name)
                 draft.step = .paired
@@ -549,29 +564,28 @@ extension Store {
             }
             return
         }
-        let code = (o["error"] as? String) ?? "", detail = (o["detail"] as? String) ?? ""
+        let code = o.error?.v ?? "", detail = o.detail?.v ?? ""
+        /// the key the other end presented, for the code step (the same assignments in three cases before)
+        func showKey(revoked: Bool? = nil) {
+            draft.fp = o.fp?.v
+            draft.fpShort = o.fp_short?.v ?? ""
+            if let revoked { draft.revoked = revoked }
+            draft.step = .code
+        }
         switch code {
         case "needs_code":
-            draft.fp = o["fp"] as? String
-            draft.fpShort = (o["fp_short"] as? String) ?? ""
-            draft.revoked = o["revoked"] as? Bool == true
-            draft.step = .code
+            showKey(revoked: o.revoked?.v == true)
         case "revoked":
-            draft.fp = o["fp"] as? String
-            draft.fpShort = (o["fp_short"] as? String) ?? ""
-            draft.revoked = true
-            draft.step = .code
-        case "identity_changed" where draft.from == .code && o["fp"] is String:
+            showKey(revoked: true)
+        case "identity_changed" where draft.from == .code && o.fp?.v != nil:
             // Pair met another key than the one shown: the key it presented now is shown, and the
             // next Pair binds to that one (not again to the stale one)
-            draft.fp = o["fp"] as? String
-            draft.fpShort = (o["fp_short"] as? String) ?? ""
-            draft.step = .code
+            showKey()
             fail(code, detail: detail)
         default:
             draft.step = draft.from
-            fail(code, detail: detail, side: o["side"] as? String)
-            if o["fast"] as? Bool == true, ConnectInput.kind(draft.target) != "ssh" { probeLocalNetwork() }
+            fail(code, detail: detail, side: o.side?.v)
+            if o.fast?.v == true, ConnectInput.kind(draft.target) != "ssh" { probeLocalNetwork() }
         }
     }
 

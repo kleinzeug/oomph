@@ -30,8 +30,19 @@ sys.path.insert(0, os.path.join(ROOT, "daemon"))
 import oomph_net as net  # noqa: E402
 import oomph_sync as sync  # noqa: E402
 
-GROUPS = ("link", "code", "kind", "ssh_command", "host", "matches", "ago", "message", "message_shown", "note")
-CLI_GROUPS = ("link", "code", "kind")
+GROUPS = ("link", "code", "kind", "ssh_command", "host", "matches", "ago", "message", "message_shown", "note", "add_reply")
+CLI_GROUPS = ("link", "code", "kind", "add_reply")
+# the lines of `oomph remote add --json --ask` the app reads (APP-B-6: AddReply), and fields of another shape
+FP = "sha256:" + "ab" * 32
+ADD_REPLIES = [
+    {"ev": "ask", "known": {"mid": "m-0123456789abcdef", "label": "studio"}}, {"ev": "ask", "known": {"mid": 5}},
+    {"ok": True, "new": True, "machine": {"mid": "m-0123456789abcdef", "os": "macos", "name": "studio.local",
+                                          "os_version": "macOS 27.2", "ram_gb": 128, "version": "1.16.0"}},
+    {"ok": True, "new": False, "machine": {"mid": "m-0123456789abcdef", "os": "linux", "ram_gb": "lots"}},
+    {"ok": 1, "machine": {"mid": "m-0123456789abcdef"}}, {"ok": True, "machine": "x"},
+    {"ok": False, "error": "needs_code", "fp": FP, "fp_short": "ABAB ABAB ABAB ABAB", "revoked": True},
+    {"ok": False, "error": "incompatible", "detail": "1.15.7", "side": "old", "fast": False},
+    {"ok": False, "error": ["x"], "detail": None, "fast": "yes", "fp": 7}, {}]
 
 
 def cases():
@@ -66,7 +77,7 @@ def cases():
     return {"link": [{"s": s} for s in links], "code": [{"s": s} for s in codes], "kind": [{"s": s} for s in kinds],
             "ssh_command": [{"s": s} for s in ssh], "host": [{"s": s} for s in hosts], "matches": matches, "ago": ago,
             "message": message, "message_shown": [dict(code=c, target=t, detail=d, side=None, v=v) for c, t, d, v in SHOWN],
-            "note": [{"s": s, "v": v} for s, v in NOTES]}
+            "note": [{"s": s, "v": v} for s, v in NOTES], "add_reply": [{"line": r} for r in ADD_REPLIES]}
 
 
 # the error box with words from elsewhere in it (ConnectInput.message, then noteText; 1.14.1): a typed or pasted target,
@@ -105,6 +116,23 @@ def note_rules(v):
     return bad
 
 
+def add_reply_answer(r):
+    """A remote add line as the app takes it: each field only when it has its type (a number for ram_gb, never a
+    bool), else None; in the app's order."""
+    def typed(o, k, t):
+        x = o.get(k) if isinstance(o, dict) else None
+        if t is float:
+            return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+        return x if isinstance(x, t) and (t is not int or not isinstance(x, bool)) else None
+    known = r.get("known") if isinstance(r.get("known"), dict) else {}
+    m = r.get("machine") if isinstance(r.get("machine"), dict) else {}
+    return [typed(r, "ev", str), typed(known, "mid", str), typed(known, "label", str), typed(r, "ok", bool),
+            typed(r, "new", bool), typed(m, "mid", str), typed(m, "os", str), typed(m, "name", str),
+            typed(m, "os_version", str), typed(m, "ram_gb", float), typed(m, "version", str), typed(r, "error", str),
+            typed(r, "detail", str), typed(r, "side", str), typed(r, "fast", bool), typed(r, "fp", str),
+            typed(r, "fp_short", str), typed(r, "revoked", bool)]
+
+
 def cli_answers(v):
     """What the CLI makes of the same inputs, in the app's shapes."""
     def link(s):
@@ -118,7 +146,8 @@ def cli_answers(v):
         s = s.strip()
         return "link" if s.startswith("oomph://") else sync.parse_target(s)["transport"]
     return {"link": [link(c["s"]) for c in v["link"]], "code": [net.norm_code(c["s"]) for c in v["code"]],
-            "kind": [kind(c["s"]) for c in v["kind"]]}
+            "kind": [kind(c["s"]) for c in v["kind"]],
+            "add_reply": [add_reply_answer(c["line"]) for c in v.get("add_reply") or []]}
 
 
 def app_answers(binary, inputs):

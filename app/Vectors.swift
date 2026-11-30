@@ -22,6 +22,16 @@ func connectVectors(_ path: String) -> Int32 {
     out["kind"] = cases("kind").map { ConnectInput.kind(str($0)) }
     out["ssh_command"] = cases("ssh_command").map { ConnectInput.sshCommand(str($0)) }
     out["host"] = cases("host").map { ConnectInput.host(str($0)) }
+    // a line of `remote add --json --ask` as the connect flow reads it (APP-B-6)
+    out["add_reply"] = cases("add_reply").map { c -> [Any] in
+        let d = (try? JSONSerialization.data(withJSONObject: c["line"] ?? [:])) ?? Data()
+        let o = (try? JSONDecoder().decode(AddReply.self, from: d)) ?? AddReply()
+        let m = o.machine?.v, k = o.known?.v
+        func n(_ x: Any?) -> Any { x ?? NSNull() }
+        return [n(o.ev?.v), n(k?.mid?.v), n(k?.label?.v), n(o.ok?.v), n(o.new?.v), n(m?.mid?.v), n(m?.os?.v), n(m?.name?.v),
+                n(m?.os_version?.v), n(m?.ram_gb?.v), n(m?.version?.v), n(o.error?.v), n(o.detail?.v), n(o.side?.v),
+                n(o.fast?.v), n(o.fp?.v), n(o.fp_short?.v), n(o.revoked?.v)]
+    }
     out["ago"] = cases("ago").map { c in
         ConnectInput.ago((c["t"] as? NSNumber)?.doubleValue ?? 0, now: (c["now"] as? NSNumber)?.doubleValue ?? 0)
     }
