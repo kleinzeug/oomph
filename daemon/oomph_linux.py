@@ -793,15 +793,27 @@ def boot_id():
     return v if re.fullmatch(r"[0-9a-f-]{8,64}", v) else None
 
 
-def machine_id():
-    """(id, from): feature 1's formula over the first platform id of the chain /etc/machine-id,
-    /var/lib/dbus/machine-id (03 §6.4). The chain's last link, a random id kept in the state
-    folder, waits for the release that creates it; until then an image without either has none."""
+def _ip_text(argv, cap):
+    """`ip`'s answer as text ("" on any failure): run as nobody, capped, within 2 s (LINUX-8: written out five times)."""
+    return (run_capped(argv, cap, 2.0) or b"").decode("utf-8", "replace")
+
+
+def _platform_id():
+    """(the platform's id, where it came from) by the chain /etc/machine-id, /var/lib/dbus/machine-id, or (None,
+    "none") (LINUX-8: machine_id and host_secret each walked it)."""
     for f, src in (("/etc/machine-id", "machine-id"), ("/var/lib/dbus/machine-id", "dbus")):
         v = (read(f, 64) or "").strip()
         if re.fullmatch(r"[0-9a-f]{32}", v):
-            return "m-" + hashlib.sha256(("oomph-machine-v1:" + v).encode()).hexdigest()[:16], src
+            return v, src
     return None, "none"
+
+
+def machine_id():
+    """(id, from): feature 1's formula over the first platform id of the chain (_platform_id; 03 §6.4). The chain's
+    last link, a random id kept in the state folder, waits for the release that creates it; until then an image
+    without either has none."""
+    v, src = _platform_id()
+    return ("m-" + hashlib.sha256(("oomph-machine-v1:" + v).encode()).hexdigest()[:16], src) if v else (None, "none")
 
 
 def os_release():
@@ -962,7 +974,7 @@ def _v4_addrs(dev, ip):
     if ROOT or not _ifname_ok(dev):
         return []
     if ip:
-        out = (run_capped([ip, "-o", "-4", "addr", "show", "dev", dev], 64 << 10, 2.0) or b"").decode("utf-8", "replace")
+        out = _ip_text([ip, "-o", "-4", "addr", "show", "dev", dev], 64 << 10)
         return re.findall(r"\binet (\d{1,3}(?:\.\d{1,3}){3})/\d{1,2}\b", out)[:64]
     import fcntl
     import struct
@@ -978,8 +990,7 @@ def _v6_dev(d, ip):
     """The device of the IPv6 route to the internet: `ip -o -6 route get` (no packet), else the lowest-metric
     default of `d`/ipv6_route (RTF_GATEWAY or RTF_ADDRCONF, not lo), or None."""
     if ip:
-        out = (run_capped([ip, "-o", "-6", "route", "get", "2606:4700:4700::1111"], 16 << 10, 2.0) or b"").decode(
-            "utf-8", "replace")
+        out = _ip_text([ip, "-o", "-6", "route", "get", "2606:4700:4700::1111"], 16 << 10)
         m = re.search(r"\bdev (\S+)", out)
         return m.group(1) if m and _ifname_ok(m.group(1)) else None
     best = None
@@ -1005,7 +1016,7 @@ def net_route():
     dev = gw = None
     ip = _ip() if d == "/proc/net" else None
     if ip:
-        out = (run_capped([ip, "-o", "route", "get", "1.1.1.1"], 16 << 10, 2.0) or b"").decode("utf-8", "replace")
+        out = _ip_text([ip, "-o", "route", "get", "1.1.1.1"], 16 << 10)
         m = re.search(r"\bdev (\S+)", out)
         dev = m.group(1) if m and _ifname_ok(m.group(1)) else None
         m = re.search(r"\bvia (\d{1,3}(?:\.\d{1,3}){3})\b", out)
@@ -1098,11 +1109,7 @@ def net_flows(tun=None):
 def host_secret():
     """/etc/machine-id (or D-Bus's copy), or None: the salt of a network's public id (oomph_traffic.public_id). It
     never leaves the machine; machine.id is a hash of it."""
-    for f in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
-        v = (read(f, 64) or "").strip()
-        if re.fullmatch(r"[0-9a-f]{32}", v):
-            return v
-    return None
+    return _platform_id()[0]
 
 
 def router_mac(gw, ifname):
@@ -1125,8 +1132,7 @@ def router_mac6(ifname):
     ip = _ip() if _netdir() == "/proc/net" else None
     if not ip or not _ifname_ok(ifname):
         return None
-    routes = (run_capped([ip, "-6", "route", "show", "default", "dev", ifname], 64 << 10, 2.0) or b"").decode(
-        "utf-8", "replace")
+    routes = _ip_text([ip, "-6", "route", "show", "default", "dev", ifname], 64 << 10)
     best = None   # the lowest metric's (the kernel's choice; ip lists it first anyway)
     for ln in routes.splitlines()[:256]:
         m = re.search(r"\bvia (\S+)", ln)
@@ -1137,8 +1143,7 @@ def router_mac6(ifname):
             best = (met, gw)
     if best is None:
         return None
-    out = (run_capped([ip, "-6", "neigh", "show", "dev", ifname], 256 << 10, 2.0) or b"").decode(
-        "utf-8", "replace")
+    out = _ip_text([ip, "-6", "neigh", "show", "dev", ifname], 256 << 10)
     for ln in out.splitlines()[:4096]:
         t = ln.split()
         m = re.search(r"\blladdr (\S+)", ln)
