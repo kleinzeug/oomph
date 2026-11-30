@@ -32,6 +32,7 @@ sys.stdout.reconfigure(line_buffering=True)  # CI's log gets each line as it com
 
 import oomph  # noqa: E402
 import oomphd  # noqa: E402
+import oomph_measure  # noqa: E402
 import testkit  # noqa: E402  the suite runner: timeouts, streaming, timing
 
 # On a Mac everything runs. Elsewhere (CI's Linux jobs) the portable half runs on a stand-in for a
@@ -1090,7 +1091,8 @@ mcp_dir = tempfile.mkdtemp(prefix="oomph-mcp-")
 mcp_lib = os.path.join(mcp_dir, "oomph-x")
 os.mkdir(mcp_lib)
 os.chmod(mcp_lib, 0o755)  # as install.sh leaves it, whatever the umask (Ubuntu's 002 makes it group-writable)
-for f in ("oomph.py", "oomphd.py", "oomph_darwin.py", "oomph_linux.py"):
+for f in sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and n.endswith(".py")):
+    # every module, as the installers copy them (ARCH-9)
     shutil.copy(os.path.join(ROOT, "daemon", f), mcp_lib)
 mcp_src = open(os.path.join(ROOT, "daemon", "oomph.py")).read()
 
@@ -2859,8 +2861,8 @@ check(_walk_gb(oomph.slim_sample(dict(eight, disk_free_gb=60.0)), 128.0) and
 # the CLI on a fixed sample: check, status, resources, ps, volumes
 res_s = dict(fixed, t=time.time(), iso="2026-11-22T10:00:00+01:00", source="daemon", **RES_EXAMPLE)
 oomph._sample_override = lambda: dict(res_s)
-real_measure = oomphd.measure
-oomphd.measure = lambda *a, **k: (_ for _ in ()).throw(AssertionError("a plain check measured"))
+real_measure = oomph_measure.measure
+oomph_measure.measure = lambda *a, **k: (_ for _ in ()).throw(AssertionError("a plain check measured"))
 buf = io.StringIO()
 with redirect_stdout(buf):
     rc = oomph.main(["check"])
@@ -2880,7 +2882,7 @@ with redirect_stdout(buf):
     oomph.main(["check"])
 check("not measured (logging is off; `oomph check --measure`" in buf.getvalue(), "oomph check without the logger: CPU and "
       "GPU not measured, and it does not wait")
-oomphd.measure = real_measure
+oomph_measure.measure = real_measure
 # pins: a listed volume this user pinned counts in check and hook; one nobody pinned never does
 low_s = dict(res_s, disks=[RES_EXAMPLE["disks"][0], dict(RES_EXAMPLE["disks"][1], free_gb=10.0)])
 oomph._sample_override = lambda: dict(low_s)
@@ -2941,11 +2943,11 @@ json.dump(dict({k: v for k, v in res_s.items() if k not in ("top_gpu", "top_io")
                daemon={"pid": 1, "version": "1.9.1", "interval": 30, "root": True}, free_pct=60, cached_gb=3.0, free_gb=4.0,
                swapfiles=0),
           open(os.path.join(oomph.LOG_DIR, "current.json"), "w"))
-oomphd.measure = lambda *a, **k: (_ for _ in ()).throw(AssertionError("ps measured against a current logger"))
+oomph_measure.measure = lambda *a, **k: (_ for _ in ()).throw(AssertionError("ps measured against a current logger"))
 buf = io.StringIO()
 with redirect_stdout(buf):
     rc = oomph.main(["ps", "--gpu"])
-oomphd.measure = real_measure
+oomph_measure.measure = real_measure
 check(rc == 0 and "nothing measurable right now" in buf.getvalue() and "older" not in buf.getvalue(),
       "oomph ps --gpu: a 1.9.1 logger with no GPU clients means nothing measurable, not an old logger")
 nocpu = {k: v for k, v in res_s.items() if k not in ("cpu", "disks")}
@@ -3315,14 +3317,14 @@ vq = oomphd.Volumes(_VolP)
 vq.todo = [("/Volumes/Gone", "/dev/disk9s1")]
 vq.read()
 check(vq.todo == [], "volumes: a mount gone before diskutil was asked about it leaves the queue")
-saved_ds, saved_me = oomph._daemon_sample, oomphd.measure
-oomph._daemon_sample, oomphd.measure = (lambda: None), (lambda *a, **k: ({}, {}, {}))
+saved_ds, saved_me = oomph._daemon_sample, oomph_measure.measure
+oomph._daemon_sample, oomph_measure.measure = (lambda: None), (lambda *a, **k: ({}, {}, {}))
 buf = io.StringIO()
 try:
     with redirect_stdout(buf):
         oomph.main(["ps", "--gpu"])
 finally:
-    oomph._daemon_sample, oomphd.measure = saved_ds, saved_me
+    oomph._daemon_sample, oomph_measure.measure = saved_ds, saved_me
 check("every user's processes" in buf.getvalue() and "your own" not in buf.getvalue(),
       "oomph ps --gpu without the logger: the note says the GPU covers every user (%r)" % buf.getvalue().strip()[-90:])
 check("`OOMPH top` is a full-screen dashboard for people" in skill and "OOMPH status --json" in skill and

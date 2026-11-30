@@ -2871,7 +2871,6 @@ def cmd_html(args):
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKILL_URL = "https://raw.githubusercontent.com/kleinzeug/oomph/main/skills/oomph/SKILL.md"
 LEVELS = ("ok", "tight", "critical")
-_oomphd = None
 _plat = None
 BACKENDS = {"darwin": "oomph_darwin", "linux": "oomph_linux"}  # sys.platform -> the module that measures it
 # What every backend has (LINUX-4: written out in two tests before). Optional members are probed where they are used:
@@ -2915,12 +2914,9 @@ def _sibling(name, host=False):
     return m
 
 
-def _daemon_module():
-    """oomphd, for summarize_procs (it measures nothing itself)."""
-    global _oomphd
-    if _oomphd is None:
-        _oomphd = _sibling("oomphd")
-    return _oomphd
+def _measure_module():
+    """oomph_measure: what measures apart from the logger (LOGGER-4: oomphd, the logger itself, before)."""
+    return _sibling("oomph_measure")
 
 
 def _daemon_sample(max_age=45):
@@ -2946,7 +2942,7 @@ def live_sample(with_procs=True):
     s["away"] = {k: v for k, v in P.away_state().items() if k in ("idle_s", "display_on", "locked", "sleep_preventers")}
     if with_procs:
         procs = P.collect_procs()
-        top, groups, sessions = _daemon_module().summarize_procs(procs)
+        top, groups, sessions = _measure_module().summarize_procs(procs)
         s["top"], s["groups"], s["claude"] = top, groups, sessions
         s.update(P.ownership(s, procs))
     return s
@@ -3532,11 +3528,11 @@ def resource_sample(measure=False, with_procs=False):
         except Exception:
             pass
         if measure:
-            blocks, use, procs = _daemon_module().measure()
+            blocks, use, procs = _measure_module().measure()
             s.update(blocks)
             if with_procs:
-                m = _daemon_module()
-                top, s["groups"], s["claude"], session_of = m._summarize(procs, use)
+                m = _measure_module()
+                top, s["groups"], s["claude"], session_of = m.summarize_procs_rates(procs, use)
                 s["top"] = top
                 s.update(m.rate_lists(procs, use, session_of, plat().group_key, group_of=plat().group_of))
     return s
@@ -3640,9 +3636,9 @@ def cmd_ps(args):
     if s is None or key != "top" and not logger_measures(s):  # no logger, or one older than 1.9.1
         older, s = s is not None, live_sample(with_procs=True)
         if key != "top":
-            blocks, use, procs = _daemon_module().measure(0.5)
-            m = _daemon_module()
-            s.update(m.rate_lists(procs, use, m._summarize(procs, use)[3], plat().group_key, n, group_of=plat().group_of))
+            blocks, use, procs = _measure_module().measure(0.5)
+            m = _measure_module()
+            s.update(m.rate_lists(procs, use, m.summarize_procs_rates(procs, use)[3], plat().group_key, n, group_of=plat().group_of))
         note = "%s: a live reading of %s" % ("the logger is older than 1.9.1" if older else "logging is off",
                                               "every user's processes (the GPU counts them all)" if key == "top_gpu"
                                               else "every process" if os.geteuid() == 0 else "your own processes")
@@ -3783,7 +3779,7 @@ def cmd_volumes(args):
     except UsageError as e:
         print("oomph volumes: %s\n%s" % (e, VOLUMES_USAGE), file=sys.stderr)
         return 2
-    pools, rows = _daemon_module().Volumes(P, wait=True).read()
+    pools, rows = _measure_module().Volumes(P, wait=True).read()
     if pools is None:
         print("oomph volumes: the mount table could not be read", file=sys.stderr)
         return 1
@@ -4023,14 +4019,14 @@ def default_disk_path():
     return os.environ.get("TMPDIR") or "/tmp"
 
 
-_VOLS = []  # this process's oomphd.Volumes: diskutil is asked once per newly seen mount, however often a list is read
+_VOLS = []  # this process's oomph_measure.Volumes: diskutil is asked once per newly seen mount, however often a list is read
 
 
 def live_volumes():
     """(pools, rows) of this machine read now, every listed pool by its id: what the logger lists, without it.
     diskutil is asked once per mount in this process (0.1 to 0.6 s each); (None, None) without a mount table."""
     if not _VOLS:
-        _VOLS.append(_daemon_module().Volumes(plat(), wait=True))
+        _VOLS.append(_measure_module().Volumes(plat(), wait=True))
     return _VOLS[0].read()
 
 
@@ -6554,7 +6550,7 @@ def _cpu_busy(s, now):
             or _num((s.get("cpu") or {}).get("busy") if isinstance(s.get("cpu"), dict) else None):
         return s
     try:
-        blocks = _daemon_module().measure()[0]
+        blocks = _measure_module().measure()[0]
     except Exception:  # the grant is then what can be reserved, not what is idle
         return s
     return dict(s, cpu=blocks["cpu"], window_s=blocks.get("window_s")) if isinstance(blocks.get("cpu"), dict) else s
@@ -8436,7 +8432,7 @@ def _mcp_selfcheck():
     """`oomph mcp --selfcheck`: what a running server asks of new code before it becomes that code: its
     modules import, and it answers tools/list to itself. Prints ok and exits 0."""
     try:
-        _daemon_module()
+        _measure_module()
         r = _mcp_answer({"jsonrpc": "2.0", "id": 0, "method": "tools/list"})
         ok = len(r["result"]["tools"]) > 0 and json.dumps(r)
     except Exception as e:

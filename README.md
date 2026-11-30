@@ -941,6 +941,7 @@ provider only if its owner allowed it there (`sudo oomph share ai on`; off by de
 ```
 daemon/oomph                      the command: imports oomph.py from its bytecode (installed as /usr/local/bin/oomph)
 daemon/oomphd.py                  the sampler daemon (root)
+daemon/oomph_measure.py           what measures apart from the logger: rates, the GPU at full speed, disks, process summaries
 daemon/oomph.py                   CLI, summaries and HTML reports (shared with the daemon), the path table
 daemon/oomph_darwin.py            everything that measures a Mac (the backend the daemon and CLI call)
 daemon/oomph_linux.py             everything that measures a Linux machine, from /proc and /sys (no root); kills

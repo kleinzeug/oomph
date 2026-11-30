@@ -18,7 +18,7 @@ contract, the same names in every backend (roadmap 03 §4.3; the self-test check
   notify(title, msg, console)   one notification on the console user's screen
   dump_syslog(d, predicate)     the last 15 minutes of the system log into d/syslog.txt
 
-Optional, from 1.9.1 (a backend without them records memory only; oomphd.Meter and oomphd.Volumes
+Optional, from 1.9.1 (a backend without them records memory only; oomph_measure.Meter and oomph_measure.Volumes
 turn them into the sample's cpu, gpu, io and disks blocks, roadmap 02 §4):
   collect_procs()          ... with cpu_s child_s rd wr where the caller may read them
   list_pids()              every pid, zombies included
@@ -315,7 +315,7 @@ def uptime_s():
 
 # ------------------------------------------------------------------ more resources (roadmap 02 §4)
 # Each returns plain data, or None where the reading is not available; the logger turns readings into
-# rates (oomphd.Meter) and never fails a sample over one of them. Nothing here needs root.
+# rates (oomph_measure.Meter) and never fails a sample over one of them. Nothing here needs root.
 def _nobody():
     """subprocess arguments that make a child of root nobody, with no other groups (nothing runs as root that does
     not have to, as on Linux); none for anyone else. Resolved here, in the parent: a lookup in the forked child of a
