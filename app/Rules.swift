@@ -122,14 +122,22 @@ struct Reservation: Identifiable {
 
     /// An amount of the shared ledger, which any user can write: a finite number 0 … 1e6, else nil.
     static func amt(_ x: Any?) -> Double? {
-        guard let n = x as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
-        let d = n.doubleValue
+        guard let d = number(x) else { return nil }
         return d.isFinite && d >= 0 && d <= 1e6 ? d : nil
     }
     static func since(_ x: Any?) -> Double? {
-        guard let n = x as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
-        let d = n.doubleValue
+        guard let d = number(x) else { return nil }
         return d.isFinite && d > 0 && d < 1e11 ? d : nil
+    }
+    /// A JSON number that is not a bool (JSONSerialization hands both as NSNumber; APP-A-9: the test four times).
+    static func number(_ x: Any?) -> Double? {
+        guard let n = x as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        return n.doubleValue
+    }
+    /// A JSON `true` itself, not a number that reads as one (APP-A-9: the test twice).
+    static func strictTrue(_ x: Any?) -> Bool {
+        guard let n = x as? NSNumber else { return false }
+        return CFGetTypeID(n) == CFBooleanGetTypeID() && n.boolValue
     }
     /// The resource of a pool id in `waiting_on` (02 §6.4): ram, mem and "critical" are memory's; cpu; gpu, vram;
     /// net.down, net.up, net.quota the network's (NET 1.15); disk:<id>.
@@ -171,13 +179,12 @@ struct Reservation: Identifiable {
                 }
             }
             let v = (res["vram"] as? [String: Any]) ?? [:], g = (res["gpu"] as? [String: Any]) ?? [:]
-            let unified: Bool = (v["unified"] as? Bool) == true && CFGetTypeID(v["unified"] as CFTypeRef) == CFBooleanGetTypeID()
+            let unified: Bool = Reservation.strictTrue(v["unified"])
             func pos(_ x: Any?) -> Double? { Reservation.amt(x).flatMap { $0 > 0 ? $0 : nil } }
             if !unified { vram = (isGranted ? pos(v["got"]) : nil) ?? pos(v["ask"]) }
             gpuPct = (isGranted ? pos(g["got"]) : nil) ?? pos(g["ask"])
             if vram != nil {
-                vramDev = s(v["dev"]).map { String($0.prefix(8)) } ?? (v["dev"] as? NSNumber).flatMap {
-                    CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : "gpu\($0.intValue)" }
+                vramDev = s(v["dev"]).map { String($0.prefix(8)) } ?? (Reservation.number(v["dev"]) != nil ? (v["dev"] as? NSNumber).map { "gpu\($0.intValue)" } : nil)
                 vramUsed = pos(v["used"])
             }
             if isGranted, flags[.gpu] == nil {
@@ -194,8 +201,7 @@ struct Reservation: Identifiable {
             for k in ["net", "net_up"] {
                 guard let part = res[k] as? [String: Any] else { continue }
                 // an unmanaged part has no rate (its `ask` is kept for a later network's figure)
-                let unmanaged: Bool = (part["unmanaged"] as? Bool) == true
-                    && CFGetTypeID(part["unmanaged"] as CFTypeRef) == CFBooleanGetTypeID()
+                let unmanaged: Bool = Reservation.strictTrue(part["unmanaged"])
                 let rate: Double? = unmanaged ? nil
                     : (isGranted ? Reservation.amt(part["got"]) : nil) ?? Reservation.amt(part["ask"])
                 let gb = Reservation.amt(part["gb"]), moved = Reservation.amt(part["moved"])
