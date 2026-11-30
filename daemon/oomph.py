@@ -4584,9 +4584,11 @@ def run_bounded(cmd, data, cap, timeout, **kw):
     """Run `cmd` (in /, with a minimal environment) with `data` on its stdin and read at most
     `cap` bytes of its stdout, and the last few KB of its stderr, within `timeout` seconds. A
     child that takes longer or says more is killed; either way it is reaped. Returns (exit
-    status, stdout, stderr text); raises LedgerError on a timeout or an overflow."""
+    status, stdout, stderr text); raises LedgerError on a timeout or an overflow. The child reads the logger's folder
+    its parent reads (OOMPH_DIR): the day counters a metered quota's `used` comes from; without it a parent given
+    another folder (a test) had its child read the real logger's."""
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd="/",
-                         env=dict({"PATH": "/usr/bin:/bin", "OOMPH_LEDGER_DIR": LEDGER_DIR},
+                         env=dict({"PATH": "/usr/bin:/bin", "OOMPH_LEDGER_DIR": LEDGER_DIR, "OOMPH_DIR": LOG_DIR},
                                   **({"OOMPH_LEDGER_PRIVATE": "1"} if _per_user_ledger() else {})), **kw)
 
     def feed():
