@@ -257,13 +257,6 @@ struct Reservation: Identifiable {
         return (s.last { $0.t <= t } ?? s.first)?.v ?? 0
     }
 
-    /// The strip's bands (02 §3.4.5, §3.7.6): of the resources shown, those reserved in the 14 days kept, the focus's
-    /// first (the tall one), then the others in tile order. The Disk band is the tile's pool's.
-    static let bandResources: [Resource] = [.memory, .cpu, .disk, .net]
-    static func bands(_ rs: [Reservation], shown: [Resource], focus: Resource, pool: String?) -> [Resource] {
-        let have = bandResources.filter { k in shown.contains(k) && rs.contains { $0.holds(k, pool: pool, band: true) } }
-        return (have.contains(focus) ? [focus] : []) + have.filter { $0 != focus }
-    }
     /// The popup's strip: a band per resource booked in the 14 days kept, in tile order whatever the focus and the
     /// tiles shown, so it stays put while the charts above it change; the first is the tall one. The Disk band has
     /// every pool's bookings. (`oomph top` keeps `bands`.)

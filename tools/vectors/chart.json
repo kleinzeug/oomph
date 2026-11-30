@@ -18080,7 +18080,7 @@
    "pool": "data",
    "day": 42,
    "out": {
-    "bands": ["memory"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "13.0 GB · 42 in the last 24 h",
     "other": "On other resources: 40 GB disk reserved · 1 waiting for CPU",
     "other_short": "Other: 40 GB disk · 1 waiting",
@@ -18470,7 +18470,7 @@
    "pool": "data",
    "day": 42,
    "out": {
-    "bands": ["memory", "cpu"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "13.0 GB · 14 cores · 42 in the last 24 h",
     "other": "On other resources: 40 GB disk reserved",
     "other_short": "Other: 40 GB disk",
@@ -18861,7 +18861,7 @@
    "pool": "data",
    "day": 42,
    "out": {
-    "bands": ["cpu"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "14 cores · 42 in the last 24 h",
     "other": "On other resources: 3.0 GB and 70 GB disk reserved · 1 waiting for memory",
     "other_short": "Other: 3.0 GB, 70 GB disk · 1 waiting",
@@ -19249,7 +19249,7 @@
    "pool": "data",
    "day": 42,
    "out": {
-    "bands": ["disk", "memory", "cpu"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "13.0 GB · 14 cores · 70 GB disk · 42 in the last 24 h",
     "other": null,
     "other_short": null,
@@ -19641,7 +19641,7 @@
    "pool": "vol:4F632FD2",
    "day": 42,
    "out": {
-    "bands": ["disk"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "70 GB disk · 42 in the last 24 h",
     "other": "On other resources: 12.0 GB and 14 cores reserved · 2 waiting for memory and CPU",
     "other_short": "Other: 12.0 GB, 14 cores · 2 waiting",
@@ -20028,7 +20028,7 @@
    "pool": null,
    "day": 42,
    "out": {
-    "bands": [],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "42 in the last 24 h",
     "other": "On other resources: 13.0 GB, 14 cores and 70 GB disk reserved · 2 waiting for memory and CPU",
     "other_short": "Other: 13.0 GB, 14 cores, 70 GB disk · 2 waiting",
@@ -20420,7 +20420,7 @@
    "pool": null,
    "day": 42,
    "out": {
-    "bands": ["cpu", "disk"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "14 cores · 70 GB disk · 42 in the last 24 h",
     "other": "On other resources: 2.0 GB reserved · 1 waiting for memory",
     "other_short": "Other: 2.0 GB · 1 waiting",
@@ -20948,7 +20948,7 @@
    "pool": "data",
    "day": 7,
    "out": {
-    "bands": ["cpu", "memory", "disk"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "3.5 GB · 10.5 cores · 0.5 GB disk · 7 in the last 24 h",
     "other": null,
     "other_short": null,
@@ -21085,7 +21085,7 @@
    "pool": "vol:AB",
    "day": 7,
    "out": {
-    "bands": ["disk"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "0.5 GB disk · 7 in the last 24 h",
     "other": "On other resources: 1.0 GB and 9.5 cores reserved · 2 waiting for memory",
     "other_short": "Other: 1.0 GB, 9.5 cores · 2 waiting",
@@ -21218,7 +21218,7 @@
    "pool": null,
    "day": 7,
    "out": {
-    "bands": ["memory"],
+    "bands": ["memory", "cpu", "disk"],
     "caption": "3.5 GB · 7 in the last 24 h",
     "other": "On other resources: 6.5 cores reserved · 1 waiting for CPU, GPU and disk",
     "other_short": "Other: 6.5 cores · 1 waiting",
@@ -21559,7 +21559,7 @@
    "pool": null,
    "day": 9,
    "out": {
-    "bands": ["net"],
+    "bands": ["memory", "cpu", "disk", "net"],
     "caption": "150 Mbit/s · 9 in the last 24 h",
     "other": "On other resources: 13.0 GB, 14 cores and 70 GB disk reserved · 2 waiting for memory and CPU",
     "other_short": "Other: 13.0 GB, 14 cores, 70 GB disk · 2 waiting",
@@ -21906,7 +21906,7 @@
    "pool": "data",
    "day": 9,
    "out": {
-    "bands": ["memory", "net"],
+    "bands": ["memory", "cpu", "disk", "net"],
     "caption": "13.0 GB · 150 Mbit/s · 9 in the last 24 h",
     "other": "On other resources: 40 GB disk reserved · 1 waiting for CPU",
     "other_short": "Other: 40 GB disk · 1 waiting",
@@ -22250,7 +22250,7 @@
    "pool": "data",
    "day": 9,
    "out": {
-    "bands": ["net", "memory", "cpu", "disk"],
+    "bands": ["memory", "cpu", "disk", "net"],
     "caption": "13.0 GB · 14 cores · 70 GB disk · 150 Mbit/s · 9 in the last 24 h",
     "other": null,
     "other_short": null,
@@ -22596,7 +22596,7 @@
    "pool": null,
    "day": 9,
    "out": {
-    "bands": ["cpu"],
+    "bands": ["memory", "cpu", "disk", "net"],
     "caption": "14 cores · 9 in the last 24 h",
     "other": "On other resources: 3.0 GB, 70 GB disk and 150 Mbit/s reserved · 2 waiting for memory and the network",
     "other_short": "Other: 3.0 GB, 70 GB disk, 150 Mbit/s · 2 waiting",
@@ -22767,7 +22767,7 @@
    "pool": null,
    "day": 3,
    "out": {
-    "bands": ["net"],
+    "bands": ["memory", "net"],
     "caption": "150.5 Mbit/s · ↑30 Mbit/s · 3 in the last 24 h",
     "other": "On other resources: ",
     "other_short": "Other: ",
@@ -23103,7 +23103,7 @@
    "pool": null,
    "day": 3,
    "out": {
-    "bands": ["memory"],
+    "bands": ["memory", "net"],
     "caption": "2.0 GB · 3 in the last 24 h",
     "other": "On other resources: ↑20 Mbit/s reserved · 3 waiting for the network",
     "other_short": "Other: ↑20 Mbit/s · 3 waiting",
@@ -23218,7 +23218,7 @@
    "pool": null,
    "day": 0,
    "out": {
-    "bands": [],
+    "bands": ["memory"],
     "caption": "0 in the last 24 h",
     "other": "On other resources: 0.0 GB reserved · 2 waiting for memory",
     "other_short": "Other: 0.0 GB · 2 waiting",
@@ -23270,7 +23270,7 @@
    "pool": null,
    "day": 0,
    "out": {
-    "bands": [],
+    "bands": ["memory"],
     "caption": "0 in the last 24 h",
     "other": "On other resources: 0.0 GB reserved · 2 waiting for memory",
     "other_short": "Other: 0.0 GB · 2 waiting",

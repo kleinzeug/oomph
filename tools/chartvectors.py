@@ -527,7 +527,7 @@ def band_answers(v, out):
         all_ = V.merge_reservations(c["records"], c["ledger"], c["now"])
         waiting, granted, _ = V.ordered_res(all_, flags_first=True)
         rows, rest = V.rv_split(waiting + granted, c["shown"])
-        out["rows"].append({"bands": V.bands(all_, c["shown"], c["focus"], c["pool"]),
+        out["rows"].append({"bands": strip_bands(all_),
                             "rows": [[r["key"], V.amounts_text(r, c["pool"]), V.status_text(r, c["shown"], c["focus"], c["now"])]
                                      for r in rows],
                             "rest": [r["key"] for r in rest], "caption": V.caption_text(rows, c["shown"], c["day"]),
@@ -537,6 +537,13 @@ def band_answers(v, out):
         out["band_stack"].append([{"key": b["res"]["key"], "lane": b["lane"], "steps": [list(st) for st in b["steps"]]}
                                   for b in V.stack_reservations(rs, c["now"], c["kind"])])
     out["band_top"] = [V.band_top(c["tallest"], c["kind"], c.get("line")) for c in v["band_top"]]
+
+
+def strip_bands(res):
+    """The popup's strip (Reservation.stripBands, APP-A-8): a band per resource booked in the 14 days kept, in tile order
+    whatever the focus and the tiles shown, every disk pool's. oomph top's own choice (oomph_view.bands: the tiles
+    shown, the focus first) is toptest's."""
+    return [k for k in ("memory", "cpu", "gpu", "disk", "net") if any(V.holds(r, k, None, band=True) for r in res)]
 
 
 def tile_answer(t):

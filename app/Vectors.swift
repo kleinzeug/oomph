@@ -333,7 +333,7 @@ func chartVectors(_ path: String) -> Int32 {
         let live = Reservation.listOrder(all.filter(\.live), flagsFirst: true)
         let (rows, rest) = PopoverView.split(live, shown)
         func opt(_ s: String?) -> Any { s.map { $0 as Any } ?? NSNull() }
-        let bands: [String] = Reservation.bands(all, shown: shown, focus: focus, pool: pool).map(\.rawValue)
+        let bands: [String] = Reservation.stripBands(all).map(\.rawValue)   // the popup's strip (APP-A-8)
         let words: [[String]] = rows.map { (r: Reservation) -> [String] in
             [r.id, r.amountsText(pool: pool), r.statusText(shown: shown, focus: focus, now: now)]
         }
