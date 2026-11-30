@@ -207,9 +207,21 @@ if [ -n "$PFX" ]; then
 fi
 # The running logger is stopped only now, with the new version staged, compiled and linked: a step that failed
 # above left the old one running. Bootout right before bootstrap (bootstrap refuses a loaded service).
+# Bootout returns before launchd has let go of the service: a bootstrap in that window fails with
+# "5: Input/output error" (seen on a Mac Studio, 1.15.9). Wait up to 10 s for it to be gone, then try
+# the bootstrap up to three times a second apart.
 launchctl bootout system/local.oomph.daemon 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  launchctl print system/local.oomph.daemon >/dev/null 2>&1 || break
+  sleep 1
+done
 launchctl enable system/local.oomph.daemon
-launchctl bootstrap system "$PLIST"
+for try in 1 2 3; do
+  launchctl bootstrap system "$PLIST" && break
+  [ "$try" -lt 3 ] || exit 1
+  echo "oomph: launchd still held the old logger, trying again" >&2
+  sleep 1
+done
 # Sharing (roadmap 01 §4.2) has a switch of its own that installing never flips: when it is on, its
 # LaunchDaemon is rendered again from the new code and restarted. Installing never turns it on.
 if [ -f "/Library/Application Support/oomph/share/config.json" ]; then
