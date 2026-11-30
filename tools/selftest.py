@@ -54,6 +54,81 @@ def check(cond, what):
         failures.append(what)
 
 
+# ----- the sections (TESTS-5, 1.16). Every top-level "# --- " line below starts one, which runs to the next; each runs
+# in this module's namespace, as the code always did, but on its own: an exception ends only its section, as one FAIL
+# with its traceback, and every global a section had patched in oomph's modules, subprocess.Popen and os.environ is
+# put back before the next one runs (a section that ends normally keeps what it set: later ones may build on it).
+#   tools/selftest.py --list              the sections, numbered
+#   tools/selftest.py WORD ...            only the sections whose title has one of the words (case does not matter);
+#                                         one that needs an earlier section's names fails with a NameError, which
+#                                         names that dependency
+END = "# === the end of the sections: _run_sections prints the summary and exits"
+
+
+def _sections():
+    """(title, first line, source) of each section of this file, the code before the first one excluded (it ran)."""
+    src = open(os.path.abspath(__file__), encoding="utf-8").read()
+    lines = src.splitlines(keepends=True)
+    tree = ast.parse(src)
+    inside = set()      # the lines of a top-level statement's second line on: no section starts there
+    for n in tree.body:
+        inside.update(range(n.lineno + 1, n.end_lineno + 1))
+    here = next(i for i, x in enumerate(lines, 1) if x.startswith("def _sections():"))
+    end = next(i for i, x in enumerate(lines, 1) if x.rstrip("\n") == END)
+    starts = [i for i, x in enumerate(lines, 1) if here < i < end and x.startswith("# --- ") and i not in inside]
+    return [(lines[a - 1][6:].strip(), a, "".join(lines[a - 1:b - 1]))
+            for a, b in zip(starts, starts[1:] + [end])]
+
+
+def _patched():
+    """What the sections patch, to put back after one that raised: each oomph module's, Popen's and the environment's."""
+    mods = [m for k, m in list(sys.modules.items()) if m is not None and (k.startswith("oomph") or k in (
+        "testkit", "fixtureplat"))]
+    return ([(vars(m), dict(vars(m))) for m in mods], dict(vars(subprocess.Popen)), dict(os.environ))
+
+
+def _restore(saved):
+    mods, popen, env = saved
+    for d, old in mods:
+        for k in [k for k in d if k not in old]:
+            del d[k]
+        d.update(old)
+    for k, v in popen.items():
+        if vars(subprocess.Popen).get(k) is not v:
+            setattr(subprocess.Popen, k, v)
+    os.environ.clear()
+    os.environ.update(env)
+
+
+def _run_sections(argv):
+    import traceback
+    secs = _sections()
+    if "--list" in argv:
+        for i, (title, a, _) in enumerate(secs, 1):
+            print("%2d  %-6d %s" % (i, a, title[:100]))
+        return 0
+    words = [w.lower() for w in argv if not w.startswith("-")]
+    for title, a, code in secs:
+        if words and not any(w in title.lower() for w in words):
+            continue
+        saved = _patched()
+        try:
+            exec(compile("\n" * (a - 1) + code, os.path.abspath(__file__), "exec"), globals())
+        except SystemExit:
+            raise
+        except BaseException as e:   # noqa: B902  (a KeyboardInterrupt ends the run as before)
+            if isinstance(e, KeyboardInterrupt):
+                raise
+            print(traceback.format_exc().rstrip())
+            check(False, "section %r raised %s: %s" % (title[:60], type(e).__name__, str(e)[:200]))
+            _restore(saved)
+    print("\n%s — logs in %s" % ("FAILED (%d)" % len(failures) if failures else "all checks passed", LOG))
+    return 1 if failures else 0
+
+
+sys.exit(_run_sections(sys.argv[1:]))
+
+
 # --- raw collectors
 s = P.system_memory()
 check(s["ram_gb"] > 0, "system_memory: RAM %.0f GB, pressure %s, swap %.1f/%.1f GB, disk %.0f GB free"
@@ -4384,5 +4459,4 @@ check(r.returncode == 0, "Linux for agents (tools/linuxtest.py): %s" % r.last())
 r = testkit.run_suite("sharetest.py", "share", timeout=600, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_SHARE_DIR", "OOMPH_MACHINES_DIR"))
 check(r.returncode == 0, "remote machines (tools/sharetest.py): %s" % r.last())
 
-print("\n%s — logs in %s" % ("FAILED (%d)" % len(failures) if failures else "all checks passed", LOG))
-sys.exit(1 if failures else 0)
+# === the end of the sections: _run_sections prints the summary and exits
