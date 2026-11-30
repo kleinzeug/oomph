@@ -916,7 +916,7 @@ then read .claude/skills/oomph/SKILL.md and follow it for the rest of this sessi
       <div class="num"><div class="v">~0.2<em>%</em></div><div class="k">of one core for the logger process itself</div></div>
       <div class="num"><div class="v">14<em>d</em> / 90<em>d</em></div><div class="k">samples / incidents kept</div></div>
     </div>
-    <p class="numnote">Measured on a 36 GB Apple-silicon Mac, logger 1.15.7, at the 30 s pace: 2.7 s of CPU in 25 minutes. The system tools it starts (<code>vm_stat</code>, <code>ioreg</code>, <code>pmset</code> and <code>nettop</code> each sample, a system-log query each minute, a long-running <code>log stream</code> of about 2 MB) come on top. A day of samples shrinks to ~0.8 MB once compressed; the log folder stays between about 24 and 40 MB.</p>
+    <p class="numnote">Measured on a 36 GB Apple-silicon Mac, logger 1.15.7, at the 30 s pace: 2.7 s of CPU in 25 minutes. The system tools it starts (in 1.15.7 <code>vm_stat</code>, <code>ioreg</code>, <code>pmset</code> and <code>nettop</code> each sample; from 1.16 <code>vm_stat</code>, <code>route</code> and <code>nettop</code>, as the idle time, the power assertions and the GPU registry are read in-process; a system-log query each minute, a long-running <code>log stream</code> of about 2 MB) come on top. A day of samples shrinks to ~0.8 MB once compressed; the log folder stays between about 24 and 40 MB.</p>
   </div>
 </section>
 

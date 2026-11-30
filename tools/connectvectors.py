@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Holds the app's connect popover (app/oomph.swift, ConnectInput; roadmap 01 §3.7) to the CLI that
+"""Holds the app's connect popover (app/Connect.swift, ConnectInput; roadmap 01 §3.7) to the CLI that
 does the connecting (daemon/oomph_sync.py) and to fixed words.
 
 tools/vectors/connect.json holds inputs and the expected answers: what a pasted pairing link names
@@ -8,7 +8,9 @@ command the SSH step shows, the host a target names, completion over known machi
 a machine was connected, and the popover's message for each answer of `oomph remote add --json`.
 The expected answers are the app's: `oomph --connect-vectors FILE` runs its own functions over the
 inputs. The link, code and kind answers must be the CLI's as well (oomph_sync.parse_link,
-oomph_net.norm_code, oomph_sync.parse_target), so the popover never offers what the CLI refuses.
+oomph_net.norm_code, oomph_sync.parse_target), so the popover never offers what the CLI refuses; and the host
+and message answers (oomph_machines.target_host, connect_message's app texts, PARITY-3), so the popover's own copy
+of the words is the one table's.
 
     tools/connectvectors.py                  the CLI against the file (the self-test runs this)
     tools/connectvectors.py --app BINARY     the app against the file (CI runs this after the build)
@@ -19,19 +21,31 @@ Exit 0 when every group agrees, 1 when one differs, 2 when it could not run.
 """
 import json
 import os
-import subprocess
 import sys
-import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = os.path.join(ROOT, "tools", "vectors", "connect.json")
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import vectorkit  # noqa: E402
 
 import oomph_net as net  # noqa: E402
 import oomph_sync as sync  # noqa: E402
 
-GROUPS = ("link", "code", "kind", "ssh_command", "host", "matches", "ago", "message", "message_shown", "note")
-CLI_GROUPS = ("link", "code", "kind")
+GROUPS = ("link", "code", "kind", "ssh_command", "host", "matches", "ago", "message", "message_shown", "note", "add_reply")
+CLI_GROUPS = ("link", "code", "kind", "host", "message", "add_reply")   # message, host: PARITY-3 (one table)
+# the lines of `oomph remote add --json --ask` the app reads (APP-B-6: AddReply), and fields of another shape
+FP = "sha256:" + "ab" * 32
+ADD_REPLIES = [
+    {"ev": "ask", "known": {"mid": "m-0123456789abcdef", "label": "studio"}}, {"ev": "ask", "known": {"mid": 5}},
+    {"ok": True, "new": True, "machine": {"mid": "m-0123456789abcdef", "os": "macos", "name": "studio.local",
+                                          "os_version": "macOS 27.2", "ram_gb": 128, "version": "1.16.0"}},
+    {"ok": True, "new": False, "machine": {"mid": "m-0123456789abcdef", "os": "linux", "ram_gb": "lots"}},
+    {"ok": 1, "machine": {"mid": "m-0123456789abcdef"}}, {"ok": True, "machine": "x"},
+    {"ok": False, "error": "needs_code", "fp": FP, "fp_short": "ABAB ABAB ABAB ABAB", "revoked": True},
+    {"ok": False, "error": "incompatible", "detail": "1.15.7", "side": "old", "fast": False,
+     "message": "studio's oomph is too old for remote access. Update it there."},
+    {"ok": False, "error": ["x"], "detail": None, "fast": "yes", "fp": 7}, {}]
 
 
 def cases():
@@ -66,7 +80,7 @@ def cases():
     return {"link": [{"s": s} for s in links], "code": [{"s": s} for s in codes], "kind": [{"s": s} for s in kinds],
             "ssh_command": [{"s": s} for s in ssh], "host": [{"s": s} for s in hosts], "matches": matches, "ago": ago,
             "message": message, "message_shown": [dict(code=c, target=t, detail=d, side=None, v=v) for c, t, d, v in SHOWN],
-            "note": [{"s": s, "v": v} for s, v in NOTES]}
+            "note": [{"s": s, "v": v} for s, v in NOTES], "add_reply": [{"line": r} for r in ADD_REPLIES]}
 
 
 # the error box with words from elsewhere in it (ConnectInput.message, then noteText; 1.14.1): a typed or pasted target,
@@ -105,6 +119,23 @@ def note_rules(v):
     return bad
 
 
+def add_reply_answer(r):
+    """A remote add line as the app takes it: each field only when it has its type (a number for ram_gb, never a
+    bool), else None; in the app's order."""
+    def typed(o, k, t):
+        x = o.get(k) if isinstance(o, dict) else None
+        if t is float:
+            return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+        return x if isinstance(x, t) and (t is not int or not isinstance(x, bool)) else None
+    known = r.get("known") if isinstance(r.get("known"), dict) else {}
+    m = r.get("machine") if isinstance(r.get("machine"), dict) else {}
+    return [typed(r, "ev", str), typed(known, "mid", str), typed(known, "label", str), typed(r, "ok", bool),
+            typed(r, "new", bool), typed(m, "mid", str), typed(m, "os", str), typed(m, "name", str),
+            typed(m, "os_version", str), typed(m, "ram_gb", float), typed(m, "version", str), typed(r, "error", str),
+            typed(r, "detail", str), typed(r, "side", str), typed(r, "fast", bool), typed(r, "fp", str),
+            typed(r, "fp_short", str), typed(r, "revoked", bool), typed(r, "message", str)]
+
+
 def cli_answers(v):
     """What the CLI makes of the same inputs, in the app's shapes."""
     def link(s):
@@ -118,34 +149,21 @@ def cli_answers(v):
         s = s.strip()
         return "link" if s.startswith("oomph://") else sync.parse_target(s)["transport"]
     return {"link": [link(c["s"]) for c in v["link"]], "code": [net.norm_code(c["s"]) for c in v["code"]],
-            "kind": [kind(c["s"]) for c in v["kind"]]}
+            "kind": [kind(c["s"]) for c in v["kind"]], "host": [sync.target_host(c["s"]) for c in v["host"]],
+            "message": [sync.connect_message(c["code"], c["target"], c["detail"], c["side"], brand=sync.oomph.BRAND)
+                        for c in v["message"]],
+            "add_reply": [add_reply_answer(c["line"]) for c in v.get("add_reply") or []]}
 
 
 def app_answers(binary, inputs):
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump(inputs, f)
     try:
-        r = subprocess.run([binary, "--connect-vectors", f.name], capture_output=True, text=True, timeout=60)
-    finally:
-        os.unlink(f.name)
-    if r.returncode != 0:
-        print("the app could not answer: %s" % r.stderr.strip())
+        return vectorkit.run_app(binary, "--connect-vectors", inputs, timeout=60)
+    except RuntimeError as e:
+        print("the app could not answer: %s" % e)
         return None
-    return json.loads(r.stdout)
 
 
-def compare(got, want, groups, who):
-    bad = 0
-    for g in groups:
-        if got.get(g) != want.get(g):
-            bad += 1
-            print("FAIL  %s, %s:" % (who, g))
-            for i, (a, b) in enumerate(zip(got.get(g) or [], want.get(g) or [])):
-                if a != b:
-                    print("        case %d: %r, expected %r" % (i, a, b))
-        else:
-            print("ok    %s agrees on %s (%d cases)" % (who, g, len(want.get(g) or [])))
-    return bad
+compare = vectorkit.compare
 
 
 def main(argv):
@@ -169,7 +187,7 @@ def main(argv):
             print("FAIL  the app, " + b)
         return 1 if compare(got, v["expected"], GROUPS, "the app") or bad else 0
     v = json.load(open(FILE))
-    bad = note_rules(v)
+    bad = note_rules(v) + vectorkit.drifted(v["inputs"], cases(), GROUPS)
     for b in bad:
         print("FAIL  the file, " + b)
     return 1 if compare(cli_answers(v["inputs"]), v["expected"], CLI_GROUPS, "the CLI") or bad else 0

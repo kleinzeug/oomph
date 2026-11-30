@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Holds the chart maths of `oomph top` (daemon/oomph_view.py) to the app's (app/oomph.swift).
+"""Holds the chart maths of `oomph top` (daemon/oomph_view.py) to the app's (app/*.swift).
 
 tools/vectors/chart.json holds inputs and the expected answers of the functions both programs
 share: the mapper and its inversion (the app's TimeAxis, which every chart row is drawn on),
@@ -34,14 +34,36 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = os.path.join(ROOT, "tools", "vectors", "chart.json")
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import vectorkit  # noqa: E402
 
 import oomph  # noqa: E402
 import oomph_top  # noqa: E402
-import oomph_view as V  # noqa: E402
+import oomph_ports as V  # noqa: E402  (VIEW-1: the parity surface alone)
 
 GROUPS = ("mapper", "invert", "color_index", "strip_top", "multires", "gaps", "calm_bands", "stack", "merge", "order",
           "hover", "selection", "capsule", "tiles", "agent", "rows", "band_stack", "band_top", "net_scale", "net_row",
-          "event")
+          "event", "mirror_gaps", "flag_parts")
+# the app's own groups: pinned in the file, answered by the app alone (APP-A-8: the flag slot as a tile draws it at each
+# narrowness; oomph top draws its flags its own way, oomph_ports.flag_text, which `tiles` holds to the app's words)
+APP_ONLY = ("flag_parts",)
+FLAGS = (None, "busy", "critical", "+1 critical", "tight", "low", "+1 low", "throttled", "1.8 GB left", "0.0 GB left",
+         "metered · 12/20 GB", "metered · 18/20 GB")
+# another machine's chart: what its coverage map says is no data, not received, gone or not connected (PARITY-5), on
+# tidy and untidy span lists alike (overlapping, unsorted, touching, empty), the link down and up
+NOW_MG = 1795180000.0
+MIRROR_GAPS = []
+for _nd, _have, _gone, _old in (
+        ([], [[NOW_MG - 7200, NOW_MG - 30]], [], None),
+        ([[NOW_MG - 5000, NOW_MG - 4000]], [[NOW_MG - 7200, NOW_MG - 3600], [NOW_MG - 1800, NOW_MG - 30]], [], NOW_MG - 9000),
+        ([[NOW_MG - 5000, NOW_MG - 4000], [NOW_MG - 4500, NOW_MG - 3000]], [[NOW_MG - 1800, NOW_MG - 30],
+                                                                          [NOW_MG - 7200, NOW_MG - 3600],
+                                                                          [NOW_MG - 3700, NOW_MG - 2500]],
+         [[NOW_MG - 9000, NOW_MG - 8000], [NOW_MG - 8500, NOW_MG - 7300]], NOW_MG - 9500),
+        ([], [[NOW_MG - 7200, NOW_MG - 5000], [NOW_MG - 5000, NOW_MG - 4000]], [[NOW_MG - 4500, NOW_MG - 600]], None),
+        ([], [], [], NOW_MG - 3600), ([], [], [], None),
+        ([[NOW_MG - 100, NOW_MG - 50]], [[NOW_MG - 600, NOW_MG - 200]], [[NOW_MG - 1000, NOW_MG - 900]], NOW_MG - 1200)):
+    for _down in (False, True):
+        MIRROR_GAPS.append({"no_data": _nd, "have": _have, "gone": _gone, "oldest": _old, "now": NOW_MG, "down": _down})
 # an events.jsonl line of every kind the app's ChartEvent reads (PARITY-4: oomph top's words are held to them)
 EVENTS = [
     {"kind": "pressure_change", "old": 1, "new": 4}, {"kind": "pressure_change", "old": 2, "new": 9},
@@ -69,6 +91,8 @@ def cases():
     ages = [0, 60, 300, 3600, 21600, 86400, 259200, 622080]
     v = {g: [] for g in GROUPS}
     v["event"] = [{"e": dict(e, t=1795180000.0)} for e in EVENTS]
+    v["mirror_gaps"] = [dict(c) for c in MIRROR_GAPS]
+    v["flag_parts"] = [{"flag": fl, "queue": q} for fl in FLAGS for q in (0, 2, 12)]
     for span in (86400.0, 21600.0, 3600.0, None):
         v["mapper"].append({"now": now, "first": first, "span": span, "t": [now - a for a in ages]})
     v["mapper"].append({"now": now, "first": now - 600, "span": None, "t": [now, now - 200, now - 400, now - 600]})
@@ -510,7 +534,7 @@ def band_answers(v, out):
         all_ = V.merge_reservations(c["records"], c["ledger"], c["now"])
         waiting, granted, _ = V.ordered_res(all_, flags_first=True)
         rows, rest = V.rv_split(waiting + granted, c["shown"])
-        out["rows"].append({"bands": V.bands(all_, c["shown"], c["focus"], c["pool"]),
+        out["rows"].append({"bands": strip_bands(all_),
                             "rows": [[r["key"], V.amounts_text(r, c["pool"]), V.status_text(r, c["shown"], c["focus"], c["now"])]
                                      for r in rows],
                             "rest": [r["key"] for r in rest], "caption": V.caption_text(rows, c["shown"], c["day"]),
@@ -522,11 +546,17 @@ def band_answers(v, out):
     out["band_top"] = [V.band_top(c["tallest"], c["kind"], c.get("line")) for c in v["band_top"]]
 
 
+def strip_bands(res):
+    """The popup's strip (Reservation.stripBands, APP-A-8): a band per resource booked in the 14 days kept, in tile order
+    whatever the focus and the tiles shown, every disk pool's. oomph top's own choice (oomph_view.bands: the tiles
+    shown, the focus first) is toptest's."""
+    return [k for k in ("memory", "cpu", "gpu", "disk", "net") if any(V.holds(r, k, None, band=True) for r in res)]
+
+
 def tile_answer(t):
-    """What the vectors keep of a tile: its words, its flag slot as drawn, its level, queue and top; its short reading,
-    the network's note and the flag as a narrow tile draws it (NET 12.15)."""
-    return [t["reading"], V.flag_text(t), t["level"], t["queue"], t["top"], t["meter"], t.get("short"), t.get("note"),
-            V.flag_text(t, short=True)]
+    """What the vectors keep of a tile: its words, its flag slot in words, its level, queue and top; its short reading
+    and the network's note. The flag as a narrow tile draws it is the app's own (flag_parts, APP-A-8)."""
+    return [t["reading"], V.flag_text(t), t["level"], t["queue"], t["top"], t["meter"], t.get("short"), t.get("note")]
 
 
 def fixture_hover():
@@ -635,6 +665,12 @@ def python_answers(v):
     for c in v["event"]:
         ce = oomph_top.chart_event(c["e"])
         out["event"].append([ce.text, ce.alarming, ce.kills] if ce else None)
+    out["mirror_gaps"] = []
+    for c in v["mirror_gaps"]:
+        nd, holes = V.mirror_gaps([tuple(x) for x in c["no_data"]], [tuple(x) for x in c["have"]],
+                                  [tuple(x) for x in c["gone"]], c["oldest"], c["now"], c["down"])
+        out["mirror_gaps"].append(sorted([[a, b, "no_data"] for a, b in nd] + [[a, b, k] for a, b, k in holes],
+                                         key=lambda g: (g[0], g[1])))
     band_answers(v, out)
     return out
 
@@ -654,9 +690,11 @@ def same(a, b, tol):
 
 
 def compare(want, got, tol, who):
-    """One line per group; the number of groups that differ."""
+    """One line per group; the number of groups that differ (the app's own groups only for the app)."""
     bad = 0
     for g in GROUPS:
+        if g in APP_ONLY and who != "app":
+            continue
         ok = same(want[g], got.get(g), tol)
         bad += not ok
         print("  %-12s %s (%d case%s)" % (g, "agree" if ok else "DIFFER", len(want[g]), "" if len(want[g]) == 1 else "s"))
@@ -668,19 +706,10 @@ def compare(want, got, tol, who):
 
 def run_app(app, path):
     """The app's answers to the cases in `path`, given with the view blocks the logger would write (with_views)."""
-    import tempfile
     with open(path, encoding="utf-8") as f:
         v = json.load(f)
     with_views(v)
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump(v, f)
-    try:
-        p = subprocess.run([app, "--chart-vectors", f.name], capture_output=True, text=True, timeout=120)
-    finally:
-        os.unlink(f.name)
-    if p.returncode != 0:
-        raise RuntimeError("%s --chart-vectors exited %d: %s" % (app, p.returncode, p.stderr.strip()[-300:]))
-    return json.loads(p.stdout)
+    return vectorkit.run_app(app, "--chart-vectors", v)
 
 
 def _round(x):
@@ -695,10 +724,13 @@ def _round(x):
 
 
 def dumps(x, ind=""):
-    """JSON with one line per container that fits in 110 characters: reviewable diffs, small file."""
+    """JSON with one line per container that fits in 110 characters, and per record of plain values: reviewable diffs,
+    small file."""
     flat = json.dumps(x, ensure_ascii=False)
     if len(ind) + len(flat) <= 110 or not isinstance(x, (list, dict)) or not x:
         return flat
+    if isinstance(x, dict) and not any(isinstance(y, (list, dict)) for y in x.values()):
+        return flat     # a record of plain values (a chart point) on its own line, however long
     inner = ind + " "
     if isinstance(x, list):
         return "[\n%s\n%s]" % (",\n".join(inner + dumps(y, inner) for y in x), ind)
@@ -746,8 +778,14 @@ def main(argv):
         print("chartvectors: %s" % e)
         return 2
     bad = compare(expected(v), got, v["tolerance"], who)
+    if not app:     # TESTS-7: the inputs are what cases() makes now
+        drift = vectorkit.drifted({g: [{k: x for k, x in c.items() if k != "out"} for c in v[g]] for g in GROUPS},
+                                  cases(), GROUPS)
+        for d in drift:
+            print("  FAIL  " + d)
+        bad += len(drift)
     print("chartvectors: %s and tools/vectors/chart.json %s" % (
-        "the app" if app else "oomph_view.py", "agree in all %d groups" % len(GROUPS) if not bad else "DIFFER in %d group(s)" % bad))
+        "the app" if app else "oomph_ports.py", "agree in all %d groups" % len(GROUPS) if not bad else "DIFFER in %d group(s)" % bad))
     return 1 if bad else 0
 
 

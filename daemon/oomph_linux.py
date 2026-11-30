@@ -39,6 +39,8 @@ import re
 import socket
 import time
 
+import oomph_proc  # noqa: E402  (LOGGER-8: the bounded child reader both backends share)
+
 OS = "linux"
 KB = 1024
 MB = 1024 * KB
@@ -164,13 +166,19 @@ def bounds(ram_gb):
             min(P["lower_pct"] / 100.0 * ram_gb, P["lower_cap_gb"]))
 
 
+def stalled(some, full):
+    """Do tasks wait for memory enough to warn: `some` at least P["some_warn"] % or `full` P["full_warn"] % of the
+    last 10 s (LINUX-1: the rule level(), machine_stall and the kill watcher each wrote out). None for `some`: no."""
+    return some is not None and (some >= P["some_warn"] or (full or 0) >= P["full_warn"])
+
+
 def level(some, full, avail_gb, ram_gb, swap_left):
     """1 normal, 2 warning, 4 critical (the values of macOS's own level), from the stall time of
     the last 10 s (`some`, `full` in %; None without PSI) and the headroom (03 §5.3). Headroom
     alone stops at warning; critical needs measured stall time."""
     upper, lower = bounds(ram_gb)
     low, vlow = avail_gb < upper, avail_gb < lower
-    pain_warn = some is not None and (some >= P["some_warn"] or (full or 0) >= P["full_warn"])
+    pain_warn = stalled(some, full)
     pain_crit = some is not None and (some >= P["some_crit"] or (full or 0) >= P["full_crit"])
     if pain_crit or (pain_warn and vlow and swap_left < P["swap_gone"]):
         return 4
@@ -331,7 +339,7 @@ def machine_stall(raw, avail_gb, upper_gb, cgv):
     if raw is None:
         return None, None, None
     some, full = _avg(raw, "some"), _avg(raw, "full")
-    if not (some >= P["some_warn"] or full >= P["full_warn"]) or avail_gb < upper_gb:
+    if not stalled(some, full) or avail_gb < upper_gb:
         return some, full, None
     L = limit_bound() if cgv == "v2" else None
     if L is None:  # cannot attribute: with room, pain warns but never reads critical
@@ -785,15 +793,27 @@ def boot_id():
     return v if re.fullmatch(r"[0-9a-f-]{8,64}", v) else None
 
 
-def machine_id():
-    """(id, from): feature 1's formula over the first platform id of the chain /etc/machine-id,
-    /var/lib/dbus/machine-id (03 §6.4). The chain's last link, a random id kept in the state
-    folder, waits for the release that creates it; until then an image without either has none."""
+def _ip_text(argv, cap):
+    """`ip`'s answer as text ("" on any failure): run as nobody, capped, within 2 s (LINUX-8: written out five times)."""
+    return (run_capped(argv, cap, 2.0) or b"").decode("utf-8", "replace")
+
+
+def _platform_id():
+    """(the platform's id, where it came from) by the chain /etc/machine-id, /var/lib/dbus/machine-id, or (None,
+    "none") (LINUX-8: machine_id and host_secret each walked it)."""
     for f, src in (("/etc/machine-id", "machine-id"), ("/var/lib/dbus/machine-id", "dbus")):
         v = (read(f, 64) or "").strip()
         if re.fullmatch(r"[0-9a-f]{32}", v):
-            return "m-" + hashlib.sha256(("oomph-machine-v1:" + v).encode()).hexdigest()[:16], src
+            return v, src
     return None, "none"
+
+
+def machine_id():
+    """(id, from): feature 1's formula over the first platform id of the chain (_platform_id; 03 §6.4). The chain's
+    last link, a random id kept in the state folder, waits for the release that creates it; until then an image
+    without either has none."""
+    v, src = _platform_id()
+    return ("m-" + hashlib.sha256(("oomph-machine-v1:" + v).encode()).hexdigest()[:16], src) if v else (None, "none")
 
 
 def os_release():
@@ -954,7 +974,7 @@ def _v4_addrs(dev, ip):
     if ROOT or not _ifname_ok(dev):
         return []
     if ip:
-        out = (run_capped([ip, "-o", "-4", "addr", "show", "dev", dev], 64 << 10, 2.0) or b"").decode("utf-8", "replace")
+        out = _ip_text([ip, "-o", "-4", "addr", "show", "dev", dev], 64 << 10)
         return re.findall(r"\binet (\d{1,3}(?:\.\d{1,3}){3})/\d{1,2}\b", out)[:64]
     import fcntl
     import struct
@@ -970,8 +990,7 @@ def _v6_dev(d, ip):
     """The device of the IPv6 route to the internet: `ip -o -6 route get` (no packet), else the lowest-metric
     default of `d`/ipv6_route (RTF_GATEWAY or RTF_ADDRCONF, not lo), or None."""
     if ip:
-        out = (run_capped([ip, "-o", "-6", "route", "get", "2606:4700:4700::1111"], 16 << 10, 2.0) or b"").decode(
-            "utf-8", "replace")
+        out = _ip_text([ip, "-o", "-6", "route", "get", "2606:4700:4700::1111"], 16 << 10)
         m = re.search(r"\bdev (\S+)", out)
         return m.group(1) if m and _ifname_ok(m.group(1)) else None
     best = None
@@ -997,7 +1016,7 @@ def net_route():
     dev = gw = None
     ip = _ip() if d == "/proc/net" else None
     if ip:
-        out = (run_capped([ip, "-o", "route", "get", "1.1.1.1"], 16 << 10, 2.0) or b"").decode("utf-8", "replace")
+        out = _ip_text([ip, "-o", "route", "get", "1.1.1.1"], 16 << 10)
         m = re.search(r"\bdev (\S+)", out)
         dev = m.group(1) if m and _ifname_ok(m.group(1)) else None
         m = re.search(r"\bvia (\d{1,3}(?:\.\d{1,3}){3})\b", out)
@@ -1060,8 +1079,9 @@ def net_bytes(ifname):
 
 
 def ss_path():
+    """iproute2's ss, where it is (never for a recorded machine, OOMPH_SYSROOT: TESTS-7, its flows are not the host's)."""
     for p in ("/usr/bin/ss", "/usr/sbin/ss", "/bin/ss", "/sbin/ss"):
-        if os.access(p, os.X_OK):
+        if not ROOT and os.access(p, os.X_OK):
             return p
     return None
 
@@ -1090,11 +1110,7 @@ def net_flows(tun=None):
 def host_secret():
     """/etc/machine-id (or D-Bus's copy), or None: the salt of a network's public id (oomph_traffic.public_id). It
     never leaves the machine; machine.id is a hash of it."""
-    for f in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
-        v = (read(f, 64) or "").strip()
-        if re.fullmatch(r"[0-9a-f]{32}", v):
-            return v
-    return None
+    return _platform_id()[0]
 
 
 def router_mac(gw, ifname):
@@ -1107,13 +1123,7 @@ def router_mac(gw, ifname):
     return None
 
 
-def _v6(x):
-    """An IPv6 address without its %scope, normalised, or None."""
-    import ipaddress
-    try:
-        return ipaddress.IPv6Address(str(x or "").partition("%")[0])
-    except ValueError:
-        return None
+_v6 = oomph_proc.v6
 
 
 def router_mac6(ifname):
@@ -1123,8 +1133,7 @@ def router_mac6(ifname):
     ip = _ip() if _netdir() == "/proc/net" else None
     if not ip or not _ifname_ok(ifname):
         return None
-    routes = (run_capped([ip, "-6", "route", "show", "default", "dev", ifname], 64 << 10, 2.0) or b"").decode(
-        "utf-8", "replace")
+    routes = _ip_text([ip, "-6", "route", "show", "default", "dev", ifname], 64 << 10)
     best = None   # the lowest metric's (the kernel's choice; ip lists it first anyway)
     for ln in routes.splitlines()[:256]:
         m = re.search(r"\bvia (\S+)", ln)
@@ -1135,8 +1144,7 @@ def router_mac6(ifname):
             best = (met, gw)
     if best is None:
         return None
-    out = (run_capped([ip, "-6", "neigh", "show", "dev", ifname], 256 << 10, 2.0) or b"").decode(
-        "utf-8", "replace")
+    out = _ip_text([ip, "-6", "neigh", "show", "dev", ifname], 256 << 10)
     for ln in out.splitlines()[:4096]:
         t = ln.split()
         m = re.search(r"\blladdr (\S+)", ln)
@@ -1430,81 +1438,17 @@ _nv = {"off_until": 0.0, "old_until": 0.0}  # old_until: a driver that did not k
 
 
 def _nobody():
-    """subprocess arguments that make a child of root nobody, with no other groups (03 §12.3: nothing runs
-    as root that does not have to); none for anyone else. Resolved here, in the parent: a lookup in the
-    forked child of a threaded process can deadlock on a lock another thread held."""
-    if os.geteuid() != 0:
-        return {}
-    import pwd
-    try:
-        pw = pwd.getpwnam("nobody")
-        uid, gid = pw.pw_uid, pw.pw_gid
-    except KeyError:
-        uid = gid = 65534
-    return {"user": uid, "group": gid, "extra_groups": []}
+    """nobody's subprocess ids when this process is root (oomph_proc.nobody_ids; this system's fallback uid)."""
+    return oomph_proc.nobody_ids(65534)
 
 
 def run_capped(cmd, cap, timeout, tail=False, rc=None, as_root=False, why=None):
-    """stdout of `cmd` (bytes), at most `cap` of them within `timeout` seconds, else None; as nobody
-    when this process is root (unless `as_root`: ss names the processes of other users only to root). With `tail`,
-    more than `cap` (or the deadline) keeps the last whole lines within `cap` instead. `rc`, a list, gets the
-    child's exit status when it ended by itself within both (a timeout or too much output adds nothing); `why`, a
-    list, gets "missing", "timeout", "cap" or "exit N" (the child's status, not 0) when the answer is None for one of
-    those. The child is always reaped."""
-    import collections
-    import select
-    import subprocess
-    why = why if why is not None else []
-    try:
-        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/",
-                             env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"},
-                             **({} if as_root else _nobody()))
-    except OSError:
-        why.append("missing")
-        return None
-    out, n, cut, deadline = collections.deque(), 0, False, time.monotonic() + timeout
-    fd = p.stdout.fileno()
-
-    def kept():
-        b = b"".join(out)
-        return b[b.find(b"\n") + 1:] if cut else b   # a line cut at its front is dropped whole
-    try:
-        while True:
-            left = deadline - time.monotonic()
-            if left <= 0 or not select.select([fd], [], [], left)[0]:
-                why.append("timeout")
-                return kept() if tail else None
-            b = os.read(fd, 1 << 16)
-            if not b:
-                break
-            n += len(b)
-            out.append(b)
-            while n > cap:
-                if not tail:
-                    why.append("cap")
-                    return None
-                cut, drop = True, out.popleft()
-                n -= len(drop)
-                if n < cap:                           # keep what of it still fits
-                    out.appendleft(drop[n - cap:])
-                    n = cap
-        p.wait(max(0.01, deadline - time.monotonic()))
-        if rc is not None:
-            rc.append(p.returncode)
-        if p.returncode == 0 or (tail and out):
-            return kept()
-        why.append("exit %d" % p.returncode)
-        return None
-    except (OSError, subprocess.TimeoutExpired):
-        return kept() if tail and out else None
-    finally:
-        if p.returncode is None:
-            p.kill()
-            try:
-                p.wait(2)
-            except subprocess.TimeoutExpired:
-                pass
-        p.stdout.close()
+    """stdout of `cmd` (bytes), at most `cap` of them within `timeout` seconds, else None (oomph_proc.run_capped, with
+    this backend's policy: as nobody when root unless `as_root`, ss naming other users' processes only to root; a
+    non-zero exit fails unless `tail` kept output). `tail`: more than `cap` (or the deadline) keeps the last whole lines
+    within `cap`. `rc`, a list, gets the child's exit status; `why` the reason for a None."""
+    return oomph_proc.run_capped(cmd, cap, timeout, as_user="self" if as_root else _nobody(), why=why, rc=rc, tail=tail,
+                            strict=True)
 
 
 def _num_or_none(x):
@@ -2131,7 +2075,7 @@ class PressureWatch:
     def tight(self):
         pr = psi_file("/proc/pressure/memory")
         some, full = _avg(pr, "some"), _avg(pr, "full")
-        if some is not None and (some >= P["some_warn"] or (full or 0) >= P["full_warn"]):
+        if stalled(some, full):
             return True
         m = meminfo()
         total = m.get("MemTotal", 0)

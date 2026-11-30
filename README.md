@@ -330,6 +330,14 @@ oomph. Install it on every machine you use together.
   switches and `top.json`'s `"resourcesUI": false`), the lease fields `watch_also` and `watch_names`,
   and the event kind `limit_stall` (1.15.10).
 
+1.16.1 changes no format. On a Mac the logger reads the idle time, the screen lock, the console user,
+the power assertions and the GPU's registry in-process through IOKit, so a steady sample starts three
+system tools instead of five and takes about 20 ms less (ioreg and pmset answer only where IOKit
+fails). `oomph remote add --json` adds `message`, the popover's words for a failure, which the app
+shows and `oomph top`'s dialog shares, and `oomph top` names the port when something else answers. The share
+service, restarted when sharing is turned on or installed over, waits for launchd to let go of the old
+one first.
+
 **Versions** come from git history, `git describe` style: the `v1.5.0` tag builds `1.5.0`,
 three commits later builds `1.5.0-3-g<sha>`, uncommitted changes add `-dirty`
 (`tools/version.sh`). The build stamps it into the app, the CLI and the logger.
@@ -941,24 +949,43 @@ provider only if its owner allowed it there (`sudo oomph share ai on`; off by de
 ```
 daemon/oomph                      the command: imports oomph.py from its bytecode (installed as /usr/local/bin/oomph)
 daemon/oomphd.py                  the sampler daemon (root)
-daemon/oomph.py                   CLI, summaries and HTML reports (shared with the daemon), the path table
+daemon/oomph_proc.py              children read with a cap and a deadline, always reaped; nobody's ids (both backends)
+daemon/oomph_measure.py           what measures apart from the logger: rates, the GPU at full speed, disks, process summaries
+daemon/oomph.py                   the CLI, the ledger, the hook and the MCP server, the path table
+daemon/oomph_report.py            the summaries and the HTML reports (the report, html and incident pages; the logger's)
+daemon/oomph_alert.py             Linux: the alert hooks in /etc/oomph/alert.d (`oomph alert`)
 daemon/oomph_darwin.py            everything that measures a Mac (the backend the daemon and CLI call)
+daemon/oomph_jetsam.py            a Mac's kill watcher: the unified log streamed, launchd's jetsam exits polled
 daemon/oomph_linux.py             everything that measures a Linux machine, from /proc and /sys (no root); kills
                                   from the journal, NVIDIA cards through nvidia-smi
 daemon/oomph_ioreport.py          the IOReport helper: the GPU's performance states, as nobody (never root)
 daemon/oomph_gpu.py               GPU reservations (1.14): the NVIDIA pools per card, a Mac's GPU; loaded only when a
                                   request or lease has a GPU part
-daemon/oomph_top.py               `oomph top`: reads the files; the terminal, the keys, the loop, --ssh
+daemon/oomph_top.py               `oomph top`: the keys, the dialogs, the loop, settings, `--once` and `--ssh`'s programs
+daemon/oomph_topdata.py           `oomph top`'s data: the logger's files read (bounded), the days, the history, the model
+daemon/oomph_topmachines.py       `oomph top`'s machines: machines.json and the mirrors, the sync child, the worker thread
+daemon/oomph_topterm.py           `oomph top`'s terminal: capabilities, the input decoder, raw mode, the probes, --ssh
 daemon/oomph_view.py              `oomph top`: draws the frame (pure: no I/O, no clock)
+daemon/oomph_term.py              `oomph top`'s terminal layer: themes, capabilities, safe text, the frame, the writer
+daemon/oomph_ports.py             what `oomph top` shares with the app, held by the vector files (the parity surface)
+daemon/oomph_records.py           the reservation history's merge rules, shared by the CLI and `oomph top` (no imports)
 daemon/oomph_traffic.py           internet traffic (1.15): parsing nettop and ss, the deltas, the network's identity,
                                   networks.json and `oomph net`; loaded only where a network is shown
+daemon/oomph_netres.py            network reservations (1.15): the line's part of a lease, the logger's pools
 daemon/oomph_net.py               the wire protocol and `oomph serve --stdio` (read only)
+daemon/oomph_share.py             sharing this Mac (`oomph share`): the share folders, TLS, the peer gate, the front ends
 daemon/oomph_sync.py              `oomph remote sync`: the client, coverage and the mirror writer
+daemon/oomph_machines.py          another machine's address, machines.json entry and name (what `oomph top` reads them by)
 daemon/oomph_remote.py            `oomph --machine NAME …`: another machine read here, its reports drawn here (1.14.2)
 daemon/oomph_ai.py                AI reports: a model reads the logs with read-only tools (`oomph ai-report`)
 daemon/oomph_upgrade.py           upgrades from GitHub: check, changelog, build (`oomph upgrade`)
 daemon/local.oomph.daemon.plist   the LaunchDaemon job
-app/oomph.swift                   the menu-bar app (AppKit + SwiftUI + Swift Charts)
+app/oomph.swift                   the menu-bar app (AppKit + SwiftUI + Swift Charts): its globals, the brand, main
+app/Model.swift, Rules.swift      what the logs say and the rules over them (Foundation only); Fmt.swift, how times read
+app/MachineStore.swift, Store.swift   a machine's files and the app's state
+app/Tiles.swift, TimeAxis.swift, MemoryChart.swift, Palette.swift   the tiles, the time axis, the chart, the colours
+app/PopoverView.swift, Connect.swift, AppDelegate.swift   the popup, connecting and sharing, the menu-bar shell
+app/Render.swift, Vectors.swift   the renders and the vector harness the tools drive
 app/Info.plist
 build-app.sh                      builds oomph.app and bundles the daemon + scripts into it
 install.sh / uninstall.sh         install or remove the daemon (run as root)

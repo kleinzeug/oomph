@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "daemon"))
 import topfixture  # noqa: E402  (sets TZ to Europe/Berlin)
 import oomph  # noqa: E402
 import oomph_net as net  # noqa: E402
+import oomph_share as share_mod  # noqa: E402  (MACHINES-5: the share code reads its own names)
 import oomph_sync as sync  # noqa: E402
 
 PY = sys.executable
@@ -471,7 +472,7 @@ def planted(tmp, log, led):
     import contextlib
     import io
     opened, inside, within = [], [], []
-    real_open, real_as = os.open, net.as_service
+    real_open, real_as = os.open, share_mod.as_service
 
     def watched_open(path, *a, **k):
         p = os.fspath(path) if not isinstance(path, int) else ""
@@ -487,7 +488,7 @@ def planted(tmp, log, led):
             inside.pop()
     old_env = os.environ.get("OOMPH_SHARE_DIR")
     os.environ["OOMPH_SHARE_DIR"] = share
-    os.open, net.as_service = watched_open, watched_as
+    os.open, share_mod.as_service = watched_open, watched_as
     rcs = []
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -495,7 +496,7 @@ def planted(tmp, log, led):
                         ["ai", "on"], ["off", "--forget"], ["on"], ["purge"]):
                 rcs.append(net.cmd_share(cmd))
     finally:
-        os.open, net.as_service = real_open, real_as
+        os.open, share_mod.as_service = real_open, real_as
         if old_env is None:
             os.environ.pop("OOMPH_SHARE_DIR", None)
         else:
@@ -669,15 +670,15 @@ def main():
     rd = net.RunDir(os.path.join(tmp, "rd-cache"))
     os.makedirs(rd.path)
     calls = []
-    real_lookup = net.lookup_network
-    net.lookup_network = lambda i: calls.append(i) or dict(home, **{"if": i.name, "net": str(i.net())})
+    real_lookup = share_mod.lookup_network
+    share_mod.lookup_network = lambda i: calls.append(i) or dict(home, **{"if": i.name, "net": str(i.net())})
     try:
         a = ifs[1]
         net.network_of(a, rd)
         net.network_of(a, rd)
         net.network_of(I("en0", 0x1, ipaddress.ip_address("10.9.0.20"), 16, 4), rd)
     finally:
-        net.lookup_network = real_lookup
+        share_mod.lookup_network = real_lookup
     check(len(calls) == 2, "the network cache answers the same interface, address and prefix, and never another (%d lookups)" % len(calls))
     real = net.interfaces()
     check(real is not None and any(str(i.addr) == "127.0.0.1" for i in real), "the interface table reads (getifaddrs)")
@@ -1336,8 +1337,8 @@ def main():
     sh2 = net.ShareDir(share)
     sh2.test, sh2.owner = True, os.geteuid()
     entered = []
-    real_ctx = net.server_context
-    net.server_context = lambda s: entered.append(1) or real_ctx(s)
+    real_ctx = share_mod.server_context
+    share_mod.server_context = lambda s: entered.append(1) or real_ctx(s)
 
     def pair_sockets():
         ls = socket.socket()
@@ -1364,7 +1365,7 @@ def main():
     th.join(10)
     check(not th.is_alive() and time.monotonic() - t0 < 4 and entered, "a client that says nothing is dropped at the "
                                                                         "handshake deadline (%.1f s)" % (time.monotonic() - t0))
-    net.server_context, net.HANDSHAKE_S = real_ctx, 10
+    share_mod.server_context, net.HANDSHAKE_S = real_ctx, 10
     c.close()
     sleepers = [subprocess.Popen(["sleep", "30"]) for _ in range(4)]
     rdc = net.RunDir(os.path.join(tmp, "rd-caps"))

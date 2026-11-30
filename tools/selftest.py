@@ -32,6 +32,7 @@ sys.stdout.reconfigure(line_buffering=True)  # CI's log gets each line as it com
 
 import oomph  # noqa: E402
 import oomphd  # noqa: E402
+import oomph_measure  # noqa: E402
 import testkit  # noqa: E402  the suite runner: timeouts, streaming, timing
 
 # On a Mac everything runs. Elsewhere (CI's Linux jobs) the portable half runs on a stand-in for a
@@ -53,6 +54,81 @@ def check(cond, what):
         failures.append(what)
 
 
+# ----- the sections (TESTS-5, 1.16). Every top-level "# --- " line below starts one, which runs to the next; each runs
+# in this module's namespace, as the code always did, but on its own: an exception ends only its section, as one FAIL
+# with its traceback, and every global a section had patched in oomph's modules, subprocess.Popen and os.environ is
+# put back before the next one runs (a section that ends normally keeps what it set: later ones may build on it).
+#   tools/selftest.py --list              the sections, numbered
+#   tools/selftest.py WORD ...            only the sections whose title has one of the words (case does not matter);
+#                                         one that needs an earlier section's names fails with a NameError, which
+#                                         names that dependency
+END = "# === the end of the sections: _run_sections prints the summary and exits"
+
+
+def _sections():
+    """(title, first line, source) of each section of this file, the code before the first one excluded (it ran)."""
+    src = open(os.path.abspath(__file__), encoding="utf-8").read()
+    lines = src.splitlines(keepends=True)
+    tree = ast.parse(src)
+    inside = set()      # the lines of a top-level statement's second line on: no section starts there
+    for n in tree.body:
+        inside.update(range(n.lineno + 1, n.end_lineno + 1))
+    here = next(i for i, x in enumerate(lines, 1) if x.startswith("def _sections():"))
+    end = next(i for i, x in enumerate(lines, 1) if x.rstrip("\n") == END)
+    starts = [i for i, x in enumerate(lines, 1) if here < i < end and x.startswith("# --- ") and i not in inside]
+    return [(lines[a - 1][6:].strip(), a, "".join(lines[a - 1:b - 1]))
+            for a, b in zip(starts, starts[1:] + [end])]
+
+
+def _patched():
+    """What the sections patch, to put back after one that raised: each oomph module's, Popen's and the environment's."""
+    mods = [m for k, m in list(sys.modules.items()) if m is not None and (k.startswith("oomph") or k in (
+        "testkit", "fixtureplat"))]
+    return ([(vars(m), dict(vars(m))) for m in mods], dict(vars(subprocess.Popen)), dict(os.environ))
+
+
+def _restore(saved):
+    mods, popen, env = saved
+    for d, old in mods:
+        for k in [k for k in d if k not in old]:
+            del d[k]
+        d.update(old)
+    for k, v in popen.items():
+        if vars(subprocess.Popen).get(k) is not v:
+            setattr(subprocess.Popen, k, v)
+    os.environ.clear()
+    os.environ.update(env)
+
+
+def _run_sections(argv):
+    import traceback
+    secs = _sections()
+    if "--list" in argv:
+        for i, (title, a, _) in enumerate(secs, 1):
+            print("%2d  %-6d %s" % (i, a, title[:100]))
+        return 0
+    words = [w.lower() for w in argv if not w.startswith("-")]
+    for title, a, code in secs:
+        if words and not any(w in title.lower() for w in words):
+            continue
+        saved = _patched()
+        try:
+            exec(compile("\n" * (a - 1) + code, os.path.abspath(__file__), "exec"), globals())
+        except SystemExit:
+            raise
+        except BaseException as e:   # noqa: B902  (a KeyboardInterrupt ends the run as before)
+            if isinstance(e, KeyboardInterrupt):
+                raise
+            print(traceback.format_exc().rstrip())
+            check(False, "section %r raised %s: %s" % (title[:60], type(e).__name__, str(e)[:200]))
+            _restore(saved)
+    print("\n%s — logs in %s" % ("FAILED (%d)" % len(failures) if failures else "all checks passed", LOG))
+    return 1 if failures else 0
+
+
+sys.exit(_run_sections(sys.argv[1:]))
+
+
 # --- raw collectors
 s = P.system_memory()
 check(s["ram_gb"] > 0, "system_memory: RAM %.0f GB, pressure %s, swap %.1f/%.1f GB, disk %.0f GB free"
@@ -60,20 +136,64 @@ check(s["ram_gb"] > 0, "system_memory: RAM %.0f GB, pressure %s, swap %.1f/%.1f 
 a = P.away_state()
 check("idle_s" in a, "away_state: idle %ss, display_on=%s" % (a["idle_s"], a["display_on"]))
 if MAC:  # LOGGER-1: pmset and the Root plist at most once a minute, and at once when someone is back
-    real_slow, real_run, reads, idles = P._away_slow_read, P.run, [], iter([500, 510, 3, 4])
+    real_slow, real_idle, reads, idles = P._away_slow_read, P._idle_ns, [], iter([500, 510, 3, 4])
     P._away_slow_read = lambda: reads.append(1) or dict(real_slow())
-    P.run = lambda cmd, timeout=10: '"HIDIdleTime" = %d' % (next(idles) * 10 ** 9) if "IOHIDSystem" in cmd \
-        else real_run(cmd, timeout)
+    P._idle_ns = lambda: next(idles) * 10 ** 9
     P._away_slow.clear()
     try:
         got = [P.away_state(now=1000.0)["idle_s"], P.away_state(now=1030.0)["idle_s"], P.away_state(now=1040.0)["idle_s"],
                P.away_state(now=1101.0)["idle_s"]]
     finally:
-        P._away_slow_read, P.run = real_slow, real_run
+        P._away_slow_read, P._idle_ns = real_slow, real_idle
         P._away_slow.clear()
     check(got == [500, 510, 3, 4] and len(reads) == 3,
           "away_state: the idle time every sample, the display, lock and preventers once a minute and at once when "
           "the idle time drops (%s, %d reads)" % (got, len(reads)))
+    # LOGGER-1 (b): IOKit in-process reads what ioreg and pmset print (both read twice: an assertion may come or go)
+    check(P._iokit() is not None, "away_state: IOKit and CoreFoundation load for the in-process reads")
+    real_iokit = P._iokit
+
+    def _idle_agree(a, b):   # both None on a machine without HIDIdleTime (a VM may lack it)
+        return a is None and b is None or None not in (a, b) and abs(a - b) < 5 * 10 ** 9
+    for _try in range(3):
+        mine = (P._idle_ns(), P._away_slow_read())
+        P._iokit = lambda: None
+        try:
+            theirs = (P._idle_ns(), P._away_slow_read())
+        finally:
+            P._iokit = real_iokit
+        if mine[1] == theirs[1] and _idle_agree(mine[0], theirs[0]):
+            break
+    check(mine[1] == theirs[1] and _idle_agree(mine[0], theirs[0]),
+          "away_state: IOKit reads what the children print (idle %s/%s s, %s)" % (
+              mine[0] and mine[0] // 10 ** 9, theirs[0] and theirs[0] // 10 ** 9,
+              "same" if mine[1] == theirs[1] else "%s vs %s" % (mine[1], theirs[1])))
+
+    def _gpu_shape(reg):   # what may not change between two reads: the devices and their clients' pids
+        return reg and [(d["name"], d["usage"], {k: v[0] for k, v in d["clients"].items()}) for d in reg]
+    for _try in range(3):
+        mine = _gpu_shape(P.gpu_registry())
+        P._iokit = lambda: None
+        try:
+            theirs = _gpu_shape(P.gpu_registry())
+        finally:
+            P._iokit = real_iokit
+        if mine == theirs:
+            break
+    check(mine is not None and mine == theirs, "gpu_registry: IOKit reads the devices and clients ioreg prints (%s)" % (
+        "%d devices, %d clients" % (len(mine), sum(len(d[2]) for d in mine)) if mine and mine == theirs
+        else "%s vs %s" % (mine, theirs)))
+    # a missed CFRelease or IOObjectRelease would leak on every sample, in the root logger: the footprint stays put
+    # over a few thousand reads (the away parts are read once a minute, the registry every sample while the GPU works)
+    for _ in range(200):
+        P._idle_ns(), P._away_slow_read(), P.gpu_registry()
+    fp0 = P.proc_rusage(os.getpid())[0]
+    for _ in range(2000):
+        P._idle_ns(), P._away_slow_read()
+    for _ in range(500):
+        P.gpu_registry()
+    grew = P.proc_rusage(os.getpid())[0] - fp0
+    check(grew < 1 << 20, "away_state, gpu_registry: IOKit reads leak nothing (%+d KB over 2000 + 500 reads)" % (grew >> 10))
 procs = P.collect_procs()
 top, groups, sessions = oomphd.summarize_procs(procs)
 # a Mac runs hundreds; a container (CI's Debian and Rocky jobs, as an unprivileged user) only a handful
@@ -146,17 +266,29 @@ if MAC:
         spawned.append(os.path.basename(str(args[0] if isinstance(args, (list, tuple)) else args)))
         return real_popen(self, args, *a, **k)
     db = oomphd.Daemon()
+    _dw, slow_reads = oomph.plat(), []
+    real_slow = _dw._away_slow_read
+    _dw._away_slow_read = lambda: (slow_reads.append(len(spawned)), real_slow())[1]
     subprocess.Popen.__init__ = _counting
     try:
         for _ in range(3):      # (the first ones also ask diskutil once per disk and read the slow away parts)
             db.sample()
-        del spawned[:]
+        del spawned[:], slow_reads[:]
         db.sample()
         steady = [x for x in spawned if x != "diskutil"]   # (asked once per disk, one a sample, until each answered)
     finally:
         subprocess.Popen.__init__ = real_popen
-    FORK_BUDGET = 5   # vm_stat, ioreg (idle time), ioreg (GPU registry, while it works), route, nice (nettop)
-    check(len(steady) <= FORK_BUDGET, "a steady sample forks at most %d children (%s)" % (FORK_BUDGET, steady))
+        _dw._away_slow_read = real_slow
+    # the away state's slow parts are read every AWAY_SLOW_S and at once when someone is back at the keyboard, in-process
+    # (LOGGER-1 b); when IOKit failed and they were read in the counted sample through pmset and the console's ioreg,
+    # those two children are theirs, not the steady sample's
+    if slow_reads:
+        for _x in ("pmset", "ioreg"):
+            if _x in steady:
+                steady.remove(_x)
+    FORK_BUDGET = 3   # vm_stat, route, nice (nettop); the idle time and the GPU registry are IOKit's (LOGGER-1 b, 11)
+    check(len(steady) <= FORK_BUDGET, "a steady sample forks at most %d children (%s%s)" % (
+        FORK_BUDGET, steady, "; the away state's slow parts were read too" if slow_reads else ""))
 
 # --- jetsam exits via `log show` polling: parsed, deduplicated across overlapping windows
 real_run = oomphd.run
@@ -667,7 +799,7 @@ except Exception as e:  # noqa: B902
     ok = repr(e)
 check(ok is True and [b["id"] for b in snap] == ["r900", "r901"], "malformed ledger: coordination, history, snapshot, "
       "release all work (%s)" % ok)
-tick, dt = timed(oomph.ledger_tick, dict(fake), P.collect_procs())
+tick, dt = timed(oomph.ledger_tick, {"s": dict(fake), "procs": P.collect_procs()})
 check(isinstance(tick, tuple) and tick[1] is None and dt < 5, "daemon tick on the repaired ledger (%.2f s)" % dt)
 
 # what root republishes: typed fields, capped
@@ -694,7 +826,7 @@ with redirect_stdout(io.StringIO()), redirect_stderr(err):
 check(rc == 75 and "busy" in err.getvalue(), "held lock: `oomph reserve` exits 75 with %r" % err.getvalue().strip()[:60])
 oomph._lock_wait = oomph.LOCK_WAIT_S
 open(os.path.join(LD, "ledger.json"), "w").write(json.dumps({"seq": 1, "leases": [good], "history": []}))
-tick, dt = timed(oomph.ledger_tick, dict(fake), P.collect_procs())
+tick, dt = timed(oomph.ledger_tick, {"s": dict(fake), "procs": P.collect_procs()})
 check(isinstance(tick, tuple) and "busy" in (tick[1] or "") and [b["id"] for b in tick[0]] == ["r900"] and dt < 3,
       "held lock: the daemon's child gives up after 1 s, still answers the snapshot (%.2f s)" % dt)
 holder.kill()
@@ -890,7 +1022,7 @@ with redirect_stdout(io.StringIO()), redirect_stderr(err):
 r1 = oomph.read_ledger()
 check(rc == 1 and "not a plain directory" in err.getvalue() and r1["leases"] == [] and sorted(os.listdir(other_dir))
       == listing, "directory replaced by a link: refused (exit %d), nothing read or written there" % rc)
-tick = timed(oomph.ledger_tick, dict(fake), P.collect_procs())[0]
+tick = timed(oomph.ledger_tick, {"s": dict(fake), "procs": P.collect_procs()})[0]
 check(isinstance(tick, tuple) and tick[0] == [] and "not a plain directory" in (tick[1] or ""),
       "directory replaced by a link: the daemon's child reports it, no snapshot")
 oomph.LEDGER_DIR = real_ld
@@ -908,8 +1040,8 @@ hang = threading.Event()
 calls = []
 
 
-def slow_tick(s, procs, **kw):  # rates=…: the Meter's cores per process, from the second sample on
-    calls.append(s["t"])
+def slow_tick(tick, **kw):  # tick["rates"]: the Meter's cores per process, from the second sample on
+    calls.append(tick["s"]["t"])
     hang.wait(20)
     return [], None
 
@@ -922,7 +1054,7 @@ times = [timed(dd.sample)[1] for _ in range(4)]
 time.sleep(0.2)
 check(max(times) < 1 and len(calls) == 1, "daemon: the sampler doesn't wait for a hanging ledger child "
       "(samples took %s s)" % ", ".join("%.2f" % t for t in times))
-latest_t = dd.ledger.slot[0]["t"] if dd.ledger.slot else None
+latest_t = dd.ledger.slot["s"]["t"] if dd.ledger.slot else None
 hang.set()
 time.sleep(0.3)
 check(len(calls) == 2 and calls[1] == latest_t, "daemon: the mailbox keeps only the latest sample")
@@ -942,19 +1074,19 @@ check(not dd2.ledger.latest(2 * oomphd.INTERVAL), "daemon: a snapshot older than
 net_calls = []
 
 
-def net_tick(s, procs, **kw):  # answers about the first network, then fails (a timeout under memory pressure)
-    net_calls.append(kw.get("net"))
+def net_tick(tick, answer):  # answers about the first network, then fails (a timeout under memory pressure)
+    net_calls.append(tick.get("net"))
     if len(net_calls) == 1:
-        kw["answer"]["network"] = {"asked": "gw:192.168.178.1/24", "key": "rmac:00:00:5e:00:53:03", "entry": {"down": 5.0}}
+        answer["network"] = {"asked": "gw:192.168.178.1/24", "key": "rmac:00:00:5e:00:53:03", "entry": {"down": 5.0}}
         return [], None
     raise oomph.LedgerError("ledger refresh failed: timed out")
 
 
 lw = oomphd.LedgerWorker(lambda *a, **k: None, tick=net_tick)
-lw.run_once({"t": 1}, {}, net={"network": "gw:192.168.178.1/24"})
+lw.run_once({"s": {"t": 1}, "procs": {}, "net": {"network": "gw:192.168.178.1/24"}})
 first_ans = lw.network(60)
 lw.start()
-lw.offer({"t": 2}, {}, net={"network": "gw:10.0.0.1/24"})
+lw.offer({"s": {"t": 2}, "procs": {}, "net": {"network": "gw:10.0.0.1/24"}})
 for _ in range(100):
     if lw.runs >= 2:
         break
@@ -1090,7 +1222,8 @@ mcp_dir = tempfile.mkdtemp(prefix="oomph-mcp-")
 mcp_lib = os.path.join(mcp_dir, "oomph-x")
 os.mkdir(mcp_lib)
 os.chmod(mcp_lib, 0o755)  # as install.sh leaves it, whatever the umask (Ubuntu's 002 makes it group-writable)
-for f in ("oomph.py", "oomphd.py", "oomph_darwin.py", "oomph_linux.py"):
+for f in sorted(n for n in os.listdir(os.path.join(ROOT, "daemon")) if n.startswith("oomph") and n.endswith(".py")):
+    # every module, as the installers copy them (ARCH-9)
     shutil.copy(os.path.join(ROOT, "daemon", f), mcp_lib)
 mcp_src = open(os.path.join(ROOT, "daemon", "oomph.py")).read()
 
@@ -1308,6 +1441,83 @@ for where, got, left_out in MOD_LISTS:
     want = {m for m in ALL_MODS - left_out if m != "oomph" or where in ("install.sh", "build-app.sh")}
     check(got == want, "the module list in %s names every shipped module (missing %s, unknown %s)" % (
         where, sorted(want - got) or "none", sorted(got - want) or "none"))
+
+# MACHINES-5: oomph top reads the machines through oomph_machines alone: neither the sync engine nor the wire (and
+# their crypto and compression modules) in a dashboard with a 40 MB budget
+_mt = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, %r); import oomph, oomph_top; "
+                      "oomph_top.Machines(oomph_top.machines_module().machines_dir(), oomph_top.machines_module()); "
+                      "print(sorted(m for m in ('oomph_sync', 'oomph_net', 'lzma', 'bz2', 'hmac', 'ssl') if m in "
+                      "sys.modules))" % os.path.join(ROOT, "daemon")], capture_output=True, text=True, timeout=60)
+check(_mt.returncode == 0 and _mt.stdout.strip() == "[]", "oomph top's machine tabs load neither oomph_sync nor "
+      "oomph_net (%s%s)" % (_mt.stdout.strip(), _mt.stderr.strip()[-200:]))
+
+# MACHINES-7: one atomic writer: a failed write leaves no temporary file; the logger's write_atomic neither writes
+# through a link planted at its old fixed temporary name nor is blocked by a leftover one
+_aw = tempfile.mkdtemp(prefix="oomph-aw-")
+_awfd = oomph.dir_fd(_aw)
+try:
+    oomph.replace_at(_awfd, "f.json", "text, not bytes", mode=0o644)
+    _raised = False
+except TypeError:
+    _raised = True
+_victim = os.path.join(_aw, "victim")
+open(_victim, "w").write("keep")
+os.symlink(_victim, os.path.join(_aw, "cur.json.tmp"))
+oomph_measure.write_atomic(os.path.join(_aw, "cur.json"), '{"a": 1}')
+oomph.replace_path(os.path.join(_aw, "cur.json"), b'{"a": 2}', mode=0o640)
+check(_raised and not [n for n in os.listdir(_aw) if n.endswith(".tmp") and n != "cur.json.tmp"]
+      and open(_victim).read() == "keep" and open(os.path.join(_aw, "cur.json")).read() == '{"a": 2}'
+      and stat.S_IMODE(os.stat(os.path.join(_aw, "cur.json")).st_mode) == 0o640,
+      "the atomic writer (MACHINES-7): a failed write leaves no temporary file, a link at the old fixed name is not "
+      "written through, the mode is the caller's (%s)" % sorted(os.listdir(_aw)))
+os.close(_awfd)
+
+# NETGPU-8: the network's two rules have one constant each per program; the import-free view's copies are held here
+import oomph_ports  # noqa: E402
+check(oomph_ports.NET_QUOTA_X == oomph.QUOTA_LOW_X and oomph_ports.NET_STALE_X == oomph._T().STALE_X,
+      "the view's metered-low and stale-figure shares are the logger's (NETGPU-8)")
+
+# LOGGER-8: one bounded child reader for both backends; each keeps its policy, and the modes hold on every system
+import oomph_proc  # noqa: E402
+_w, _rc = [], []
+_t0 = time.monotonic()
+check(oomph_proc.run_capped(["/bin/sh", "-c", "seq 1 1000"], 30, 5, as_user="self", tail=True, rc=_rc)
+      == b"994\n995\n996\n997\n998\n999\n1000\n" and _rc == [0]
+      and oomph_proc.run_capped(["/bin/sh", "-c", "seq 1 1000"], 30, 5, as_user="self", why=_w) is None and _w == ["cap"]
+      and oomph_proc.run_capped(["/bin/sh", "-c", "echo x; exit 3"], 99, 5, as_user="self", why=_w) is None
+      and _w[-1] == "exit 3"
+      and oomph_proc.run_capped(["/bin/sh", "-c", "echo y; exit 3"], 99, 5, as_user="self", strict=False) == b"y\n"
+      and oomph_proc.run_capped(["/bin/sh", "-c", "echo z; sleep 5"], 99, 0.5, as_user="self", tail=True) == b"z\n"
+      and oomph_proc.run_capped(["/bin/sh", "-c", "sleep 5"], 99, 0.5, as_user="self", why=_w) is None
+      and _w[-1] == "timeout" and time.monotonic() - _t0 < 4
+      and oomph_proc.run_capped(["/nonexistent/x"], 99, 1, as_user={}, why=_w) is None and _w[-1] == "missing",
+      "the bounded child reader (LOGGER-8): tail keeps the last whole lines within the cap, rc, the cap, a non-zero exit "
+      "strict and not, a timeout (with tail: what came), a missing program (%s)" % _w)
+try:
+    oomph_proc.run_capped(["/bin/true"], 9, 1, as_user="nobody")
+    _bad = False
+except ValueError:
+    _bad = True
+check(_bad, "the bounded child reader takes \"self\" or the ids to run as, nothing else: no default privilege")
+
+# ARCH-5: the parts take the host's names by name; a name of the host defined again in a part means something else
+# there, so a new one must be a decision (these are the facades the host keeps and the part implements)
+def _top_defs(path):
+    out = set()
+    for n in ast.parse(open(path, encoding="utf-8").read()).body:
+        if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+            out.add(n.name)
+        elif isinstance(n, ast.Assign):
+            out |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+    return out
+
+
+_host_defs = _top_defs(os.path.join(ROOT, "daemon", "oomph.py"))
+for _part, _facades in (("oomph_traffic.py", {"network_info", "public_sample", "quota_low"}),
+                        ("oomph_netres.py", {"run_argv", "run_env"}), ("oomph_gpu.py", {"_gpu_parts"})):
+    _shadow = (_top_defs(os.path.join(ROOT, "daemon", _part)) & _host_defs) - _facades - {"_H"}
+    check(not _shadow, "%s defines none of oomph's names again beyond its known facades (new: %s)"
+          % (_part, sorted(_shadow) or "none"))
 
 # CLI-B-3 (1.16.0): the history log is appended to in place; a line planted in it is skipped by the readers and goes
 # at the next rewrite; a hard link at its name, or a record older than HISTORY_DAYS at its head, makes that rewrite
@@ -2831,8 +3041,8 @@ check(_walk_gb(oomph.slim_sample(dict(eight, disk_free_gb=60.0)), 128.0) and
 # the CLI on a fixed sample: check, status, resources, ps, volumes
 res_s = dict(fixed, t=time.time(), iso="2026-11-22T10:00:00+01:00", source="daemon", **RES_EXAMPLE)
 oomph._sample_override = lambda: dict(res_s)
-real_measure = oomphd.measure
-oomphd.measure = lambda *a, **k: (_ for _ in ()).throw(AssertionError("a plain check measured"))
+real_measure = oomph_measure.measure
+oomph_measure.measure = lambda *a, **k: (_ for _ in ()).throw(AssertionError("a plain check measured"))
 buf = io.StringIO()
 with redirect_stdout(buf):
     rc = oomph.main(["check"])
@@ -2852,7 +3062,7 @@ with redirect_stdout(buf):
     oomph.main(["check"])
 check("not measured (logging is off; `oomph check --measure`" in buf.getvalue(), "oomph check without the logger: CPU and "
       "GPU not measured, and it does not wait")
-oomphd.measure = real_measure
+oomph_measure.measure = real_measure
 # pins: a listed volume this user pinned counts in check and hook; one nobody pinned never does
 low_s = dict(res_s, disks=[RES_EXAMPLE["disks"][0], dict(RES_EXAMPLE["disks"][1], free_gb=10.0)])
 oomph._sample_override = lambda: dict(low_s)
@@ -2913,11 +3123,11 @@ json.dump(dict({k: v for k, v in res_s.items() if k not in ("top_gpu", "top_io")
                daemon={"pid": 1, "version": "1.9.1", "interval": 30, "root": True}, free_pct=60, cached_gb=3.0, free_gb=4.0,
                swapfiles=0),
           open(os.path.join(oomph.LOG_DIR, "current.json"), "w"))
-oomphd.measure = lambda *a, **k: (_ for _ in ()).throw(AssertionError("ps measured against a current logger"))
+oomph_measure.measure = lambda *a, **k: (_ for _ in ()).throw(AssertionError("ps measured against a current logger"))
 buf = io.StringIO()
 with redirect_stdout(buf):
     rc = oomph.main(["ps", "--gpu"])
-oomphd.measure = real_measure
+oomph_measure.measure = real_measure
 check(rc == 0 and "nothing measurable right now" in buf.getvalue() and "older" not in buf.getvalue(),
       "oomph ps --gpu: a 1.9.1 logger with no GPU clients means nothing measurable, not an old logger")
 nocpu = {k: v for k, v in res_s.items() if k not in ("cpu", "disks")}
@@ -3287,14 +3497,14 @@ vq = oomphd.Volumes(_VolP)
 vq.todo = [("/Volumes/Gone", "/dev/disk9s1")]
 vq.read()
 check(vq.todo == [], "volumes: a mount gone before diskutil was asked about it leaves the queue")
-saved_ds, saved_me = oomph._daemon_sample, oomphd.measure
-oomph._daemon_sample, oomphd.measure = (lambda: None), (lambda *a, **k: ({}, {}, {}))
+saved_ds, saved_me = oomph._daemon_sample, oomph_measure.measure
+oomph._daemon_sample, oomph_measure.measure = (lambda: None), (lambda *a, **k: ({}, {}, {}))
 buf = io.StringIO()
 try:
     with redirect_stdout(buf):
         oomph.main(["ps", "--gpu"])
 finally:
-    oomph._daemon_sample, oomphd.measure = saved_ds, saved_me
+    oomph._daemon_sample, oomph_measure.measure = saved_ds, saved_me
 check("every user's processes" in buf.getvalue() and "your own" not in buf.getvalue(),
       "oomph ps --gpu without the logger: the note says the GPU covers every user (%r)" % buf.getvalue().strip()[-90:])
 check("`OOMPH top` is a full-screen dashboard for people" in skill and "OOMPH status --json" in skill and
@@ -4249,5 +4459,4 @@ check(r.returncode == 0, "Linux for agents (tools/linuxtest.py): %s" % r.last())
 r = testkit.run_suite("sharetest.py", "share", timeout=600, drop=("OOMPH_DIR", "OOMPH_LEDGER_DIR", "OOMPH_SHARE_DIR", "OOMPH_MACHINES_DIR"))
 check(r.returncode == 0, "remote machines (tools/sharetest.py): %s" % r.last())
 
-print("\n%s — logs in %s" % ("FAILED (%d)" % len(failures) if failures else "all checks passed", LOG))
-sys.exit(1 if failures else 0)
+# === the end of the sections: _run_sections prints the summary and exits

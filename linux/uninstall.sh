@@ -19,14 +19,10 @@ for a in "$@"; do
     *) echo "oomph: linux/uninstall.sh: unknown option $a (usage: linux/uninstall.sh [--system] [--purge])" >&2; exit 2 ;;
   esac
 done
+# shellcheck source=linux/guard.sh
+. "$(cd "$(dirname "$0")" && pwd -P)/guard.sh"    # the guards shared with install.sh (LINUX-5)
 if [ "$SYSTEM" = 1 ]; then
-  PFX="${OOMPH_INSTALL_ROOT:-}"
-  if [ -n "$PFX" ]; then
-    case "$PFX" in /?*) ;; *) echo "oomph: OOMPH_INSTALL_ROOT must be an absolute path" >&2; exit 1 ;; esac
-    [ "$(id -u)" != 0 ] || { echo "oomph: OOMPH_INSTALL_ROOT is for tests, not for root" >&2; exit 1; }
-  else
-    [ "$(id -u)" = 0 ] || { echo "oomph: linux/uninstall.sh --system must run as root: sudo $0 --system" >&2; exit 1; }
-  fi
+  install_root uninstall.sh
   UNITS="$PFX/etc/systemd/system"
   if [ -z "$PFX" ] && command -v systemctl >/dev/null 2>&1; then
     systemctl disable --now oomphd.service oomph-alert.path >/dev/null 2>&1 || true
@@ -66,13 +62,7 @@ if [ "$SYSTEM" = 1 ]; then
   exit 0
 fi
 # root only as itself (a container, `su -`): installs into root's own ~/.local; never for someone under sudo
-if [ "$(id -u)" = 0 ]; then
-  case "${SUDO_UID:-0}${SUDO_USER:-root}" in 0root) ;; *) echo "oomph: run linux/uninstall.sh as the user who installed it, without sudo (for the machine: --system)" >&2; exit 1 ;; esac
-  RHOME=$(getent passwd 0 2>/dev/null | cut -d: -f6 || true)
-  [ -n "$RHOME" ] || RHOME=$(awk -F: '$3 == 0 { print $6; exit }' /etc/passwd 2>/dev/null || true)
-  [ -n "${HOME:-}" ] && [ -n "$RHOME" ] && [ "$(cd "$HOME" 2>/dev/null && pwd -P)" = "$(cd "$RHOME" 2>/dev/null && pwd -P)" ] || {
-    echo "oomph: as root, HOME must be root's own folder ($RHOME), not ${HOME:-unset}" >&2; exit 1; }
-fi
+root_as_itself "run linux/uninstall.sh as the user who installed it, without sudo (for the machine: --system)"
 LIBDIR="$HOME/.local/lib"
 BIN="$HOME/.local/bin/oomph"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/oomph"

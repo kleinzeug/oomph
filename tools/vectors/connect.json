@@ -1,5 +1,217 @@
 {
  "expected": {
+  "add_reply": [
+   [
+    "ask",
+    "m-0123456789abcdef",
+    "studio",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "ask",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    true,
+    true,
+    "m-0123456789abcdef",
+    "macos",
+    "studio.local",
+    "macOS 27.2",
+    128,
+    "1.16.0",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    true,
+    false,
+    "m-0123456789abcdef",
+    "linux",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null,
+    "m-0123456789abcdef",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    true,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    false,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    "needs_code",
+    null,
+    null,
+    null,
+    "sha256:abababababababababababababababababababababababababababababababab",
+    "ABAB ABAB ABAB ABAB",
+    true,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    false,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    "incompatible",
+    "1.15.7",
+    "old",
+    false,
+    null,
+    null,
+    null,
+    "studio's oomph is too old for remote access. Update it there."
+   ],
+   [
+    null,
+    null,
+    null,
+    false,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ]
+  ],
   "ago": [
    "just now",
    "just now",
@@ -246,6 +458,97 @@
   ]
  },
  "inputs": {
+  "add_reply": [
+   {
+    "line": {
+     "ev": "ask",
+     "known": {
+      "label": "studio",
+      "mid": "m-0123456789abcdef"
+     }
+    }
+   },
+   {
+    "line": {
+     "ev": "ask",
+     "known": {
+      "mid": 5
+     }
+    }
+   },
+   {
+    "line": {
+     "machine": {
+      "mid": "m-0123456789abcdef",
+      "name": "studio.local",
+      "os": "macos",
+      "os_version": "macOS 27.2",
+      "ram_gb": 128,
+      "version": "1.16.0"
+     },
+     "new": true,
+     "ok": true
+    }
+   },
+   {
+    "line": {
+     "machine": {
+      "mid": "m-0123456789abcdef",
+      "os": "linux",
+      "ram_gb": "lots"
+     },
+     "new": false,
+     "ok": true
+    }
+   },
+   {
+    "line": {
+     "machine": {
+      "mid": "m-0123456789abcdef"
+     },
+     "ok": 1
+    }
+   },
+   {
+    "line": {
+     "machine": "x",
+     "ok": true
+    }
+   },
+   {
+    "line": {
+     "error": "needs_code",
+     "fp": "sha256:abababababababababababababababababababababababababababababababab",
+     "fp_short": "ABAB ABAB ABAB ABAB",
+     "ok": false,
+     "revoked": true
+    }
+   },
+   {
+    "line": {
+     "detail": "1.15.7",
+     "error": "incompatible",
+     "fast": false,
+     "message": "studio's oomph is too old for remote access. Update it there.",
+     "ok": false,
+     "side": "old"
+    }
+   },
+   {
+    "line": {
+     "detail": null,
+     "error": [
+      "x"
+     ],
+     "fast": "yes",
+     "fp": 7,
+     "ok": false
+    }
+   },
+   {
+    "line": {}
+   }
+  ],
   "ago": [
    {
     "now": 1795180000.0,

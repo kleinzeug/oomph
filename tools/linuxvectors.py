@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Holds the app's Linux tab (app/oomph.swift, LinuxTab; roadmap 03 §3.9, the Linux-tab gate, 1.13.3) to what the
+"""Holds the app's Linux tab (app/Rules.swift, LinuxTab; roadmap 03 §3.9, the Linux-tab gate, 1.13.3) to what the
 Linux logger writes and to the gate's rules.
 
 tools/vectors/linux.json holds inputs and the expected answers: the eight tiles for samples the real Linux
@@ -20,7 +20,8 @@ invented (never those of the machine that measured them).
     tools/linuxvectors.py --app BINARY     the app against the file (CI runs this after the build)
     tools/linuxvectors.py --app BINARY --write
                                            new inputs (cases below, measured afresh) answered by the app,
-                                           written to the file; then run without --app to check them
+                                           written to the file; then run without --app to check them (it
+                                           fails while the file's inputs are not what cases() makes)
 Exit 0 when everything agrees, 1 when something differs, 2 when it could not run.
 """
 import json
@@ -37,6 +38,7 @@ FILE = os.path.join(ROOT, "tools", "vectors", "linux.json")
 DAEMON = os.path.join(ROOT, "daemon")
 sys.path.insert(0, DAEMON)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import vectorkit  # noqa: E402
 
 GROUPS = ("memory", "event", "rows", "who", "remedy", "legend", "labeled",
           "legend_help", "capsule", "hover", "words",   # (these four: L3, 1.13.4)
@@ -70,12 +72,16 @@ def measure(scenario, tmp):
     r = subprocess.run([sys.executable, "-I", "-B", "-c", MEASURE, DAEMON], capture_output=True, text=True, timeout=60, env=env)
     if r.returncode != 0:
         raise SystemExit("could not measure %s: %s" % (scenario, r.stderr.strip()[-400:]))
-    return json.loads(r.stdout)
+    out = json.loads(r.stdout)
+    out["s"].update(INVENTED_SAMPLE)
+    return out
 
 
 # what the recorded machines do not cover: the backend reads its host name, kernel, architecture and cores from
 # the machine it runs on, which must not land in a file that is published (it would be the build machine's)
 INVENTED = {"id": "m-3f9c1a7e5b2d4c10", "name": "build-01", "kernel": "6.8.0-48-generic", "arch": "x86_64", "cpus": 48}
+# and its free disk: a recorded machine has none, so statvfs measured the folder it was unpacked in (TESTS-7)
+INVENTED_SAMPLE = {"disk_free_gb": 37.2}
 # a sample's memory figures, which a measurement afresh must reproduce
 MEMORY = ("ram_gb", "app_gb", "wired_gb", "compressed_gb", "swap_used_gb", "swap_total_gb", "free_pct", "pressure", "psi",
           "linux", "scope")
@@ -201,6 +207,7 @@ def merged_rules(inp, exp):
 # ---------------------------------------------------------------------------------------------- the rules
 def check_rules(v):
     """The expected answers against the gate and against the logger's own figures. A list of failures."""
+    import oomph_linux as L
     import oomph
     import oomph_top
     bad = []
@@ -243,7 +250,7 @@ def check_rules(v):
             some = s["psi"]["mem_some"]
             if cells[6][1] != ("%.1f %%" % some if some < 9.95 else "%.0f %%" % some):
                 bad.append("%s: stall %r, the sample's mem_some is %s" % (who, cells[6][1], some))
-            if cells[6][5] != (some >= 10 or s["psi"].get("mem_full", 0) >= 5):
+            if cells[6][5] != L.stalled(some, s["psi"].get("mem_full", 0)):
                 bad.append("%s: stall red %r at %s %%" % (who, cells[6][5], some))
             if (s["psi"].get("limit") or {}).get("some", 0) >= 0.05 and not (cells[6][2] or "").endswith("▣"):
                 bad.append("%s: the stall taken out at a limit is not shown: %r" % (who, cells[6][2]))
@@ -256,6 +263,8 @@ def check_rules(v):
         if a != [t["reading"], t["flag"], t["top"]]:
             bad.append("memory %s: the app's Linux Memory tile %r, the view block's %r"
                        % (c["case"], a, [t["reading"], t["flag"], t["top"]]))
+    if view.STALL_WARN != (L.P["some_warn"], L.P["full_warn"]):   # (LINUX-1: oomph_view imports no daemon code)
+        bad.append("oomph_view.STALL_WARN %r is not oomph_linux.P's" % (view.STALL_WARN,))
     if len(exp.get("memory") or []) != len(inp["tiles"]):
         bad.append("memory: %d answers for %d cases" % (len(exp.get("memory") or []), len(inp["tiles"])))
     for c, a in zip(inp["group_name"], exp["group_name"]):
@@ -436,40 +445,25 @@ def app_answers(binary, inputs):
     import oomph_view
     inputs = dict(inputs, tiles=[dict(c, sample=dict(c["sample"], view=oomph_view.view_block(c["sample"])))
                                  for c in inputs["tiles"]])
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump(inputs, f)
     try:
-        r = subprocess.run([binary, "--linux-vectors", f.name], capture_output=True, text=True, timeout=60)
-    finally:
-        os.unlink(f.name)
-    if r.returncode != 0:
-        print("the app could not answer: %s" % r.stderr.strip())
+        return vectorkit.run_app(binary, "--linux-vectors", inputs, timeout=60)
+    except RuntimeError as e:
+        print("the app could not answer: %s" % e)
         return None
-    return json.loads(r.stdout)
 
 
 def compare(got, want):
-    bad = 0
-    for g in GROUPS:
-        if got.get(g) != want.get(g):
-            bad += 1
-            print("FAIL  the app, %s:" % g)
-            for i, (a, b) in enumerate(zip(got.get(g) or [], want.get(g) or [])):
-                if a != b:
-                    print("        case %d: %r, expected %r" % (i, a, b))
-        else:
-            print("ok    the app agrees on %s (%d cases)" % (g, len(want.get(g) or [])))
-    return bad
+    return vectorkit.compare(got, want, GROUPS, "the app")
 
 
 def main(argv):
     if "--app" in argv:
         binary = argv[argv.index("--app") + 1]
         if "--write" in argv:
-            # the inputs stay the file's: the frozen answers (FROZEN) are to them, and measuring again moves them
-            # (the free disk of the machine writing, what a newer backend measures)
+            # the inputs are cases() (TESTS-7: measured with the host's parts pinned, INVENTED); the frozen answers
+            # (FROZEN) stay the file's, and the rules hold oomph top's tiles to them
             old = json.load(open(FILE))
-            inputs = old["inputs"]
+            inputs = json.loads(json.dumps(cases()))
             got = app_answers(binary, inputs)
             if got is None:
                 return 2
@@ -491,7 +485,7 @@ def main(argv):
             print("FAIL  " + b)
         return 1 if compare(got, v["expected"]) or bad else 0
     v = json.load(open(FILE))
-    bad = check_rules(v) + remeasured(v)
+    bad = check_rules(v) + remeasured(v) + vectorkit.drifted(v["inputs"], cases(), list(v["inputs"]))
     for b in bad:
         print("FAIL  " + b)
     if not bad:

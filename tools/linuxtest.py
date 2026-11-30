@@ -344,19 +344,22 @@ def part_fixtures():
     rc, out, _ = fx_cli("ubuntu-server-idle", "reservations", "--json", **pu)
     dflt = ((json.loads(out) if out.strip() else {}).get("ledger") or {}).get("path") or ""
     made = dflt.startswith(TMP + "/")
-    if made:
+    if not made:
+        # the default is not this test's folder: this machine has the shared ledger of a system install, which the
+        # CLI then uses, and a test never writes the real ledger (it once reserved and released 1 GB there)
+        skip("the per-user ledger folder: this machine's default ledger is %s, not the test's" % dflt)
+    else:
         os.makedirs(dflt, 0o755, exist_ok=True)    # (reading the reservations made it already, 0700)
         os.chmod(dflt, 0o755)
-    rc1, out1, err1 = fx_cli("ubuntu-server-idle", "reserve", "1G", "--for", "loose folder", "--json", **pu)
-    if made:
+        rc1, out1, err1 = fx_cli("ubuntu-server-idle", "reserve", "1G", "--for", "loose folder", "--json", **pu)
         os.chmod(dflt, 0o700)
-    rc2, out2, _ = fx_cli("ubuntu-server-idle", "reserve", "1G", "--for", "own folder", "--json", **pu)
-    fx_cli("ubuntu-server-idle", "release", "all", **pu)
-    wrote = "loose folder" in (open(os.path.join(dflt, "ledger.json")).read()
-                               if os.path.exists(os.path.join(dflt, "ledger.json")) else "")
-    check(made and rc1 == 1 and "mode 700" in err1 and not wrote and rc2 == 0,
-          "a per-user ledger folder others can reach (0755) is refused, nothing written; at 0700 it is used (%s %s)"
-          % (dflt[len(TMP):], (err1 or out1).strip()[-160:]))
+        rc2, out2, _ = fx_cli("ubuntu-server-idle", "reserve", "1G", "--for", "own folder", "--json", **pu)
+        fx_cli("ubuntu-server-idle", "release", "all", **pu)
+        wrote = "loose folder" in (open(os.path.join(dflt, "ledger.json")).read()
+                                   if os.path.exists(os.path.join(dflt, "ledger.json")) else "")
+        check(rc1 == 1 and "mode 700" in err1 and not wrote and rc2 == 0,
+              "a per-user ledger folder others can reach (0755) is refused, nothing written; at 0700 it is used (%s %s)"
+              % (dflt[len(TMP):], (err1 or out1).strip()[-160:]))
 
 
     # the hook's state: a folder of this user's own, never the shared /tmp itself; a planted or
@@ -416,7 +419,8 @@ T = time.time() + 7200                # a long incident the hooks heard of, roll
 d.last_notify = 0
 d.open_incident(T, [{"kind": "oom", "desc": "OOM killer killed y (2 GB)", "t": T}])
 first = d.incident["id"]
-d.rolled = (first, T + 10, 5, T, d.incident if d.incident.get("alerted") else None)
+d.rolled = {"id": first, "t": T + 10, "top": 5, "escalated": T,
+            "alerted": d.incident if d.incident.get("alerted") else None}
 d.close_incident(T + 10, rolled=True)
 d.open_incident(T + 12, [{"kind": "pressure", "desc": "pressure critical", "t": T + 12}])
 second = d.incident["id"]
@@ -1024,11 +1028,11 @@ def part_logger():
     os.chmod(os.path.join(fakebin, "mkdir"), 0o755)
     r = subprocess.run(["/bin/sh", "-c", own_fn + '\nOWNER=""\nown 0755 "$1"\necho reached', "sh",
                         os.path.join(TMP, "own-target")], capture_output=True, text=True, timeout=30,
-                       env=dict(os.environ, PATH=fakebin + ":/usr/bin:/bin", PY=sys.executable, PFX=TMP))
+                       env=dict(os.environ, PATH=fakebin + ":/usr/bin:/bin", PY=sys.executable, PFX=TMP, HERE=ROOT))
     mode = oct(os.stat(victim).st_mode & 0o777)
     plain = os.path.join(TMP, "own-plain")
     r2 = subprocess.run(["/bin/sh", "-c", own_fn + '\nOWNER=""\nown 0750 "$1"', "sh", plain], capture_output=True,
-                        text=True, timeout=30, env=dict(os.environ, PY=sys.executable, PFX=TMP))
+                        text=True, timeout=30, env=dict(os.environ, PY=sys.executable, PFX=TMP, HERE=ROOT))
     check(r.returncode != 0 and "reached" not in r.stdout and mode == "0o700" and r2.returncode == 0 and
           oct(os.stat(plain).st_mode & 0o777) == "0o750",
           "system.sh own(): a folder that became a link after the look is refused, the link's target keeps its mode "
@@ -1112,7 +1116,7 @@ def part_logger():
             f.write("#!/bin/sh\nsleep 2\necho %s-$OOMPH_INCIDENT >> '%s'\n" % (n, ran_f))
         os.chmod(os.path.join(slow, n), 0o755)
     run_short = ("import sys; sys.platform = 'linux'; sys.path.insert(0, sys.argv[1]); import oomph; "
-                 "oomph.ALERT_HOOK_S, oomph.ALERT_RUN_S = 3, 4; sys.exit(oomph.cmd_alert(['--run-hooks']))")
+                 "oomph._alert().ALERT_HOOK_S, oomph._alert().ALERT_RUN_S = 3, 4; sys.exit(oomph.cmd_alert(['--run-hooks']))")
     se = dict(OOMPH_DIR=logs, OOMPH_ALERT_D=slow, STATE_DIRECTORY=os.path.join(TMP, "alert-slow-state"))
     r1 = subprocess.run([sys.executable, "-I", "-B", "-c", run_short, DAEMON], capture_output=True, text=True, timeout=60,
                         env=env(**se))

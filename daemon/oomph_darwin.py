@@ -18,7 +18,7 @@ contract, the same names in every backend (roadmap 03 §4.3; the self-test check
   notify(title, msg, console)   one notification on the console user's screen
   dump_syslog(d, predicate)     the last 15 minutes of the system log into d/syslog.txt
 
-Optional, from 1.9.1 (a backend without them records memory only; oomphd.Meter and oomphd.Volumes
+Optional, from 1.9.1 (a backend without them records memory only; oomph_measure.Meter and oomph_measure.Volumes
 turn them into the sample's cpu, gpu, io and disks blocks, roadmap 02 §4):
   collect_procs()          ... with cpu_s child_s rd wr where the caller may read them
   list_pids()              every pid, zombies included
@@ -41,8 +41,8 @@ Optional, from 1.15 (internet traffic, NET-concept §12; oomph_traffic turns the
   router_mac(gw, ifname)   the IPv4 gateway's MAC from the ARP cache;  router_mac6(ifname) the IPv6 router's
   host_secret()            the hardware UUID, never sent: the salt of a network's public id
 
-The ctypes libraries load when this module is imported, so only code that measures imports it:
-the hook and `oomph serve` never do. Nothing here opens anything in the shared ledger folder, and
+The ctypes libraries load when this module is imported (IOKit and CoreFoundation at the first away or GPU
+reading), so only code that measures imports it: the hook and `oomph serve` never do. Nothing here opens anything in the shared ledger folder, and
 nothing here loads IOReport: only oomph_ioreport.py does, in a process of its own that never runs as root.
 """
 import ctypes
@@ -57,6 +57,8 @@ import socket
 import struct
 import subprocess
 import time
+
+import oomph_proc  # noqa: E402  (LOGGER-8: the bounded child reader both backends share)
 
 OS = "macos"
 RESERVES_CPU = True  # cores can be reserved here (1.12.0): a backend opts in on purpose, with its margins
@@ -162,11 +164,7 @@ def proc_cwd(pid):
     return _vp_buf.raw[152:152 + 1024].split(b"\0")[0].decode("utf-8", "replace") or None
 
 
-def run(cmd, timeout=10):
-    try:
-        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout).stdout
-    except Exception:
-        return ""
+run = oomph_proc.run   # (LOGGER-8: one copy; a test may replace this module's run)
 
 
 # ------------------------------------------------------------- system sample
@@ -207,7 +205,176 @@ def system_memory():
     }
 
 
-_PREVENT_RE = re.compile(r"pid \d+\(([^)]*)\):.*?(PreventUserIdleSystemSleep|PreventSystemSleep|PreventUserIdleDisplaySleep|NoDisplaySleepAssertion|NoIdleSleepAssertion)\s+named: \"([^\"]*)\"")
+# ---- LOGGER-1 (b), LOGGER-11 step 3 (1.16): the away state's readings and the GPU registry in-process through IOKit,
+# each falling back to its child (ioreg, pmset) on any failure
+@functools.lru_cache(maxsize=None)
+def _iokit():
+    """IOKit and CoreFoundation, set up for the away readings, or None where they don't load (the children then)."""
+    try:
+        io = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        vp, u32 = ctypes.c_void_p, ctypes.c_uint32
+        for f, res, args in ((cf.CFStringCreateWithCString, vp, [vp, ctypes.c_char_p, u32]),
+                             (cf.CFPropertyListCreateData, vp, [vp, vp, ctypes.c_int, ctypes.c_uint64, vp]),
+                             (cf.CFDataGetLength, ctypes.c_long, [vp]), (cf.CFDataGetBytePtr, vp, [vp]),
+                             (cf.CFRelease, None, [vp]), (cf.CFRetain, vp, [vp]),
+                             (cf.CFDictionaryGetCount, ctypes.c_long, [vp]),
+                             (cf.CFDictionaryGetKeysAndValues, None, [vp, vp, vp]),
+                             (io.IOServiceMatching, vp, [ctypes.c_char_p]),
+                             (io.IOServiceGetMatchingService, u32, [u32, vp]),
+                             (io.IORegistryEntryCreateCFProperty, vp, [u32, vp, vp, u32]),
+                             (io.IORegistryGetRootEntry, u32, [u32]), (io.IOObjectRelease, ctypes.c_int, [u32]),
+                             (io.IOPMCopyAssertionsByProcess, ctypes.c_int, [ctypes.POINTER(vp)]),
+                             (io.IOServiceGetMatchingServices, ctypes.c_int, [u32, vp, ctypes.POINTER(u32)]),
+                             (io.IOIteratorNext, u32, [u32]),
+                             (io.IORegistryEntryGetChildIterator, ctypes.c_int, [u32, ctypes.c_char_p, ctypes.POINTER(u32)]),
+                             (io.IORegistryEntryGetRegistryEntryID, ctypes.c_int, [u32, ctypes.POINTER(ctypes.c_uint64)])):
+            f.restype, f.argtypes = res, args
+        return io, cf
+    except (OSError, AttributeError):
+        return None
+
+
+def _cf_py(cf, obj):
+    """A CoreFoundation property list object as Python (through a binary plist), released; None if it isn't one."""
+    if not obj:
+        return None
+    try:
+        data = cf.CFPropertyListCreateData(None, obj, 200, 0, None)    # kCFPropertyListBinaryFormat_v1_0
+        if not data:
+            return None
+        try:
+            return plistlib.loads(ctypes.string_at(cf.CFDataGetBytePtr(data), cf.CFDataGetLength(data)))
+        finally:
+            cf.CFRelease(data)
+    finally:
+        cf.CFRelease(obj)
+
+
+def _io_prop(entry, key):
+    """An IORegistry entry's property as Python, or None."""
+    io, cf = _iokit()
+    k = cf.CFStringCreateWithCString(None, key.encode(), 0x08000100)   # kCFStringEncodingUTF8
+    if not k:
+        return None
+    try:
+        return _cf_py(cf, io.IORegistryEntryCreateCFProperty(entry, k, None, 0))
+    finally:
+        cf.CFRelease(k)
+
+
+def _idle_ns_iokit():
+    """IOHIDSystem's HIDIdleTime (ns), or None."""
+    io, _ = _iokit()
+    svc = io.IOServiceGetMatchingService(0, io.IOServiceMatching(b"IOHIDSystem"))   # takes the matching dict
+    if not svc:
+        return None
+    try:
+        v = _io_prop(svc, "HIDIdleTime")
+    finally:
+        io.IOObjectRelease(svc)
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _console_users_iokit():
+    """The registry root's IOConsoleUsers (a list of dicts), or None."""
+    io, _ = _iokit()
+    root = io.IORegistryGetRootEntry(0)
+    if not root:
+        return None
+    try:
+        v = _io_prop(root, "IOConsoleUsers")
+    finally:
+        io.IOObjectRelease(root)
+    return v if isinstance(v, list) else None
+
+
+def _assertions_iokit():
+    """Every process's power assertions (dicts with "AssertType", "AssertName", "Process Name", ...), or None.
+    IOPMCopyAssertionsByProcess keys them by a CFNumber pid, which a plist can't hold: its values go one by one."""
+    io, cf = _iokit()
+    d = ctypes.c_void_p()
+    if io.IOPMCopyAssertionsByProcess(ctypes.byref(d)) != 0 or not d.value:
+        return None
+    try:
+        n = cf.CFDictionaryGetCount(d.value)
+        vals = (ctypes.c_void_p * max(n, 1))()
+        cf.CFDictionaryGetKeysAndValues(d.value, None, vals)
+        out = []
+        for i in range(n):
+            cf.CFRetain(vals[i])                 # _cf_py releases what it reads
+            v = _cf_py(cf, vals[i])
+            if not isinstance(v, list):
+                return None
+            out += [a for a in v if isinstance(a, dict)]
+        return out
+    finally:
+        cf.CFRelease(d.value)
+
+
+def _iokit_or_none(read):
+    """`read`'s answer, or None when IOKit is missing or the read fails in any way (its child answers instead)."""
+    if _iokit() is None:
+        return None
+    try:
+        return read()
+    except Exception:
+        return None
+
+
+GPU_CLIENTS_MAX = 4096    # a device's clients read in-process at most (about 2.7 KB each in ioreg's 8 MB)
+
+
+def _gpu_devices_iokit():
+    """The accelerators as `ioreg -a -r -c IOAccelerator -l` lists them, with only what parse_gpu_registry reads:
+    per device its model, class and PerformanceStatistics, and its children's creator, usage and registry id (LOGGER-11
+    step 3). Each property is read on its own: a whole entry's properties can hold a set, which no plist holds."""
+    io, cf = _iokit()
+    it = ctypes.c_uint32()
+    if io.IOServiceGetMatchingServices(0, io.IOServiceMatching(b"IOAccelerator"), ctypes.byref(it)) != 0:
+        return None
+    devs = []
+    try:
+        while True:
+            dev = io.IOIteratorNext(it.value)
+            if not dev:
+                return devs
+            try:
+                d = {k: v for k in ("model", "IOClass", "PerformanceStatistics")
+                     for v in (_io_prop(dev, k),) if v is not None}
+                kids, cit = [], ctypes.c_uint32()
+                if io.IORegistryEntryGetChildIterator(dev, b"IOService", ctypes.byref(cit)) == 0:
+                    try:
+                        while True:
+                            c = io.IOIteratorNext(cit.value)
+                            if not c:
+                                break
+                            if len(kids) >= GPU_CLIENTS_MAX:    # what ioreg's 8 MB cap bounded: ioreg answers
+                                io.IOObjectRelease(c)
+                                return None
+                            try:
+                                rid = ctypes.c_uint64()
+                                k = {f: v for f in ("IOUserClientCreator", "AppUsage")
+                                     for v in (_io_prop(c, f),) if v is not None}
+                                if io.IORegistryEntryGetRegistryEntryID(c, ctypes.byref(rid)) == 0:
+                                    k["IORegistryEntryID"] = rid.value
+                                kids.append(k)
+                            finally:
+                                io.IOObjectRelease(c)
+                    finally:
+                        io.IOObjectRelease(cit.value)
+                d["IORegistryEntryChildren"] = kids
+                devs.append(d)
+            finally:
+                io.IOObjectRelease(dev)
+    finally:
+        io.IOObjectRelease(it.value)
+
+
+PREVENT_TYPES = ("PreventUserIdleSystemSleep", "PreventSystemSleep", "PreventUserIdleDisplaySleep",
+                 "NoDisplaySleepAssertion", "NoIdleSleepAssertion")
+_PREVENT_RE = re.compile(r"pid \d+\(([^)]*)\):.*?(%s)\s+named: \"([^\"]*)\"" % "|".join(PREVENT_TYPES))
+DISPLAY_ON = "Prevent sleep while display is on"    # powerd's assertion while a display is on
 
 
 AWAY_SLOW_S = 60     # the display, the lock, the console user and the sleep preventers: read at most this often
@@ -218,10 +385,10 @@ def away_state(now=None):
     """Away-ness (02 §3): the idle time every call; the rest (two more children and a 218 KB plist) at most every
     AWAY_SLOW_S, and at once when the idle time drops, i.e. someone is back (LOGGER-1: away_state was 40 % of every
     sample). A lock by hotkey, or the display going off, is seen up to a minute late: negligible against the 300 s
-    idle rule of away-ness."""
-    out = run(["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-r", "-k", "HIDIdleTime", "-d", "1"])
-    m = re.search(r'"HIDIdleTime" = (\d+)', out)
-    idle = int(m.group(1)) // 1_000_000_000 if m else None
+    idle rule of away-ness. All of it is read in-process through IOKit (LOGGER-1 b, 1.16): no child, unless IOKit
+    fails, when ioreg and pmset answer as before."""
+    ns = _idle_ns()
+    idle = ns // 1_000_000_000 if ns is not None else None
     now = time.monotonic() if now is None else now
     c = _away_slow
     if c and now - c["t"] < AWAY_SLOW_S and not (idle is not None and c["idle"] is not None and idle < c["idle"]):
@@ -232,16 +399,35 @@ def away_state(now=None):
     return dict(v, idle_s=idle, sleep_preventers=list(v["sleep_preventers"]))
 
 
+def _idle_ns():
+    """IOHIDSystem's HIDIdleTime (ns): in-process, else ioreg's; None when neither answers."""
+    ns = _iokit_or_none(_idle_ns_iokit)
+    if ns is None:
+        m = re.search(r'"HIDIdleTime" = (\d+)', run(["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-r", "-k", "HIDIdleTime",
+                                                      "-d", "1"]))
+        ns = int(m.group(1)) if m else None
+    return ns
+
+
 def _away_slow_read():
-    asr = run(["/usr/bin/pmset", "-g", "assertions"])
-    display_on = "Prevent sleep while display is on" in asr
-    preventers = sorted({mm.group(1) for mm in _PREVENT_RE.finditer(asr) if mm.group(1) != "powerd"})
+    asr = _iokit_or_none(_assertions_iokit)
+    if asr is not None:
+        display_on = any(isinstance(v, str) and DISPLAY_ON in v for a in asr for v in a.values())
+        preventers = sorted({a["Process Name"] for a in asr if a.get("AssertType") in PREVENT_TYPES
+                             and isinstance(a.get("Process Name"), str) and a["Process Name"] != "powerd"})
+    else:
+        text = run(["/usr/bin/pmset", "-g", "assertions"])
+        display_on = DISPLAY_ON in text
+        preventers = sorted({mm.group(1) for mm in _PREVENT_RE.finditer(text) if mm.group(1) != "powerd"})
     locked, user, uid = False, None, None
     try:
-        raw = subprocess.run(["/usr/sbin/ioreg", "-n", "Root", "-d1", "-a"], stdin=subprocess.DEVNULL, capture_output=True,
-                             timeout=10).stdout
-        for u in plistlib.loads(raw).get("IOConsoleUsers", []):
-            if u.get("kCGSSessionOnConsoleKey"):
+        users = _iokit_or_none(_console_users_iokit)
+        if users is None:
+            raw = subprocess.run(["/usr/sbin/ioreg", "-n", "Root", "-d1", "-a"], stdin=subprocess.DEVNULL,
+                                 capture_output=True, timeout=10).stdout
+            users = plistlib.loads(raw).get("IOConsoleUsers", [])
+        for u in users:
+            if isinstance(u, dict) and u.get("kCGSSessionOnConsoleKey"):
                 user, uid = u.get("kCGSSessionUserNameKey"), u.get("kCGSSessionUserIDKey")
                 locked = bool(u.get("CGSSessionScreenIsLocked", False))
     except Exception:
@@ -315,72 +501,19 @@ def uptime_s():
 
 # ------------------------------------------------------------------ more resources (roadmap 02 §4)
 # Each returns plain data, or None where the reading is not available; the logger turns readings into
-# rates (oomphd.Meter) and never fails a sample over one of them. Nothing here needs root.
+# rates (oomph_measure.Meter) and never fails a sample over one of them. Nothing here needs root.
 def _nobody():
-    """subprocess arguments that make a child of root nobody, with no other groups (nothing runs as root that does
-    not have to, as on Linux); none for anyone else. Resolved here, in the parent: a lookup in the forked child of a
-    threaded process can deadlock on a lock another thread held."""
-    if os.geteuid() != 0:
-        return {}
-    import pwd
-    try:
-        pw = pwd.getpwnam("nobody")
-        uid, gid = pw.pw_uid, pw.pw_gid
-    except KeyError:
-        uid = gid = 4294967294   # macOS's nobody, -2
-    return {"user": uid, "group": gid, "extra_groups": []}
+    """nobody's subprocess ids when this process is root (oomph_proc.nobody_ids; this system's fallback uid)."""
+    return oomph_proc.nobody_ids(4294967294)
 
 
 def run_capped(cmd, cap, timeout, why=None, as_nobody=False, strict=False):
-    """stdout of `cmd`, at most `cap` bytes within `timeout` seconds, else None: what the system hands
-    the root logger is read with a cap and a deadline (02 §10.5), and the child is always reaped. `why`, a
-    list, gets "missing", "timeout", "cap" or (`strict`) "exit N" when the answer is None. `as_nobody`: as nobody when
-    this process is root (route and scutil need no privilege; arp and ndp do: current macOS hides the neighbour caches'
-    entries from anyone else, and its own addresses' MACs read 2:0:0:0:0:0). `strict`: a child that did not exit 0 answers
-    None (nettop's partial output would read as a complete sample)."""
-    why = why if why is not None else []
-    try:
-        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             cwd="/", env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"},
-                             **(_nobody() if as_nobody else {}))
-    except OSError:
-        why.append("missing")
-        return None
-    out, n, deadline = [], 0, time.monotonic() + timeout
-    fd = p.stdout.fileno()
-    try:
-        while True:
-            left = deadline - time.monotonic()
-            if left <= 0 or not select.select([fd], [], [], left)[0]:
-                why.append("timeout")
-                return None
-            b = os.read(fd, 1 << 16)
-            if not b:
-                break
-            n += len(b)
-            if n > cap:
-                why.append("cap")
-                return None
-            out.append(b)
-        p.wait(max(0.01, deadline - time.monotonic()))
-        if strict and p.returncode != 0:
-            why.append("exit %d" % p.returncode)
-            return None
-        return b"".join(out)
-    except subprocess.TimeoutExpired:
-        why.append("timeout")
-        return None
-    except OSError:
-        why.append("missing")
-        return None
-    finally:
-        if p.returncode is None:
-            p.kill()
-            try:
-                p.wait(2)    # a child stuck in the kernel ignores even SIGKILL: the sampler goes on
-            except subprocess.TimeoutExpired:
-                pass
-        p.stdout.close()
+    """stdout of `cmd`, at most `cap` bytes within `timeout` seconds, else None (oomph_proc.run_capped, with this
+    backend's policy: as root unless `as_nobody`, a non-zero exit counts unless `strict`). `as_nobody`: route and scutil
+    need no privilege; arp and ndp do (current macOS hides the neighbour caches' entries from anyone else, and its own
+    addresses' MACs read 2:0:0:0:0:0). `strict`: nettop's partial output would read as a complete sample. `why`, a
+    list, gets "missing", "timeout", "cap" or "exit N" when the answer is None."""
+    return oomph_proc.run_capped(cmd, cap, timeout, as_user=_nobody() if as_nobody else "self", why=why, strict=strict)
 
 
 _host = None
@@ -460,8 +593,13 @@ def parse_gpu_registry(raw):
     and per user client (by registry id) the pid that opened it and the GPU time it has accumulated
     (ns); `usage`: whether any client reports that time at all. From a client's creator string only the pid is taken (`pid 413, WindowServer`): a process
     picks its own name, and names come from the logger's process table (02 §10.5)."""
+    return _gpu_list(plistlib.loads(raw) if raw else [])
+
+
+def _gpu_list(devs):
+    """parse_gpu_registry's reading of the devices as a list: ioreg's property list, or IOKit's (_gpu_devices_iokit)."""
     out = []
-    for dev in plistlib.loads(raw) if raw else []:
+    for dev in devs if isinstance(devs, list) else []:
         if not isinstance(dev, dict):
             continue
         ps = dev.get("PerformanceStatistics")
@@ -492,9 +630,16 @@ def parse_gpu_registry(raw):
 
 
 def gpu_registry():
-    """parse_gpu_registry of the live registry, read with a cap of 8 MB and a deadline of 2 s
-    (every client a process opens adds an entry: 160 KB with 60 clients here). None if that failed,
-    [] on a Mac without an accelerator in the registry (a VM may have none)."""
+    """parse_gpu_registry of the live registry, read in-process through IOKit (LOGGER-11 step 3, 1.16: 4 ms against
+    ioreg's 24), else by ioreg with a cap of 8 MB and a deadline of 2 s (every client a process opens adds an entry:
+    160 KB with 60 clients here). None if both failed, [] on a Mac without an accelerator in the registry (a VM may
+    have none)."""
+    devs = _iokit_or_none(_gpu_devices_iokit)
+    if devs is not None:
+        try:
+            return _gpu_list(devs)
+        except Exception:
+            pass
     raw = run_capped(["/usr/sbin/ioreg", "-a", "-r", "-w", "0", "-c", "IOAccelerator", "-l"], 8 << 20, 2)
     if raw is None:
         return None
@@ -958,13 +1103,7 @@ def router_mac(gw, ifname):
     return None
 
 
-def _v6(x):
-    """An IPv6 address without its %scope, normalised, or None."""
-    import ipaddress
-    try:
-        return ipaddress.IPv6Address(str(x or "").partition("%")[0])
-    except ValueError:
-        return None
+_v6 = oomph_proc.v6
 
 
 def router_mac6(ifname):
@@ -1051,3 +1190,7 @@ def dump_syslog(d, predicate):
     out = run(["/usr/bin/log", "show", "--last", "15m", "--style", "compact", "--predicate", predicate], timeout=300)
     with open(os.path.join(d, "syslog.txt"), "w") as f:
         f.write(out)
+
+
+# ------------------------------------------------------------- kills (LOGGER-5: in the logger before)
+from oomph_jetsam import KillWatcher  # noqa: E402,F401  (its own module: a stand-in backend uses it too)

@@ -1495,7 +1495,7 @@ def test_pty(base):
         V.press(ui, "up", model, V.layout(model, 80, 24))
         m1 = T.load_model("1h", NOW, log_dir=log, live=False)
         m1.update(host=model["host"], os=model["os"])
-        tabs = T.no_tabs_reason(None) is None and T.sync_module() is not None
+        tabs = T.no_tabs_reason(None) is None and T.machines_module() is not None
         want = V.render(T.with_tabs(m1) if tabs else m1, 80, 24, caps, ui)   # (with machines: its own tab and the +, 04 §3.7)
         why = vt.shows(want, caps)
         p.send("q", wait=0.1)
@@ -2236,7 +2236,7 @@ def test_machines_units(base):
           "machines: the sync child's output is read off the terminal's loop (a 1 MB burst ends unread by it); a "
           "failure is kept for a note (%s %d %s)" % (ended, len(woke), evs))
     mdir = topfixture.write_machines(os.path.join(base, "m"), pid=os.getpid())
-    S = T.sync_module()
+    S = T.machines_module()
     M = T.Machines(mdir, S)
     M.refresh(NOW)
     gpu = "m-90a1b2c3d4e5f607"
@@ -2259,9 +2259,10 @@ def test_machines_units(base):
     check(hidden and late and gpu in [e["mid"] for e in M.tabs()] and not M.hidden,
           "machines: a forgotten machine is no tab; a forget machines.json never shows in HIDE_S is undone; gone "
           "from machines.json and back, it is a tab again (%s %s)" % (hidden, late))
-    keep_s = T.FEED_KEEP_S
+    import oomph_topmachines as TM     # (TOP-8: Source reads its own module's FEED_KEEP_S)
+    keep_s = TM.FEED_KEEP_S
     try:
-        T.FEED_KEEP_S = 0.05
+        TM.FEED_KEEP_S = 0.05
         src = T.Source("/nonexistent", lambda m: None, clock=lambda: NOW, machines=M)
         build = "m-1b2c3d4e5f607182"
         src.mid = build
@@ -2275,7 +2276,7 @@ def test_machines_units(base):
         check(had and kept and build not in src.feeds and "local" in src.feeds,
               "machines: another tab's feed (its history) is dropped a while after its tab was left (04 §4.6)")
     finally:
-        T.FEED_KEEP_S = keep_s
+        TM.FEED_KEEP_S = keep_s
     posted, step = [], T.Feed.step
     try:                                # the loop's y lands while the worker reads that tab's history
         T.Feed.step = lambda self, *a: (M.hide(build), step(self, *a))[1]

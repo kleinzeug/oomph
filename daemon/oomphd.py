@@ -27,6 +27,11 @@ import time
 # swaps, and this process keeps importing from the version it started from.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import oomph  # noqa: E402  (shared paths + HTML/summary rendering)
+import oomph_proc  # noqa: E402
+from oomph_measure import (  # noqa: E402,F401  (LOGGER-4: the measuring half, its own module; re-exported here)
+    CPU_NAMES_N, GB, GPU_IDLE_PCT, GPU_REGISTRY_IDLE_S, GROUPS_N, IOREPORT_BAD_OFF, IOREPORT_MAX, IOREPORT_TOL, MB,
+    TOP_N, TOP_RATES, FullSpeed, Meter, Volumes, _by_name, _rates, summarize_procs_rates, cpu_names, cpu_pool_block, dvfs_usable,
+    full_speed, full_speed_rung, measure, rate_lists, summarize_procs, write_atomic)
 
 VERSION = oomph.VERSION
 LOG_DIR = oomph.LOG_DIR
@@ -53,8 +58,6 @@ def __getattr__(name):
 
 INTERVAL = 30
 HOT_INTERVAL = 5
-TOP_N = 25
-GROUPS_N = 15
 GONE_MIN_MB = 300
 RETAIN_DAYS = 14
 INCIDENT_RETAIN_DAYS = 90
@@ -64,11 +67,6 @@ DISK_COOLDOWN = 6 * 3600
 INCIDENT_CLOSE_AFTER = 180
 INCIDENT_MAX_S = 2 * 3600  # a longer incident is closed and, while triggers last, continued in a new one
 INCIDENT_LOOKBACK = 15 * 60
-KERNEL_LINES_PER_MIN = 60
-GPU_REGISTRY_IDLE_S = 60  # s between reads of the GPU registry while the GPU idles (LOGGER-11); every sample else
-GPU_IDLE_PCT = 2.0        # ... "idles": its last figure under this
-JETSAM_POLL = 60          # s between `log show` queries for launchd's jetsam exits
-JETSAM_POLL_HOT = 10      # ... while memory is critical, or the stream saw a jetsam kill in the last minute
 STALL_TRIGGER_S = 60      # the daemon not running this long while the Mac is awake = starved
 UNOWNED_SUSTAIN_S = 60    # unowned memory must stay above the limit this long to count
 FLAP_WINDOW = 60          # pressure changes closer than this are batched into one event
@@ -90,730 +88,8 @@ DISK_FILL_COOLDOWN = 1800
 VOLUME_SETTLE_S = 120     # the disks the first minutes after a start find are what was there, not news
 VOLUME_QUIET_S = 300      # a disk's changes within this long of its last event are told once, after it (a flapping mount)
 
-MB = 1024 * 1024
-GB = 1024 * MB
 
-
-def run(cmd, timeout=10):
-    try:
-        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout).stdout
-    except Exception:
-        return ""
-
-
-# ---------------------------------------------------------------- processes
-def summarize_procs(procs):
-    """The top processes, the biggest groups and the agent sessions of a process table, as a
-    sample carries them. The backend says what a group and a session root are."""
-    return _summarize(procs)[:3]
-
-
-def _rates(e, x, keys=("cpu", "gpu", "w")):
-    """A process's, group's or session's rates (cores, % of the GPU, MB/s written), each only when
-    it is not zero."""
-    for k in keys:
-        v = round(x.get(k) or 0.0, 2)
-        if v > 0:
-            e[k] = v
-    return e
-
-
-def _summarize(procs, use=None):
-    """summarize_procs, and with `use` (the Meter's rates per pid) the same lists with their rates,
-    plus session_of (pid -> the agent session it runs in)."""
-    P = oomph.plat()
-    is_claude = P.is_agent
-    group_of = P.group_of  # Linux: by cgroup
-    use = use or {}
-    groups = {}
-    for p in procs.values():
-        g = groups.setdefault(group_of(p), [0, 0, 0.0, 0.0])
-        g[0] += p["fp"]
-        g[1] += 1
-        u = use.get(p["pid"])
-        if u:
-            g[2] += u.get("cpu") or 0.0
-            g[3] += u.get("gpu") or 0.0
-    grp = [_rates({"name": k, "mb": round(v[0] / MB), "n": v[1]}, {"cpu": v[2], "gpu": v[3]})
-           for k, v in sorted(groups.items(), key=lambda kv: kv[1][0], reverse=True)[:GROUPS_N]]
-
-    children = {}
-    for p in procs.values():
-        children.setdefault(p["ppid"], []).append(p["pid"])
-
-    sessions, session_of = [], {}
-    for p in procs.values():
-        if not is_claude(p):
-            continue
-        anc, q, nested = p["ppid"], 0, False
-        while anc in procs and q < 64:
-            if is_claude(procs[anc]):
-                nested = True
-                break
-            anc, q = procs[anc]["ppid"], q + 1
-        if nested:
-            continue
-        stack, members = [p["pid"]], []
-        while stack:
-            cur = stack.pop()
-            members.append(cur)
-            stack.extend(children.get(cur, []))
-        for m in members:
-            session_of[m] = p["pid"]
-        desc = [procs[m] for m in members if m != p["pid"] and m in procs]
-        big = max(desc, key=lambda d: d["fp"]) if desc else None
-        tot = {k: sum((use.get(m) or {}).get(k) or 0.0 for m in members) for k in ("cpu", "gpu", "w")} if use else {}
-        sessions.append(_rates({
-            "pid": p["pid"], "cwd": P.proc_cwd(p["pid"]),
-            "mb": round(sum(procs[m]["fp"] for m in members if m in procs) / MB),
-            "own_mb": round(p["fp"] / MB), "n": len(members),
-            "biggest": {"name": big["name"], "pid": big["pid"], "mb": round(big["fp"] / MB)} if big else None,
-        }, tot))
-    sessions.sort(key=lambda s: s["mb"], reverse=True)
-
-    # g: app group, pn: parent's name, s: Claude session it runs under (for the report's tree)
-    by_fp = sorted(procs.values(), key=lambda p: p["fp"], reverse=True)
-    top = []
-    for p in by_fp[:TOP_N]:
-        e = {"pid": p["pid"], "ppid": p["ppid"], "name": p["name"], "uid": p["uid"],
-             "mb": round(p["fp"] / MB), "rss_mb": round(p["rss"] / MB), "g": group_of(p)}
-        if p["ppid"] in procs:
-            e["pn"] = procs[p["ppid"]]["name"]
-        if p["pid"] in session_of:
-            e["s"] = session_of[p["pid"]]
-        top.append(_rates(e, use.get(p["pid"]) or {}))
-    return top, grp, sessions, session_of
-
-
-# ---------------------------------------------------------------- CPU, GPU, I/O and disks (roadmap 02 §4, §5.1)
-TOP_RATES = {"top_cpu": ("cpu", 8), "top_gpu": ("gpu", 5), "top_io": ("w", 5)}
-CPU_NAMES_N = 5           # rows of the sample's cpu_names (the cores by process name)
-
-
-class Meter:
-    """Rates between two readings: busy cores (system-wide, by cluster and per process), the GPU
-    from the IO registry (with `full`, a FullSpeed, also at full speed: then `util` is the share of
-    the GPU's capacity, `active` its busy time and `src` "ioreport", and a process's GPU is its share
-    of the busy time × util), bytes read and written. The first reading, and the first after a gap,
-    has no rates: those blocks then carry only what one reading tells (core count, load, thermal
-    level; the GPU's instantaneous figure and memory).
-
-    A process's CPU is its own time plus what its reaped children added to its child time, less
-    what was already counted for those children while a sample could see them: a child that ends
-    leaves a debt with its parent, paid out of the parent's next growth in child time, for as long
-    as the child's pid is still listed (a zombie) and one reading after that (02 §4.1, A.14, A.25).
-    No process reads above the core count, and the per-process figures never add up to more than
-    the machine was busy plus half a core. The backend's readings are optional; one that fails
-    costs its block, and is noted in `errors` for the logger to report."""
-
-    def __init__(self, P, full=None):
-        self.P = P
-        self.full = full     # the full-speed rung (FullSpeed), when it is switched on
-        self.prev = None     # {t, up, ticks, procs {(pid, start): (cpu_s, child_s, ppid, rd, wr)}, gpu [{id: (pid, ns)}]}
-        self.debts = {}      # parent pid -> [[seconds still owed, the child's pid, readings since its pid left]]
-        self.errors = []     # (where, error) since the caller last looked
-        self.scaled = 0.0    # cores the last clamp took off the per-process sum
-        self.gpu_apart = {}  # device index -> uptime since when the clients rung and `now` disagree
-        self.gpu_off = set() # devices whose clients rung was given up for this run (rung 3 instead)
-        self.gpu_busy = None # the GPU's last figure (% busy), which decides whether the registry is read (LOGGER-11)
-        self.gpu_last = None # the last registry reading's block, held while the registry is not read
-
-    def _get(self, name, *a):
-        fn = getattr(self.P, name, None)
-        if fn is None:
-            return None
-        try:
-            return fn(*a)
-        except Exception as e:
-            self.errors.append((name, repr(e)[:300]))
-            return None
-
-    def read(self, procs, ram_gb=None, gap=False, up=None):
-        """(blocks for the sample, {pid: {"cpu", "gpu", "w"}}) for this process table; `up`: the uptime
-        taken right after the table was, so that the per-process deltas and the interval match."""
-        t, up = time.time(), self.P.uptime_s() if up is None else up
-        prev = None if gap else self.prev
-        dt = up - prev["up"] if prev else 0.0
-        if dt <= 0.05:
-            prev = None
-        out, use = {}, {}
-        topo = self._get("cpu_topology") or {}
-        ticks = self._get("cpu_ticks")
-        n = len(ticks) if ticks else topo.get("n") or os.cpu_count() or 1
-        if hasattr(self.P, "cpu_ticks"):
-            cpu = out["cpu"] = {"n": n}
-            if topo.get("e"):
-                cpu["p"], cpu["e"] = topo["p"], topo["e"]
-            try:
-                cpu["load"] = [round(x, 2) for x in os.getloadavg()]
-            except OSError:
-                pass
-            th = self._get("thermal_level")
-            if th is not None:
-                cpu["therm"] = th
-            if prev and ticks and prev["ticks"] and len(prev["ticks"]) == len(ticks):
-                cpu.update(self._busy(prev["ticks"], ticks, topo.get("e_ids")))
-
-        disk = self._get("disk_bytes") if hasattr(self.P, "disk_bytes") else None
-        cur = {(p["pid"], p["start"]): (p["cpu_s"], p["child_s"], p["ppid"], p.get("rd", 0), p.get("wr", 0),
-                                        p.get("t0", p["start"]))  # Linux: start is ticks since boot, t0 the date
-               for p in procs.values() if "cpu_s" in p}
-        if prev:
-            for k, v in prev["procs"].items():  # gone since the last reading: what was counted becomes a debt
-                if k not in cur and (k[0] not in procs or procs[k[0]]["start"] != k[1]):
-                    self.debts.setdefault(v[2], []).append([v[0] + v[1], k[0], 0])
-            r_sum = w_sum = 0.0
-            for k, (c, ch, _pp, rd, wr, t0) in cur.items():
-                last = prev["procs"].get(k)
-                if last is None:
-                    if t0 < prev["t"] - 1:
-                        continue  # seen for the first time, but older: no basis to say what it did
-                    last = (0.0, 0.0, 0, 0, 0, t0)
-                own, reaped = max(0.0, c - last[0]), max(0.0, ch - last[1])
-                for d in self.debts.get(k[0], ()):
-                    pay = min(reaped, d[0])
-                    reaped, d[0] = reaped - pay, d[0] - pay
-                if k[0] == 1:
-                    reaped = 0.0  # launchd reaps every orphan
-                x = use.setdefault(k[0], {})
-                x["cpu"] = min((own + reaped) / dt, float(n))
-                rb, wb = max(0, rd - last[3]) / dt / MB, max(0, wr - last[4]) / dt / MB
-                r_sum, w_sum = r_sum + rb, w_sum + wb
-                x["w"] = wb
-            out["io"] = {"r_mb_s": round(r_sum, 2), "w_mb_s": round(w_sum, 2)}
-            if disk and prev.get("disk"):  # Linux: every disk's bytes (other users' processes' io cannot be read)
-                out["io"] = {"r_mb_s": round(max(0, disk[0] - prev["disk"][0]) / dt / MB, 2),
-                             "w_mb_s": round(max(0, disk[1] - prev["disk"][1]) / dt / MB, 2)}
-            busy = out.get("cpu", {}).get("busy")
-            total = sum(x["cpu"] for x in use.values())
-            self.scaled = 0.0
-            if busy is not None and total > busy + 0.5:
-                f = (busy + 0.5) / total
-                self.scaled = total - busy - 0.5
-                for x in use.values():
-                    x["cpu"] *= f
-        self._prune(procs)
-
-        if not prev:
-            self.gpu_apart = {}
-        if hasattr(self.P, "gpu_cards"):  # Linux: NVIDIA cards through nvidia-smi
-            self._cards(out, use, procs)
-            self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": [], "disk": disk}
-            return out, use
-        fig = None
-        if self.full is not None:
-            try:
-                fig = self.full.figure(dt if prev else None)
-            except Exception as e:  # costs the full-speed figure, never the block
-                self.errors.append(("ioreport", repr(e)[:300]))
-        # LOGGER-11: the registry (a 175 KB dump, a child and a parse) every sample only while the GPU works, judged
-        # by IOReport's figure where it runs, else by the registry's last reading; while it idles at most every
-        # GPU_REGISTRY_IDLE_S, its figures held meanwhile. The clients' times are cumulative, so a longer interval
-        # between two reads gives the same shares: busy divides by the registry's own interval, not the sample's.
-        busy_now = fig[0] if fig else self.gpu_busy
-        if prev and self.gpu_last is not None and prev.get("gpu_up") is not None and \
-                up - prev["gpu_up"] < GPU_REGISTRY_IDLE_S and busy_now is not None and busy_now < GPU_IDLE_PCT:
-            out["gpu"] = [dict(g) for g in self.gpu_last]
-            if fig and out["gpu"] and out["gpu"][0].get("unified"):
-                out["gpu"][0].update(util=round(fig[0], 1), active=round(fig[1], 1), src="ioreport")
-            self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": prev["gpu"], "gpu_up": prev["gpu_up"],
-                         "disk": disk}
-            return out, use
-        devs = self._get("gpu_registry")
-        rdt = up - prev["gpu_up"] if prev and prev.get("gpu_up") is not None else dt   # (dt is the uptime's too)
-        gstate = [{cid: c for cid, c in d["clients"].items()} for d in devs] if devs else []
-        self.gpu_busy = None
-        if devs:
-            lim = self._get("gpu_mem_limit_gb", ram_gb) if ram_gb else None
-            out["gpu"] = []
-            for i, d in enumerate(devs):
-                g = {"id": "gpu%d" % i, "name": d["name"], "unified": os.uname().machine == "arm64"}
-                if d["now"] is not None:
-                    g["now"] = d["now"]
-                if d["mem"] is not None:
-                    g["mem_gb"] = round(d["mem"] / GB, 2)
-                if d["alloc"] is not None:
-                    g["mem_alloc_gb"] = round(d["alloc"] / GB, 2)
-                if lim and i == 0:
-                    g["mem_limit_gb"] = lim[0]
-                    if lim[1]:
-                        g["mem_limit_est"] = True
-                pg = prev["gpu"][i] if prev and i < len(prev["gpu"]) else None
-                full = fig if i == 0 and g["unified"] else None  # IOReport's channel is the built-in GPU's
-                if pg is not None and d.get("usage", True) and i not in self.gpu_off:
-                    per = {}
-                    for cid, (pid, ns) in d["clients"].items():
-                        old = pg.get(cid)
-                        delta = ns - old[1] if old and old[0] == pid else ns
-                        if delta > 0:
-                            per[pid] = per.get(pid, 0) + delta
-                    busy = min(100.0, sum(per.values()) / (rdt * 1e9) * 100)
-                    g.update(util=round(busy, 1), active=round(busy, 1), src="clients")
-                    self._gpu_check(i, busy, g.get("now"), up)
-                    tot = sum(per.values())
-                    for pid, ns in per.items():  # at full speed: its share of the busy time × util (02 §5.1)
-                        x = use.setdefault(pid, {})
-                        x["gpu"] = min(100.0, x.get("gpu", 0.0) + (ns / tot * full[0] if full else ns / (rdt * 1e9) * 100))
-                elif g.get("now") is not None:
-                    g.update(util=float(g["now"]), src="ioreg")
-                if full:
-                    g.update(util=round(full[0], 1), active=round(full[1], 1), src="ioreport")
-                out["gpu"].append(g)
-        elif devs == []:
-            out["gpu"] = []
-        self.gpu_last = [dict(g) for g in out["gpu"]] if devs is not None and "gpu" in out else None
-        # idle is judged by a measured figure only (the clients' busy time or IOReport's), never by the driver's
-        # instantaneous one, which the safety net above may be distrusting: then the registry is read every sample
-        utils = [g["util"] for g in out.get("gpu") or () if g.get("src") in ("clients", "ioreport")
-                 and isinstance(g.get("util"), (int, float))]
-        self.gpu_busy = max(utils) if utils and len(utils) == len(out.get("gpu") or ()) else \
-            (0.0 if devs == [] else None)
-        self.prev = {"t": t, "up": up, "ticks": ticks, "procs": cur, "gpu": gstate, "gpu_up": up if devs is not None else None,
-                     "disk": disk}
-        return out, use
-
-    def _cards(self, out, use, procs):
-        """The `gpu` block of a machine with NVIDIA cards (roadmap §11): per card its busy time (the share of
-        the last sample period the driver saw a kernel run: the GPU's `util` here as the Mac's busy time is),
-        the memory in use, free and on the card, and the processes on it biggest first (`procs`, names from
-        this table, never from the driver: oomph_linux.card_sample); per process its SM share on all cards
-        (`gpu`). Only a list nvidia-smi answered is written: a block is every card (1.14's GPU pools)."""
-        cards = self._get("gpu_cards")
-        if cards is None:
-            return
-        out["gpu"] = []
-        for c in cards:
-            out["gpu"].append(self.P.card_sample(c, procs))
-            for pid, x in (c.get("procs") or {}).items():
-                if x.get("sm") is not None:
-                    u = use.setdefault(pid, {})
-                    u["gpu"] = min(100.0, u.get("gpu", 0.0) + x["sm"])
-
-    GPU_APART, GPU_APART_S = 25.0, 300.0
-
-    def _gpu_check(self, i, busy, now, up):
-        """The safety net of the clients rung (02 §12): its busy time is compared with the driver's
-        own figure every sample; more than GPU_APART points apart for GPU_APART_S and the device
-        reads rung 3 (ioreg) for the rest of the run, which is reported once."""
-        if now is None or abs(busy - now) <= self.GPU_APART:
-            self.gpu_apart.pop(i, None)
-            return
-        since = self.gpu_apart.setdefault(i, up)
-        if up - since >= self.GPU_APART_S:
-            self.gpu_off.add(i)
-            self.errors.append(("gpu", "gpu%d: the clients' GPU time and the driver's figure disagree by more than "
-                                       "%.0f points for %.0f s; reading the driver's figure from now on"
-                                % (i, self.GPU_APART, up - since)))
-
-    @staticmethod
-    def _busy(a, b, e_ids):
-        user = sys_ = pb = eb = 0.0
-        e = set(e_ids or ())
-        for i, (x, y) in enumerate(zip(a, b)):
-            d = [(q - p) % (1 << 32) for p, q in zip(x, y)]
-            tot = sum(d)
-            if tot <= 0:
-                continue
-            u, s = (d[0] + d[3]) / tot, d[1] / tot
-            user, sys_ = user + u, sys_ + s
-            if i in e:
-                eb += u + s
-            else:
-                pb += u + s
-        r = {"busy": round(user + sys_, 2), "user": round(user, 2), "sys": round(sys_, 2)}
-        if e_ids:
-            r["p_busy"], r["e_busy"] = round(pb, 2), round(eb, 2)
-        return r
-
-    def _prune(self, procs):
-        """A debt lives while its child's pid is listed and one reading after; it goes when paid or
-        when its parent is gone (then nobody would be credited with the child's time)."""
-        if not self.debts:
-            return
-        raw = self._get("list_pids")
-        raw = set(raw) if raw else set(procs)
-        for ppid in list(self.debts):
-            keep = []
-            for d in self.debts[ppid] if ppid in procs else ():
-                d[2] = 0 if d[1] in raw else d[2] + 1
-                if d[0] > 1e-6 and d[2] <= 1:
-                    keep.append(d)
-            if keep:
-                self.debts[ppid] = keep
-            else:
-                del self.debts[ppid]
-
-
-# ---------------------------------------------------------------- the GPU at full speed (roadmap 02 §4.2, §10.6)
-IOREPORT_TOL = 0.02     # the residencies add up to the helper's interval within this share
-IOREPORT_BAD_OFF = 60   # unusable readings in a row that switch the figure off until the next boot
-IOREPORT_MAX = 1 << 62  # bound of an interval or a residency (Mach units): a bigger number is a bad reading
-
-
-def dvfs_usable(table):
-    """A DVFS table the residencies can be weighed with: a list of at most 64 frequencies, at least
-    two of them above zero."""
-    return isinstance(table, list) and len(table) <= 64 and \
-        all(isinstance(f, (int, float)) and not isinstance(f, bool) and 0 <= f < 1e5 for f in table) and \
-        sum(1 for f in table if f > 0) >= 2
-
-
-def full_speed(states, table, dt):
-    """One helper reading as (util, active): util the share of the GPU's capacity used at full
-    speed, Σ residency(Pi) × table[i] ÷ (Σ residencies × the table's maximum, which is not its last
-    entry: the table is not monotonic), active the share of the time it was busy at any speed, both
-    in percent. Or (None, why) when the reading does not fit this Mac: the states are not OFF, P1 …
-    Pn in that order; the table has fewer than two non-zero entries; a state with residency has no
-    entry in the table or a zero one (P14 and P15 have none on an M3 Max); a residency is negative
-    or beyond IOREPORT_MAX; or the residencies do not add up to the interval `dt` (Mach time units) within IOREPORT_TOL."""
-    if not dvfs_usable(table):
-        return None, "no usable DVFS table"
-    if not isinstance(states, list) or not 2 <= len(states) <= 64 or not all(
-            isinstance(s, list) and len(s) == 2 and isinstance(s[0], str) and type(s[1]) is int for s in states):
-        return None, "malformed states"
-    if [s[0] for s in states] != ["OFF"] + ["P%d" % i for i in range(1, len(states))]:
-        return None, "states are not OFF, P1 … P%d: %s" % (len(states) - 1, ", ".join(s[0][:8] for s in states[:4]))
-    if any(s[1] < 0 for s in states):
-        return None, "a negative residency"
-    if any(s[1] >= IOREPORT_MAX for s in states):
-        return None, "a residency beyond 2^62"
-    for i, (name, r) in enumerate(states[1:], 1):
-        if r and (i >= len(table) or table[i] <= 0):
-            return None, "%s has residency but no frequency in the table" % name
-    if type(dt) is not int or not 0 < dt < IOREPORT_MAX:
-        return None, "an interval out of range"
-    tot = sum(s[1] for s in states)
-    if tot <= 0 or abs(tot - dt) > IOREPORT_TOL * dt:
-        return None, "the residencies (%s) do not add up to the interval (%s)" % (tot, dt)
-    fmax = max(table)
-    util = sum(r * table[i] for i, (_n, r) in enumerate(states) if 0 < i < len(table)) / (tot * fmax) * 100
-    return min(100.0, util), (tot - states[0][1]) / tot * 100
-
-
-class FullSpeed:
-    """Rung 1 of the GPU reading (02 §4.2): the IOReport helper (oomph_ioreport.py), the only source
-    of how fast the GPU ran. The private library it loads is never loaded here: the helper is a
-    process of its own, as nobody when the logger is root, asked for one line per sample: a newline
-    in, at most ANSWER_CAP bytes of JSON out within DEADLINE seconds.
-
-    A crash, a hang or garbage costs that sample's full-speed figure (the GPU then reads busy time,
-    labelled so) and counts in `ioreport.json` in the log folder, so a crash loop cannot hide behind
-    restarts of the logger. The helper is started again right away, at most MAX_CRASHES times per
-    boot; the next crash switches the figure off until the Mac restarts or macOS changes. So do
-    IOREPORT_BAD_OFF readings in a row that do not fit this Mac's table (full_speed). A Mac without
-    the channel (Intel, most VMs) or without a usable table has the figure off for the run. `errors`:
-    what went wrong, which the logger reports (daemon_error, where "ioreport"), each one once;
-    `notes`: why the figure is off on a Mac that cannot have it, a designed state that the logger
-    only writes to daemon.err (current.json's daemon.ioreport says it too)."""
-    ANSWER_CAP = 64 << 10
-    DEADLINE = 1.0
-    MAX_CRASHES = 3
-
-    def __init__(self, cmd, table, state_path, ident):
-        self.cmd, self.table, self.path, self.ident = cmd, table, state_path, ident
-        self.proc, self.buf = None, b""
-        self.bad, self.why = 0, None   # unusable readings in a row, and the last reason
-        self.errors, self.notes = [], []
-        self.closed = False  # by the logger's stop: nothing more is asked or counted
-        st = self._load()
-        if st.get("boot") != ident[0] or st.get("macos") != ident[1]:
-            st = {"boot": ident[0], "macos": ident[1], "crashes": 0, "off": False}
-        self.state = st
-        self.off = st["off"] or None   # why the figure is off: crashes, shape (persisted), unavailable, table
-        if not self.off and not dvfs_usable(table):
-            self.off = "table"
-            self.notes.append("no usable GPU frequency table in the device tree: the GPU reads busy time")
-
-    def _load(self):
-        try:
-            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-        except OSError:
-            return {}
-        try:
-            st = os.fstat(fd)
-            data = os.read(fd, 4096) if stat.S_ISREG(st.st_mode) and st.st_size <= 4096 else b""
-        except OSError:
-            data = b""
-        finally:
-            os.close(fd)
-        d = oomph.loads_untrusted(data) or {}
-        if not isinstance(d, dict) or type(d.get("crashes")) is not int or d.get("off") not in (False, "crashes", "shape"):
-            return {}
-        return d
-
-    def _save(self):
-        try:
-            write_atomic(self.path, json.dumps(self.state, allow_nan=False))
-        except OSError as e:
-            self.errors.append("ioreport.json not written: %s" % e)
-
-    def status(self):
-        """For current.json: "on", or why the figure is off."""
-        return self.off or "on"
-
-    def _start(self):
-        self.buf = b""
-        self.proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     cwd="/", env={"PATH": "/usr/bin:/bin"}, close_fds=True,
-                                     **oomph._drop_to("nobody", "nobody"))
-
-    def close(self, final=False):
-        """Ends the helper; `final` (the logger stops) also ends the asking: a reading the stop
-        interrupts is not counted as a crash."""
-        self.closed = self.closed or final
-        p, self.proc = self.proc, None
-        if p is None:
-            return
-        try:
-            if p.poll() is None:
-                p.kill()
-            p.wait(2)
-        except Exception:
-            pass
-        for f in (p.stdin, p.stdout):
-            try:
-                f.close()
-            except Exception:
-                pass
-
-    def _crash(self, what):
-        if self.closed:
-            return
-        self.close()
-        self.state["crashes"] += 1
-        n = self.state["crashes"]
-        if n > self.MAX_CRASHES:
-            self.off = self.state["off"] = "crashes"
-        self._save()
-        self.errors.append("the IOReport helper %s (crash %d since the Mac started); %s" % (
-            what, n, "the GPU reads busy time until the next restart of the Mac or macOS update" if self.off
-            else "started again"))
-        if not self.off:
-            try:  # now, so that the next sample has its reading: a crash costs one sample's figure
-                self._start()
-            except (OSError, subprocess.SubprocessError):
-                self.proc = None  # tried again, and counted, at the next sample
-
-    def _line(self):
-        """One answer, or raises RuntimeError with what went wrong."""
-        p = self.proc
-        try:
-            p.stdin.write(b"\n")
-            p.stdin.flush()
-        except (OSError, ValueError):
-            raise RuntimeError("ended (exit status %s)" % p.poll())
-        fd, deadline = p.stdout.fileno(), time.monotonic() + self.DEADLINE
-        while b"\n" not in self.buf:
-            left = deadline - time.monotonic()
-            if left <= 0 or not select.select([fd], [], [], left)[0]:
-                raise RuntimeError("did not answer within %g s" % self.DEADLINE)
-            b = os.read(fd, 1 << 16)
-            if not b:
-                raise RuntimeError("ended (exit status %s)" % p.poll())
-            self.buf += b
-            if len(self.buf) > self.ANSWER_CAP:
-                raise RuntimeError("said more than %d KB" % (self.ANSWER_CAP >> 10))
-        line, _, self.buf = self.buf.partition(b"\n")
-        if self.buf:
-            raise RuntimeError("said more than one line")
-        return line
-
-    def figure(self, dt_s):
-        """(util, active) for a sample whose interval was `dt_s` seconds, or None. Asked every sample
-        while the figure is on, also when the sample has no interval (dt_s None: the first one, or
-        after a gap), so that the helper's next reading starts where the sample's interval does. A
-        reading whose own interval is far from the sample's is dropped without counting against
-        the helper."""
-        if self.off or self.closed:
-            return None
-        try:
-            if self.proc is None:
-                self._start()
-                return None  # its first reading would be measured from its start
-            d = oomph.loads_untrusted(self._line())
-            if not isinstance(d, dict):
-                raise RuntimeError("answered something that is not JSON")
-        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
-            self._crash(str(e) if isinstance(e, RuntimeError) else "could not be started: %s" % e)
-            return None
-        if d.get("error") == "no channel":
-            self.close()
-            self.off = "unavailable"
-            self.notes.append("this Mac reports no GPU performance states: the GPU reads busy time")
-            return None
-        dt, hz = d.get("dt"), d.get("hz")
-        ok = type(dt) is int and 0 < dt < IOREPORT_MAX and isinstance(hz, (int, float)) and not isinstance(hz, bool) and 1e3 < hz < 1e12
-        if dt_s is None or (ok and abs(dt / hz - dt_s) > max(0.5, 0.1 * dt_s)):
-            return None
-        r = full_speed(d.get("states"), self.table, dt) if ok else (None, str(d.get("error") or "no interval")[:100])
-        if r[0] is None:
-            self.bad, self.why = self.bad + 1, r[1]
-            if self.bad >= IOREPORT_BAD_OFF:
-                self.off = self.state["off"] = "shape"
-                self._save()
-                self.close()
-                self.errors.append("%d GPU readings in a row did not fit this Mac (%s): the GPU reads busy time until "
-                                   "the next restart of the Mac or macOS update" % (self.bad, self.why))
-            return None
-        self.bad = 0
-        return r
-
-
-def full_speed_rung(P, log_dir=None):
-    """The full-speed rung when it is switched on (oomph.ioreport_wanted) and this backend has it,
-    else None."""
-    if not oomph.ioreport_wanted() or not all(hasattr(P, f) for f in ("ioreport_helper", "gpu_dvfs_mhz", "boot_id")):
-        return None
-    cmd = P.ioreport_helper()
-    return FullSpeed(cmd, P.gpu_dvfs_mhz(), os.path.join(log_dir or LOG_DIR, "ioreport.json"), P.boot_id()) \
-        if cmd else None
-
-
-def _by_name(rows, field, n=5):
-    """{name: amount} of the first n of a top_cpu / top_io list, a name's processes added up."""
-    out = {}
-    for x in (rows if isinstance(rows, list) else [])[:8]:
-        if isinstance(x, dict) and isinstance(x.get(field), (int, float)):
-            k = str(x.get("name") or "?")[:64]
-            out[k] = round(out.get(k, 0) + x[field], 2)
-    return dict(sorted(out.items(), key=lambda kv: -kv[1])[:n])
-
-
-def cpu_names(procs, use, n=CPU_NAMES_N):
-    """The sample's `cpu_names`: the busiest names over the whole process table, each name's cores
-    added up, with how many processes carry it (fourteen `yes` at 0.9 are one row of 12.6, which the
-    eight rows of top_cpu cannot say)."""
-    out = {}
-    for pid, u in use.items():
-        c = u.get("cpu") or 0.0
-        if c > 0 and pid in procs:
-            a = out.setdefault(str(procs[pid]["name"] or "?")[:64], [0.0, 0])
-            a[0] += c
-            a[1] += 1
-    rows = sorted(((v[0], k, v[1]) for k, v in out.items()), reverse=True)[:n]
-    return [{"name": k, "cpu": round(c, 2), "n": m} for c, k, m in rows if round(c, 2) > 0]
-
-
-def rate_lists(procs, use, session_of, group_key, n=None, *, group_of=None):
-    """top_cpu (8), top_gpu (5), top_io (5): the biggest consumers of each, in cores, percent of the
-    GPU and MB/s written (`n` of each instead, for `oomph ps`). `group_of(p)`, when given, labels each row as the
-    memory lists do (Linux: the container or unit, LINUX-3); `group_key(path, name)` stays for older callers."""
-    out = {}
-    for key, (field, cap) in TOP_RATES.items():
-        cap = n or cap
-        rows = sorted(((x.get(field) or 0.0, pid) for pid, x in use.items() if pid in procs), reverse=True)
-        lst = []
-        for v, pid in rows[:cap]:
-            if round(v, 2) <= 0:
-                break
-            p = procs[pid]
-            e = {"pid": pid, "name": p["name"], "g": group_of(p) if group_of else group_key(p["path"], p["name"]),
-                 field: round(v, 2)}
-            if pid in session_of:
-                e["s"] = session_of[pid]
-            lst.append(e)
-        if lst:
-            out[key] = lst
-    return out
-
-
-class Volumes:
-    """The sample's `disks` block: the system's pool and every listed pool (02 §4.4). getfsstat
-    runs with every sample (0.1 ms, from the kernel's cache); what diskutil says about a device takes
-    up to half a second, so it is asked once per newly seen mount, on a thread of its own, and until
-    it has answered the volume is not listed. `wait`: ask in the caller's thread instead (the CLI).
-    A failed answer is asked again after RETRY_S. `unsure` after a read: a disk is mounted that
-    diskutil has not answered for (yet, or it failed), so the pools listed may not be every pool and
-    one missing from them is not gone (the sample's `disks_partial`)."""
-    RETRY_S = 600
-
-    def __init__(self, P, wait=False):
-        self.P, self.wait, self.unsure = P, wait, False
-        self.facts = {}      # mount_key -> facts ({} when diskutil failed)
-        self.failed = {}     # mount_key -> when it failed
-        self.todo = []       # (mount_key, device) to ask about
-        self.cond = threading.Condition()
-        self.thread = None
-
-    def read(self):
-        """(pools, rows), or (None, None) where this backend cannot list mounts."""
-        P = self.P
-        if not hasattr(P, "mounts"):
-            return None, None
-        recs = P.mounts()
-        if recs is None:
-            return None, None
-        live = {P.mount_key(r): r for r in recs}
-        with self.cond:
-            for k in [k for k in self.facts if k not in live]:
-                del self.facts[k]
-                self.failed.pop(k, None)
-            self.todo = [x for x in self.todo if x[0] in live]   # gone before diskutil was asked: not asked
-            for k, t in list(self.failed.items()):
-                if time.time() - t > self.RETRY_S:
-                    del self.failed[k]
-                    self.facts.pop(k, None)
-            facts = dict(self.facts)
-        pools, rows = P.disk_pools(recs, facts)
-        ask = [(P.mount_key(r), r["from"]) for r in rows if r["cls"] == "pending"]
-        if ask and self.wait:
-            for k, dev in ask:
-                self._answer(k, dev)
-            with self.cond:
-                facts = dict(self.facts)
-            pools, rows = P.disk_pools(recs, facts)
-            ask = []
-        with self.cond:
-            self.unsure = bool(ask) or any(k in self.failed for k in live)
-        if ask:
-            with self.cond:
-                queued = {k for k, _ in self.todo}
-                self.todo += [x for x in ask if x[0] not in queued]
-                self.cond.notify()
-            if self.thread is None:
-                self.thread = threading.Thread(target=self._loop, name="volumes", daemon=True)
-                self.thread.start()
-        return pools, rows
-
-    def _answer(self, k, dev):
-        try:
-            f = self.P.volume_facts(dev)
-        except Exception:
-            f = None
-        with self.cond:
-            self.facts[k] = f or {}
-            if not f:
-                self.failed[k] = time.time()
-
-    def _loop(self):
-        while True:
-            with self.cond:
-                while not self.todo:
-                    self.cond.wait()
-                k, dev = self.todo.pop(0)
-                if k in self.facts:
-                    continue
-            self._answer(k, dev)
-
-
-def measure(window=0.25, procs=None):
-    """A live reading of the rates, for the CLI when no logger runs: two readings `window` seconds
-    apart ("window_s" in the result). Returns (blocks, use, procs)."""
-    P = oomph.plat()
-    m = Meter(P)
-    m.read(procs or P.collect_procs())
-    time.sleep(window)
-    procs = P.collect_procs()
-    out, use = m.read(procs, ram_gb=P.system_memory().get("ram_gb"))
-    out["window_s"] = window
-    return out, use, procs
-
-
-def log_time(j, default):
-    try:
-        return datetime.datetime.strptime(j["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp()
-    except Exception:
-        return default
+run = oomph_proc.run   # (LOGGER-8: the one copy; the tests replace oomphd.run)
 
 
 # ------------------------------------------------------------------ helpers
@@ -824,14 +100,6 @@ def now_iso(t=None):
 def append_json(path, obj):
     with open(path, "a") as f:
         f.write(json.dumps(obj, separators=(",", ":")) + "\n")
-
-
-def write_atomic(path, text):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        f.write(text)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
 
 
 _VIEW = []
@@ -855,26 +123,6 @@ def ledger_signature():
         return (st.st_ino, st.st_size, st.st_mtime_ns)
     except OSError as e:
         return (e.errno,)
-
-
-def cpu_pool_block(cpu, leases, prev_others=None):
-    """current.json's `pools.cpu` (02 §5.2): what admission needs that only the logger knows well. `cap` logical
-    cores, `margin`, `reserved` (Σ granted cores, from the last ledger snapshot), and with a reading `busy` and
-    `others`: the load that holds no reservation, busy less what each grant is charged (its measured use, at
-    most what it got), smoothed as new = ½ old + ½ measured (about a minute). None without a core count."""
-    n = cpu.get("n") if isinstance(cpu, dict) else None
-    if not (isinstance(n, int) and n > 0):
-        return None
-    clamp = lambda x: min(max(float(x), 0.0), float(n)) if isinstance(x, (int, float)) else 0.0  # noqa: E731
-    got = [(clamp(l["cpu"]), clamp(l.get("cpu_used"))) for l in leases or () if l.get("state") == "granted"
-           and isinstance(l.get("cpu"), (int, float))]  # from the ledger, which anyone writes: within the machine
-    out = {"cap": n, "margin": oomph.cpu_margin(n), "reserved": round(sum(g for g, _ in got), 1)}
-    busy = cpu.get("busy")
-    if isinstance(busy, (int, float)):
-        measured = max(0.0, busy - sum(min(u, g) for g, u in got))
-        others = measured if prev_others is None else 0.5 * prev_others + 0.5 * measured
-        out.update(busy=round(busy, 2), others=round(others, 2))
-    return out
 
 
 class LedgerWorker:
@@ -902,14 +150,15 @@ class LedgerWorker:
         threading.Thread(target=self.loop, name="ledger", daemon=True).start()
         return self
 
-    def offer(self, s, procs, rates=None, writes=None, gpus=None, nets=None, net=None):
-        """The newest sample and process table, and the cores each process kept busy ({pid: cores}, when the
-        Meter had an interval), the MB/s it wrote to disk ({pid: MB/s}) and its share of the GPU ({pid: %}): the
-        child charges every grant's cores, disk writes and a Mac's GPU share from them (02 §6.3). `nets`: the
-        internet bytes each process moved this interval ({pid: [in, out]}); `net`: the network the logger is on
-        ({network, gw, subnet, dt, complete}), whose entry of networks.json the child answers with (12.7)."""
+    def offer(self, tick):
+        """The newest sample's tick input (oomph.TICK_KEYS, LOGGER-2): "s" and "procs", the sample and its process
+        table; "rates", the cores each process kept busy ({pid: cores}, when the Meter had an interval), "writes", the
+        MB/s it wrote to disk ({pid: MB/s}) and "gpus", its share of the GPU ({pid: %}): the child charges every
+        grant's cores, disk writes and a Mac's GPU share from them (02 §6.3). "nets": the internet bytes each process
+        moved this interval ({pid: [in, out]}); "net": the network the logger is on ({network, gw, subnet, dt,
+        complete}), whose entry of networks.json the child answers with (12.7)."""
         with self.cond:
-            self.slot = (s, procs, rates, writes, gpus, nets, net)
+            self.slot = tick
             self.cond.notify()
 
     def network(self, max_age):
@@ -928,9 +177,9 @@ class LedgerWorker:
             with self.cond:
                 while self.slot is None:
                     self.cond.wait()
-                (s, procs, rates, writes, gpus, nets, net), self.slot = self.slot, None
+                tick, self.slot = self.slot, None
             try:
-                self.run_once(s, procs, rates, writes, gpus, nets, net)
+                self.run_once(tick)
             except Exception as e:
                 self.sig = None
                 self.error(str(e) if isinstance(e, oomph.LedgerError) else repr(e))
@@ -938,23 +187,21 @@ class LedgerWorker:
                     self.runs += 1
                     self.answer = {}  # an answer about the network before a move must not outlive a failed run
 
-    def run_once(self, s, procs, rates=None, writes=None, gpus=None, nets=None, net=None):
+    def run_once(self, tick):
+        net = tick.get("net")
         sig, now = (ledger_signature(),) + ((oomph._T().networks_signature(), net.get("network")) if net else ()), time.time()
         if not self.leases and sig == self.sig and now - self.last_run < self.FORCE_EVERY:
             with self.cond:
                 self.at = now  # still nothing reserved, the same networks.json and network
             return
-        self.sig, self.last_run = sig, now
-        more = dict({"nets": nets} if nets else {}, **({"net": net, "answer": {}} if net else {}))
-        leases, err = self.tick(s, procs, rates=rates, **dict({"writes": writes} if writes else {},
-                                                              **({"gpus": gpus} if gpus else {}), **more)) \
-            if rates is not None else self.tick(s, procs, **more)
+        self.sig, self.last_run, answer = sig, now, {}
+        leases, err = self.tick(tick, answer=answer)
         if err:  # e.g. busy: the snapshot still counts
             self.sig = None
             self.error(err)
         with self.cond:
             self.leases, self.at = leases, time.time()
-            self.answer = more.get("answer") or {}
+            self.answer = answer
             self.runs += 1
 
     def error(self, msg):
@@ -965,6 +212,33 @@ class LedgerWorker:
         extra = {"suppressed": self.suppressed} if self.suppressed else {}
         self.last_err, self.suppressed = now, 0
         self.event("daemon_error", where="ledger", error=str(msg)[:300], **extra)
+
+
+class Flips:
+    """A level that flips (LOGGER-10: pressure's and the thermal level's batching were written out twice): a change
+    after a quiet FLAP_WINDOW is told at once (change() answers True); closer ones are counted into one batch
+    ({since, flips, last} and what `start` adds), told when it settles or every FLAP_REPORT_EVERY (due())."""
+
+    def __init__(self):
+        self.batch, self.last_event = None, 0
+
+    def change(self, t, start):
+        if self.batch is None and t - self.last_event > FLAP_WINDOW:
+            self.last_event = t
+            return True
+        if self.batch is None:
+            self.batch = dict(start(), since=t, flips=0)
+        self.batch["flips"] += 1
+        self.batch["last"] = t
+        return False
+
+    def due(self, t):
+        """The batch to tell now (and forget), else None."""
+        b = self.batch
+        if b and (t - b["last"] > FLAP_WINDOW or t - b["since"] >= FLAP_REPORT_EVERY):
+            self.batch, self.last_event = None, t
+            return b
+        return None
 
 
 def ledger_kept_to_group():
@@ -987,32 +261,24 @@ class Daemon:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.pending_triggers = []
-        self.kernel_budget = [time.time(), 0]
-        self.jet = {"kills": 0, "names": {}, "reasons": {}}
-        self.kill_times = []
-        self.storm = False
-        self.report_trig = False
-        self.pressure_now, self.report_kill_t = 0, 0.0    # what jetsam_hot weighs
+        self.pressure_now = 0      # the last sample's pressure level (what the Mac's kill watcher's poll weighs)
         self.net_ring = collections.deque(maxlen=3)      # the last samples' network points: the view's stale hint
         self.prev_big = {}
         self.prev_t = None
         self.prev_pressure = None
         self.prev_up = None
-        self.seen_exits = {}
-        self.flap = None
-        self.last_pr_event = 0
+        self.pr_flips = Flips()     # pressure changes, batched while they flap
         self.unowned_since = None
         self.unowned_flagged = False
         self.swap_hist = []
         self.incident = None
-        self.rolled = None  # (id, t, top rank, escalated, it if the hooks heard of it) of an incident just closed at INCIDENT_MAX_S
+        self.rolled = None  # {id, t, top (rank), escalated, alerted (it, if the hooks heard of it)}: one closed at INCIDENT_MAX_S
         self.last_notify = 0
         self.last_disk_notify = 0
         self.last_maint = 0
         self.started = time.time()
         self.console = {"uid": None, "user": None}
         self.stopping = False
-        self.stream_proc = None
         self.ledger = LedgerWorker(self.event)  # started by run()
         self.machine = None  # the `machine` block of current.json, made at the first sample
         self.meter = self.volumes = None  # rates and disks, made at the first sample
@@ -1020,8 +286,8 @@ class Daemon:
         self.full_off = None  # why it is missing although switched on: "missing" (no helper), "failed"
         self.soft_at = {}  # where -> when a failed reading was last reported
         self.clamp_told = False
-        self.prev_therm = self.therm_batch = None
-        self.last_therm_event = 0
+        self.prev_therm = None
+        self.therm_flips = Flips()  # the thermal level's changes, batched as pressure's
         self.sat_since, self.sat_on, self.last_sat = None, False, -1e18
         self.sat_last, self.sat_n = 0.0, 0  # the last sample with a busy figure, while the cores are busy
         self.disk_low_at = {}      # pool id -> when its disk_low was last told
@@ -1031,7 +297,15 @@ class Daemon:
         self.prev_pools = None     # pool id -> (watched, mount, name), for the volume events
         self.cpu_others = None     # the smoothed load on the cores that holds no reservation (pools.cpu.others)
         self.vol_at, self.vol_held = {}, {}   # pool id -> its last volume event; -> [state told, changes held]
-        self.kills = None          # Linux: the kill watcher (oomph_linux.KillWatcher), started by run()
+        # the kill watcher (LOGGER-5): the Mac's (oomph_darwin.KillWatcher, the unified log) made here, started by run();
+        # Linux's (oomph_linux.KillWatcher, the journal or the kernel's counter) made and started by run()
+        self.kills = None
+        if hasattr(oomph.plat(), "KillWatcher") and oomph.plat().OS == "macos":
+            self.kills = oomph.plat().KillWatcher(
+                trigger=self.trigger, event=self.event, pressure=lambda: self.pressure_now,
+                run=lambda *a, **k: run(*a, **k),   # (this module's run, read at each call: the tests replace it)
+                stream_predicate=oomph.STREAM_PREDICATE, exit_predicate=oomph.JETSAM_EXIT_PREDICATE,
+                exit_re=oomph.JETSAM_EXIT_RE)
         self.storms = []           # cgroups whose OOMs repeat (name, ooms, cgroup), from the watcher's thread
         self.quiet = None          # the open quiet incident (03 §5.6): containers at their own limit
         self.alert_t = 0.0         # when the newest alert record was written
@@ -1061,130 +335,19 @@ class Daemon:
             self.storms.append((oomph.notify_text(name, 64), ooms, cg[:200], time.time()))
             del self.storms[:-64]
 
-    # -- log stream (jetsam kills are logged by launchd and ReportSystemMemory,
-    #    not by the kernel; a low-swap storm is ~1000 lines/min -> aggregate)
-    JETSAM_EXIT_RE = oomph.JETSAM_EXIT_RE
-    REPORT_RE = re.compile(r"Process (.+?) \[(\d+)\] killed by jetsam reason (\S+)")
-    TRIGGER_REASONS = {"low-swap", "vm-pageshortage", "vm-thrashing", "vm-compressor-thrashing",
-                       "vm-compressor-space-shortage", "fc-thrashing", "zone-map-exhaustion"}
-    STORM_KILLS_PER_MIN = 10
-
-    def stream_loop(self):
-        while not self.stopping:
-            try:
-                p = self.stream_proc = subprocess.Popen(["/usr/bin/log", "stream", "--style", "ndjson", "--level", "info",
-                                      "--predicate", oomph.STREAM_PREDICATE],
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-                for line in p.stdout:
-                    if line.startswith("{"):
-                        try:
-                            self.handle_log(json.loads(line))
-                        except ValueError:
-                            pass
-            except Exception as e:  # pragma: no cover
-                self.event("daemon_error", where="stream", error=str(e))
-            time.sleep(5)
-
-    def jetsam_hot(self, now=None):
-        """Whether launchd's jetsam exits are polled every 10 s, not every 60 s: while memory is critical, or the
-        stream saw a ReportSystemMemory kill in the last minute (LOGGER-3: each `log show` costs about 1.5 s of CPU,
-        and "hot" alone made it 15 % of a core whenever memory was merely tight)."""
-        now = time.time() if now is None else now
-        return self.pressure_now >= 4 or now - self.report_kill_t < 60
-
-    def poll_loop(self):
-        since = polled = time.time()
-        while not self.stopping:
-            time.sleep(JETSAM_POLL_HOT)
-            now = time.time()
-            if now - polled < JETSAM_POLL and not self.jetsam_hot(now):
-                continue
-            polled = now
-            try:
-                since = self.poll_jetsam(since)
-            except Exception as e:  # pragma: no cover
-                self.event("daemon_error", where="jetsam_poll", error=repr(e))
+    # -- the Mac's kill watcher by its old names (one release: the tests and anything that called them)
+    def handle_log(self, j):
+        return self.kills.handle_log(j)
 
     def poll_jetsam(self, since):
-        """Count launchd's jetsam exits since `since` with `log show`; returns the next cursor.
-        Windows overlap by a few seconds; handle_log drops lines it has already counted."""
-        now = time.time()
-        start = datetime.datetime.fromtimestamp(since - 3).strftime("%Y-%m-%d %H:%M:%S")
-        out = run(["/usr/bin/log", "show", "--style", "ndjson", "--start", start,
-                   "--predicate", oomph.JETSAM_EXIT_PREDICATE], timeout=120)
-        if '"finished"' not in out:
-            return since  # timed out or failed: retry the same window next time
-        for line in out.splitlines():
-            if line.startswith("{") and "eventMessage" in line:
-                try:
-                    self.handle_log(json.loads(line))
-                except ValueError:
-                    pass
-        return now
+        return self.kills.poll(since)
 
-    def handle_log(self, j):
-        msg = (j.get("eventMessage") or "").strip()
-        proc = os.path.basename(j.get("processImagePath") or "")
-        now = time.time()
-        m = self.JETSAM_EXIT_RE.search(msg)
-        r = None if m else self.REPORT_RE.search(msg)
-        with self.lock:
-            jet = self.jet
-            if m:
-                key = (j.get("machTimestamp") or j.get("timestamp"), msg)
-                if key in self.seen_exits:
-                    return
-                if len(self.seen_exits) > 20000:
-                    self.seen_exits = {k: v for k, v in self.seen_exits.items() if now - v < 600}
-                self.seen_exits[key] = now
-                ts = log_time(j, now)
-                jet["kills"] += 1
-                jet["names"][m.group(1)] = jet["names"].get(m.group(1), 0) + 1
-                self.kill_times = sorted([x for x in self.kill_times if ts - x <= 60] + [ts])
-                recent = [x for x in self.kill_times if ts - x <= 60]
-                if len(recent) >= self.STORM_KILLS_PER_MIN and not self.storm:
-                    self.storm = True
-                    self.pending_triggers.append({"kind": "jetsam_storm", "t": now,
-                        "msg": "macOS is killing processes for memory (%d jetsam kills in 60 s)" % len(recent)})
-                    self.wake.set()
-                return
-            if r:
-                self.report_kill_t = now
-                reason = r.group(3)
-                jet["reasons"][reason] = jet["reasons"].get(reason, 0) + 1
-                if reason in self.TRIGGER_REASONS and not self.report_trig:
-                    self.report_trig = True
-                    self.pending_triggers.append({"kind": "jetsam_report", "t": now,
-                        "msg": "Processes killed by jetsam, reason %s" % reason})
-                    self.wake.set()
-                return
-        # anything else matched by the predicate (dialog text, kernel low-swap) is rare -> log verbatim
-        if now - self.kernel_budget[0] > 60:
-            self.kernel_budget = [now, 0]
-        self.kernel_budget[1] += 1
-        if self.kernel_budget[1] > KERNEL_LINES_PER_MIN:
-            return
-        low = msg.lower()
-        trig = "application memory" in low or "low swap" in low
-        self.event("log", process=proc, pid=j.get("processID"), msg=msg[:500], trigger=trig)
-        if trig:
-            with self.lock:
-                self.pending_triggers.append({"kind": "dialog" if "application memory" in low else "lowmem",
-                                              "msg": msg[:300], "t": now})
-            self.wake.set()
+    def jetsam_hot(self, now=None):
+        return self.kills.hot(now)
 
-    def flush_jetsam(self):
-        """Called once per sample: turn the aggregated counters into one event."""
-        with self.lock:
-            jet = self.jet
-            self.jet = {"kills": 0, "names": {}, "reasons": {}}
-            if not self.kill_times or time.time() - max(self.kill_times) > 120:
-                self.storm = False
-            self.report_trig = False
-        if jet["kills"] or jet["reasons"]:
-            names = sorted(jet["names"].items(), key=lambda kv: -kv[1])[:15]
-            self.event("jetsam", kills=jet["kills"], reasons=jet["reasons"], top=dict(names))
-        return jet["kills"]
+    @property
+    def jet(self):
+        return self.kills.jet
 
     def soft_error(self, where, err):
         """A reading that failed costs its block of the sample; it is reported at most hourly."""
@@ -1290,7 +453,46 @@ class Daemon:
         except Exception as e:
             self.event("daemon_error", where="notify", error=str(e))
 
-    # -- incidents
+    # -- incidents: one folder each, incidents/<id>/ with incident.json and, once closed, report.html (LOGGER-6: the
+    # paths, the writes and the closing summary were written out at each of eleven places, loud and quiet apart)
+    @staticmethod
+    def inc_dir(iid):
+        return os.path.join(LOG_DIR, "incidents", iid)
+
+    def inc_write(self, inc, create=False):
+        """incident.json of `inc`; `create`: its folder made first (an incident being opened). Without, a folder that
+        is gone fails the write (OSError) rather than being made again under a later id's write."""
+        d = self.inc_dir(inc["id"])
+        if create:
+            os.makedirs(d, exist_ok=True)
+        write_atomic(os.path.join(d, "incident.json"), json.dumps(inc, indent=1))
+
+    @classmethod
+    def inc_read(cls, iid=None, path=None):
+        """An incident.json as a dict, or None (missing, not JSON, not an object)."""
+        try:
+            with open(path or os.path.join(cls.inc_dir(iid), "incident.json")) as f:
+                inc = json.load(f)
+        except (OSError, ValueError):
+            return None
+        return inc if isinstance(inc, dict) else None
+
+    def inc_finish(self, inc, t):
+        """A closed incident's summary (the samples read one at a time: the report spans the day before, and the logger
+        must not hold that in memory), its incident.json and its report. A failure keeps incident.json (as far as it
+        can) and is one daemon_error; it never costs the sample."""
+        try:
+            inc["summary"] = oomph.summarize(oomph.iter_samples(inc["start"] - INCIDENT_LOOKBACK, t),
+                                             oomph.load_events(inc["start"] - INCIDENT_LOOKBACK, t))
+            self.inc_write(inc)
+            write_atomic(os.path.join(self.inc_dir(inc["id"]), "report.html"), oomph.incident_html(inc))
+        except Exception as e:  # noqa: B902
+            try:
+                self.inc_write(inc)
+            except OSError:
+                pass
+            self.event("daemon_error", where="close_incident", error=repr(e)[:300])
+
     def open_incident(self, t, reasons):
         """Open an incident headlined by its most severe reason. Right after an incident was
         closed for its length, the new one continues it: no notification, and the kill it
@@ -1301,20 +503,19 @@ class Daemon:
         while self.quiet_id(iid):  # Linux: a quiet incident opened in this second keeps its folder
             iid = datetime.datetime.fromtimestamp(datetime.datetime.strptime(iid, "%Y%m%d-%H%M%S").timestamp() + 1).strftime(
                 "%Y%m%d-%H%M%S")
-        d = os.path.join(LOG_DIR, "incidents", iid)
-        os.makedirs(d, exist_ok=True)
+        d = self.inc_dir(iid)
         rolled, self.rolled = self.rolled, None
-        cont = rolled if rolled and t - rolled[1] <= INCIDENT_CLOSE_AFTER else None
+        cont = rolled if rolled and t - rolled["t"] <= INCIDENT_CLOSE_AFTER else None
         self.incident = {"id": iid, "start": t, "start_iso": now_iso(t), "last_trigger": t,
                          "reasons": reasons, "opened_by": reasons[0]["kind"], "open": True}
         rank, escalate = oomph.reason_rank(reasons[0]), False
         if cont:
-            self.incident["continues"] = cont[0]
-            escalate = rank >= oomph.ESCALATE_RANK and rank > cont[2] and not cont[3]
-            if cont[3] or escalate:
-                self.incident["escalated"] = t if escalate else cont[3]
-        write_atomic(os.path.join(d, "incident.json"), json.dumps(self.incident, indent=1))
-        self.event("incident_open", id=iid, reasons=reasons, **({"continues": cont[0]} if cont else {}))
+            self.incident["continues"] = cont["id"]
+            escalate = rank >= oomph.ESCALATE_RANK and rank > cont["top"] and not cont["escalated"]
+            if cont["escalated"] or escalate:
+                self.incident["escalated"] = t if escalate else cont["escalated"]
+        self.inc_write(self.incident, create=True)
+        self.event("incident_open", id=iid, reasons=reasons, **({"continues": cont["id"]} if cont else {}))
         threading.Thread(target=self.dump_syslog, args=(d,), daemon=True).start()
         if escalate:
             self.last_notify = time.time()
@@ -1327,7 +528,7 @@ class Daemon:
         elif not cont:  # within the cool-down: no notification, no hook, but the journal line at critical, always
             self.journal(2, "Memory incident: %s — papertrail: oomph incident %s"
                          % (oomph.notify_text(reasons[0]["desc"], 300), iid))
-        if cont and len(cont) > 4 and cont[4]:
+        if cont and cont["alerted"]:
             self.incident["alerted"] = True  # the hooks heard of the incident it continues: they hear of its close
 
     def join_incident(self, t, reasons):
@@ -1360,7 +561,7 @@ class Daemon:
             top = max(top, rank)
         if changed:  # readers see the new headline while it is still open
             try:
-                write_atomic(os.path.join(LOG_DIR, "incidents", inc["id"], "incident.json"), json.dumps(inc, indent=1))
+                self.inc_write(inc)
             except OSError as e:
                 self.event("daemon_error", where="join_incident", error=str(e))
 
@@ -1377,17 +578,7 @@ class Daemon:
         inc["open"] = False
         if rolled:
             inc["rolled"] = True
-        d = os.path.join(LOG_DIR, "incidents", inc["id"])
-        try:
-            samples = oomph.iter_samples(inc["start"] - INCIDENT_LOOKBACK, t)
-            events = oomph.load_events(inc["start"] - INCIDENT_LOOKBACK, t)
-            inc["summary"] = oomph.summarize(samples, events)
-            write_atomic(os.path.join(d, "incident.json"), json.dumps(inc, indent=1))
-            html = oomph.incident_html(inc)
-            write_atomic(os.path.join(d, "report.html"), html)
-        except Exception as e:
-            write_atomic(os.path.join(d, "incident.json"), json.dumps(inc, indent=1))
-            self.event("daemon_error", where="close_incident", error=repr(e))
+        self.inc_finish(inc, t)
         self.event("incident_close", id=inc["id"], duration_s=round(t - inc["start"]), **({"rolled": True} if rolled else {}))
         if not rolled and inc.get("alerted"):
             self.close_alert(t, inc)
@@ -1450,7 +641,7 @@ class Daemon:
                 q = self.quiet_of_day(day)
                 if q is None:
                     iid = datetime.datetime.fromtimestamp(t).strftime("%Y%m%d-%H%M%S")
-                    while os.path.exists(os.path.join(LOG_DIR, "incidents", iid)) or \
+                    while os.path.exists(self.inc_dir(iid)) or \
                             (self.incident and self.incident["id"] == iid):
                         t += 1
                         iid = datetime.datetime.fromtimestamp(t).strftime("%Y%m%d-%H%M%S")
@@ -1478,9 +669,7 @@ class Daemon:
             new = not q["reasons"]
             q["reasons"] = [{"kind": "cgroup_oom_storm", "t": q["start"], "desc": desc}]
             try:
-                d = os.path.join(LOG_DIR, "incidents", q["id"])
-                os.makedirs(d, exist_ok=True)
-                write_atomic(os.path.join(d, "incident.json"), json.dumps(q, indent=1))
+                self.inc_write(q, create=True)
             except OSError as e:
                 self.event("daemon_error", where="quiet_incident", error=str(e)[:300])
             if new:
@@ -1488,36 +677,20 @@ class Daemon:
         elif q is not None and t - q.get("last_trigger", t) > INCIDENT_CLOSE_AFTER:
             self.quiet = None
             q.update(open=False, end=t, end_iso=now_iso(t))
-            d = os.path.join(LOG_DIR, "incidents", q["id"])
-            try:
-                q["summary"] = oomph.summarize(oomph.iter_samples(q["start"] - INCIDENT_LOOKBACK, t),
-                                               oomph.load_events(q["start"] - INCIDENT_LOOKBACK, t))
-                write_atomic(os.path.join(d, "incident.json"), json.dumps(q, indent=1))
-                write_atomic(os.path.join(d, "report.html"), oomph.incident_html(q))
-            except Exception as e:
-                write_atomic(os.path.join(d, "incident.json"), json.dumps(q, indent=1))
-                self.event("daemon_error", where="close_incident", error=repr(e)[:300])
+            self.inc_finish(q, t)
             self.event("incident_close", id=q["id"], quiet=True, duration_s=round(t - q["start"]))
 
     def quiet_id(self, iid):
         """Is `iid` the folder of a quiet incident (open, or written today)?"""
         if self.quiet and self.quiet["id"] == iid:
             return True
-        try:
-            with open(os.path.join(LOG_DIR, "incidents", iid, "incident.json")) as f:
-                return json.load(f).get("quiet") is True
-        except (OSError, ValueError, AttributeError):
-            return False
+        return (self.inc_read(iid) or {}).get("quiet") is True
 
     def quiet_of_day(self, day):
         """Today's quiet incident, closed, to fold a later storm into; None if there is none."""
         for f in sorted(glob.glob(os.path.join(LOG_DIR, "incidents", day + "-*", "incident.json")), reverse=True):
-            try:
-                with open(f) as h:
-                    inc = json.load(h)
-            except (OSError, ValueError):
-                continue
-            if isinstance(inc, dict) and inc.get("quiet") and isinstance(inc.get("cgroups"), list):
+            inc = self.inc_read(path=f)
+            if inc and inc.get("quiet") and isinstance(inc.get("cgroups"), list):
                 return inc
         return None
 
@@ -1546,12 +719,8 @@ class Daemon:
             if m < cutoff:
                 shutil.rmtree(d, ignore_errors=True)
             elif m < quiet and (not self.quiet or self.quiet["id"] != os.path.basename(d)):
-                try:
-                    with open(os.path.join(d, "incident.json")) as f:
-                        if json.load(f).get("quiet"):
-                            shutil.rmtree(d, ignore_errors=True)
-                except (OSError, ValueError, AttributeError):
-                    pass
+                if (self.inc_read(path=os.path.join(d, "incident.json")) or {}).get("quiet"):
+                    shutil.rmtree(d, ignore_errors=True)
         for f in glob.glob(os.path.join(LOG_DIR, "alerts", "*.json")):
             try:
                 if os.path.getmtime(f) < time.time() - ALERT_KEEP_S:
@@ -1569,15 +738,13 @@ class Daemon:
             self.console = {"uid": away["uid"], "user": away["user"]}
         procs = P.collect_procs()
         up = P.uptime_s()  # here, not later: the Meter's interval must be the process table's
-        killed = None
-        if self.kills is not None:  # Linux: from the journal (or the kernel's counter), one event per sample
-            killed = self.kills.flush(max(self.prev_pressure or 1, sysm.get("pressure") or 1), procs)
-            jetsam_kills = killed["kills"]
-            if killed["victims"] or killed["by"]:
-                self.event("oom_kill", kills=killed["kills"], cgroup=killed["cgroup"], ooms=killed["ooms"],
-                           by=killed["by"], top=killed["top"], victims=killed["victims"])  # (machine-wide, at a limit)
-        else:
-            jetsam_kills = self.flush_jetsam()
+        # the kills since the last sample (the Mac's jetsam event is its watcher's; Linux's oom_kill is written here)
+        killed = self.kills.flush(max(self.prev_pressure or 1, sysm.get("pressure") or 1), procs) \
+            if self.kills is not None else {"kills": 0}
+        jetsam_kills = killed["kills"]
+        if killed.get("victims") or killed.get("by"):
+            self.event("oom_kill", kills=killed["kills"], cgroup=killed["cgroup"], ooms=killed["ooms"],
+                       by=killed["by"], top=killed["top"], victims=killed["victims"])  # (machine-wide, at a limit)
 
         big = {(p["pid"], p["start"]): (p["name"], round(p["fp"] / MB)) for p in procs.values()
                if p["fp"] >= GONE_MIN_MB * MB}
@@ -1603,7 +770,7 @@ class Daemon:
                             % (gap, "Mac" if P.OS == "macos" else "machine")})
         self.prev_t, self.prev_up = t, up
         blocks, use = self.resources(P, procs, sysm.get("ram_gb"), bool(gap), up)
-        top, groups, sessions, session_of = _summarize(procs, use)
+        top, groups, sessions, session_of = summarize_procs_rates(procs, use)
         net, nets, net_dt = self.network(P, procs, gap) if hasattr(P, "net_route") else (None, {}, None)
 
         s = {"t": round(t, 1), "iso": now_iso(t), "hot": self.hot, "os": P.OS}
@@ -1614,7 +781,7 @@ class Daemon:
         s.update(sysm)
         s.update(P.ownership(sysm, procs))
         s["jetsam_kills"] = jetsam_kills
-        if killed is not None:
+        if "cgroup" in killed:   # Linux's
             s["cgroup_kills"] = killed["cgroup"]
             big = [{"name": v["name"], "mb": v.get("mb"), "by": v["by"]} for v in killed["victims"] if v["by"] != "cgroup"]
             if big:
@@ -1662,9 +829,11 @@ class Daemon:
         net_in = {"network": net["network"], "gw": self.net.ident.tup[1], "subnet": self.net.ident.tup[2],
                   "dt": round(net_dt, 2) if net_dt else None, "complete": net.get("src") == "flows"} \
             if net and net.get("network") and self.net else None
-        self.ledger.offer(dict({k: v for k, v in s.items() if k not in ("top", "groups", "claude", "cpu_names", "net_names")
-                                and k not in TOP_RATES}, **({"pools": pools} if pools else {})),
-                          procs, rates or None, writes or None, gpus or None, nets or None, net_in)
+        self.ledger.offer({"s": dict({k: v for k, v in s.items() if k not in ("top", "groups", "claude", "cpu_names",
+                                                                             "net_names") and k not in TOP_RATES},
+                                     **({"pools": pools} if pools else {})),
+                           "procs": procs, "rates": rates or None, "writes": writes or None, "gpus": gpus or None,
+                           "nets": nets or None, "net": net_in})
         if leases:  # memory sessions have reserved through oomph's ledger (purposes left out where it is a group's)
             s["leases"] = [dict(x, purpose="?", project=None) for x in leases] if ledger_kept_to_group() else leases
         if gone:
@@ -1704,7 +873,7 @@ class Daemon:
             except Exception as e:  # who this machine is matters less than the sample
                 self.machine = {"os": P.OS}
                 self.event("daemon_error", where="machine", error=repr(e)[:300])
-        if self.kills is not None and isinstance(self.machine.get("measures"), dict):
+        if hasattr(self.kills, "mode") and isinstance(self.machine.get("measures"), dict):
             self.machine["measures"]["kills"] = self.kills.mode  # journal, or count where it cannot be read
         cur["daemon"] = {"pid": os.getpid(), "version": VERSION, "started": self.started,
                          "interval": HOT_INTERVAL if self.hot else INTERVAL,
@@ -1731,23 +900,19 @@ class Daemon:
         pr = s["pressure"]
         self.pressure_now = pr if isinstance(pr, int) else 0
         if self.prev_pressure is not None and pr != self.prev_pressure:
-            if self.flap is None and t - self.last_pr_event > FLAP_WINDOW:
+            prev = self.prev_pressure
+            if self.pr_flips.change(t, lambda: {"levels": {prev}}):
                 self.event("pressure_change", old=self.prev_pressure, new=pr,
                            swap_used_gb=s["swap_used_gb"], disk_free_gb=s["disk_free_gb"],
                            idle_s=s["away"]["idle_s"])
-                self.last_pr_event = t
-            else:  # flapping: count it, report once it settles (or every 15 min)
-                f = self.flap = self.flap or {"since": t, "flips": 0, "levels": {self.prev_pressure}}
-                f["flips"] += 1
-                f["levels"].add(pr)
-                f["last"] = t
+            else:  # flapping: counted, reported once it settles (or every 15 min)
+                self.pr_flips.batch["levels"].add(pr)
         self.prev_pressure = pr
-        if self.flap and (t - self.flap["last"] > FLAP_WINDOW or t - self.flap["since"] >= FLAP_REPORT_EVERY):
-            f, self.flap = self.flap, None
+        f = self.pr_flips.due(t)
+        if f:
             self.event("pressure_flapping", since=now_iso(f["since"]), flips=f["flips"],
                        levels=[oomph.PRESSURE.get(x, x) for x in sorted(f["levels"])],
                        now=oomph.PRESSURE.get(pr, pr), swap_used_gb=s["swap_used_gb"])
-            self.last_pr_event = t
 
         self.swap_hist = [(tt, v) for tt, v in self.swap_hist if t - tt <= 60] + [(t, s["swap_used_gb"])]
         swap_jump = s["swap_used_gb"] - min(v for _, v in self.swap_hist) > 0.5
@@ -1782,7 +947,7 @@ class Daemon:
         elif pr >= 4:
             reasons.append({"kind": "pressure", "desc": "Memory pressure CRITICAL (swap %.1f GB, disk %.0f GB free)"
                             % (s["swap_used_gb"], s["disk_free_gb"]), "t": t})
-        if self.kills is not None:
+        if hasattr(self.kills, "mode"):   # Linux: containers at their own limit
             try:
                 self.quiet_storms(t)
             except Exception as e:  # a quiet incident lost costs no sample
@@ -1793,15 +958,16 @@ class Daemon:
                 top = max([oomph.reason_rank(r) for r in inc.get("reasons", [])] + [0])
                 # a kill it opened with was announced then: the continuation doesn't announce it again
                 done = inc.get("escalated") or (inc.get("start") if top >= oomph.ESCALATE_RANK else None)
-                self.rolled = (inc["id"], t, top, done, inc if inc.get("alerted") else None)
+                self.rolled = {"id": inc["id"], "t": t, "top": top, "escalated": done,
+                               "alerted": inc if inc.get("alerted") else None}
                 self.close_incident(t, rolled=True)
             else:  # left open across a sleep or a restart: it ended, a trigger now opens a new one
                 self.close_incident(t)
         r = self.rolled
-        if r and t - r[1] > INCIDENT_CLOSE_AFTER:  # rolled over, then nothing went on: it ended
+        if r and t - r["t"] > INCIDENT_CLOSE_AFTER:  # rolled over, then nothing went on: it ended
             self.rolled = None
-            if r[4]:
-                self.close_alert(t, r[4])
+            if r["alerted"]:
+                self.close_alert(t, r["alerted"])
         if reasons:
             if self.incident:
                 self.join_incident(t, reasons)
@@ -1838,18 +1004,13 @@ class Daemon:
         th = cpu.get("therm")
         if isinstance(th, int) and not isinstance(th, bool):
             if self.prev_therm is not None and th != self.prev_therm:
-                if self.therm_batch is None and t - self.last_therm_event > FLAP_WINDOW:
+                old = self.prev_therm
+                if self.therm_flips.change(t, lambda: {"old": old}):
                     self.event("thermal", old=self.prev_therm, new=th, busy=busy)
-                    self.last_therm_event = t
-                else:
-                    b = self.therm_batch = self.therm_batch or {"old": self.prev_therm, "flips": 0, "since": t}
-                    b["flips"], b["last"] = b["flips"] + 1, t
             self.prev_therm = th
-            b = self.therm_batch
-            if b and (t - b["last"] > FLAP_WINDOW or t - b["since"] >= FLAP_REPORT_EVERY):
-                self.therm_batch = None
+            b = self.therm_flips.due(t)
+            if b:
                 self.event("thermal", old=b["old"], new=th, busy=busy, flips=b["flips"])
-                self.last_therm_event = t
         ok = isinstance(busy, (int, float)) and not isinstance(busy, bool) and isinstance(n, int) and n > 0
         if self.sat_since is not None and (not ok or t - self.sat_last > CPU_SAT_GAP):
             if self.sat_on:     # a sleep or a logger gap (no rates after one) ends the episode where it was last seen
@@ -1955,19 +1116,15 @@ class Daemon:
                    **({"os": oomph.plat().OS, "user": oomph._whoami()} if oomph.plat().OS != "macos" else {}))
         # resume a still-open incident after restart
         for f in sorted(glob.glob(os.path.join(LOG_DIR, "incidents", "*", "incident.json")))[-3:]:
-            try:
-                inc = json.load(open(f))
-                if inc.get("open") and inc.get("quiet"):
-                    self.quiet = inc
-                elif inc.get("open"):
-                    self.incident = inc
-            except Exception:
-                pass
+            inc = self.inc_read(path=f) or {}
+            if inc.get("open") and inc.get("quiet"):
+                self.quiet = inc
+            elif inc.get("open"):
+                self.incident = inc
         P = oomph.plat()
-        if P.OS == "macos":  # kills are read from the unified log
-            threading.Thread(target=self.stream_loop, daemon=True).start()
-            threading.Thread(target=self.poll_loop, daemon=True).start()
-        if hasattr(P, "KillWatcher"):  # Linux: from the journal, or the kernel's counter (03 §5.5)
+        if self.kills is not None:  # the Mac's: the unified log
+            self.kills.start()
+        elif hasattr(P, "KillWatcher"):  # Linux: from the journal, or the kernel's counter (03 §5.5)
             try:
                 os.makedirs(STATE_DIR, exist_ok=True)
             except OSError:
@@ -1999,11 +1156,6 @@ class Daemon:
         if self.full is not None:  # a reading this signal interrupts is not a crash of the helper
             self.full.close(final=True)
         self.save_net_days(force=True)   # the day counters of the last minute (NET 12.8)
-        if self.stream_proc:
-            try:
-                self.stream_proc.terminate()
-            except Exception:
-                pass
         self.event("daemon_stop")
         sys.exit(0)
 

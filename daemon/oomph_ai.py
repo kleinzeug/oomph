@@ -82,6 +82,17 @@ def _iso(t):
     return datetime.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
 
 
+def _in_linux_words(summ):
+    """A summary (oomph.summarize's, incident.json's) in a Linux machine's words, in place: the machine's kills as
+    `kills` and those at a cgroup's limit apart, no jetsam reasons, no unowned memory (AI-UPGRADE-6: the overview and
+    the incident each wrote this out; the stored keys stay what they are, this is the edge)."""
+    summ["kills"] = summ.pop("jetsam_kills", 0)
+    for k in ("jetsam_reasons", "max_unowned_gb"):
+        summ.pop(k, None)
+    summ["kills_at_a_limit"] = summ.pop("cgroup_kills", None)
+    return summ
+
+
 # ------------------------------------------------------------------ the tools
 class Logs:
     """Read-only views of oomph's samples, events, incidents and ledger for one window."""
@@ -100,10 +111,20 @@ class Logs:
         return self.os
 
     def samples(self, a, b):
+        """The samples from `a` to `b` (inclusive). The report's window is read once and a sub-window inside it is a
+        slice of it, sharing its dicts (no tool changes one); a window reaching outside is read from the files, the
+        last one kept (AI-UPGRADE-8: each tool call's own window was read and kept again, 8 copies in one report)."""
+        if "window" not in self._cache:
+            w = oomph.load_samples(self.since, self.until)
+            self._cache["window"] = (w, [x["t"] for x in w])
+        if self.since <= a and b <= self.until:
+            import bisect
+            w, ts = self._cache["window"]
+            return w[bisect.bisect_left(ts, a):bisect.bisect_right(ts, b)]
         key = ("s", int(a), int(b))
-        if key not in self._cache:
-            self._cache[key] = oomph.load_samples(a, b)
-        return self._cache[key]
+        if self._cache.get("outside", (None,))[0] != key:
+            self._cache["outside"] = (key, oomph.load_samples(a, b))
+        return self._cache["outside"][1]
 
     def window(self, args):
         a = _parse_t(args.get("since"), self.since, self.now)
@@ -126,10 +147,7 @@ class Logs:
         summ["gaps"] = [{"from": _hm(x["t"]), "to": _hm(y["t"]), "minutes": round((y["t"] - x["t"]) / 60)}
                         for x, y in zip(s, s[1:]) if y["t"] - x["t"] > oomph.NO_DATA_S][:10]
         if self.system() == "linux":  # its own words: the machine's kills, those at a limit apart; no unowned memory
-            summ["kills"] = summ.pop("jetsam_kills", 0)
-            for k in ("jetsam_reasons", "max_unowned_gb"):
-                summ.pop(k, None)
-            summ["kills_at_a_limit"] = summ.pop("cgroup_kills", None)
+            _in_linux_words(summ)
         return summ
 
     def timeline(self, args):
@@ -267,12 +285,7 @@ class Logs:
         inc = dict(inc)
         inc.pop("dir", None)
         if self.system() == "linux" and isinstance(inc.get("summary"), dict):   # its own words, as overview's
-            summ = dict(inc["summary"])
-            summ["kills"] = summ.pop("jetsam_kills", 0)
-            for k in ("jetsam_reasons", "max_unowned_gb"):
-                summ.pop(k, None)
-            summ["kills_at_a_limit"] = summ.pop("cgroup_kills", None)
-            inc["summary"] = summ
+            inc["summary"] = _in_linux_words(dict(inc["summary"]))
         return inc
 
     def syslog(self, args):
@@ -372,13 +385,13 @@ def _avail(s):
     """What is available on a Linux machine (03 §3.9): oomph.available_gb, rounded; None where it is not a
     finite figure (a mirror's sample is another machine's: no NaN or inf reaches the provider)."""
     v = oomph.available_gb(s)
-    return round(v, 1) if oomph._fin(v) else None
+    return round(v, 1) if oomph._finite(v) else None
 
 
 def _stall(bucket):
     """The highest stall time of a step (PSI's memory "some" over 10 s, in %), None where it is not measured.
     Finite numbers only, as _Summary.add takes them (the tool result is strict JSON)."""
-    v = [x["psi"]["mem_some"] for x in bucket if isinstance(x.get("psi"), dict) and oomph._fin(x["psi"].get("mem_some"))]
+    v = [x["psi"]["mem_some"] for x in bucket if isinstance(x.get("psi"), dict) and oomph._finite(x["psi"].get("mem_some"))]
     return max(v) if v else None
 
 
@@ -534,6 +547,24 @@ def run_tool(logs, name, args):
 
 
 # ------------------------------------------------------------------ prompts
+# the report's sections, the same for both systems but for what the machine's programs are called (AI-UPGRADE-6:
+# written out in each prompt)
+REPORT_FORMAT = """Write the final report in Markdown with exactly these sections:
+## Verdict
+(2–3 sentences: what happened and how serious it was)
+## Timeline
+(a short bulleted timeline with times)
+## Root cause
+## Evidence
+(bullets with the numbers that support it)
+## Who was involved
+(%s, processes, Claude sessions/projects)
+## Risk right now
+## Recommendations
+(concrete, specific to the processes and projects found; most important first)
+
+Keep it under about 900 words. Use local times as HH:MM (with the date when it spans days)."""
+
 SYSTEM = """You are a memory forensics analyst for a Mac. %s, a memory monitor, has logged this Mac's \
 memory every 5–30 seconds (pressure level, app/wired/compressed memory, the compressor's logical size, swap, free \
 disk, the 25 biggest processes with parent, app and Claude Code session, jetsam kills, away state) plus events and \
@@ -554,21 +585,7 @@ Prefer a few targeted calls over many broad ones. Quote concrete times, process 
 what the data shows from what you infer, and say what the data can't tell. If nothing notable happened, say so \
 briefly instead of inventing a problem.
 
-Write the final report in Markdown with exactly these sections:
-## Verdict
-(2–3 sentences: what happened and how serious it was)
-## Timeline
-(a short bulleted timeline with times)
-## Root cause
-## Evidence
-(bullets with the numbers that support it)
-## Who was involved
-(apps, processes, Claude sessions/projects)
-## Risk right now
-## Recommendations
-(concrete, specific to the processes and projects found; most important first)
-
-Keep it under about 900 words. Use local times as HH:MM (with the date when it spans days).""" % oomph.BRAND
+""" % oomph.BRAND + REPORT_FORMAT % "apps"
 
 
 SYSTEM_LINUX = """You are a memory forensics analyst for a Linux machine. %s, a memory monitor, has logged this \
@@ -599,21 +616,7 @@ incident's kernel log). Prefer a few targeted calls over many broad ones. Quote 
 and numbers. Separate what the data shows from what you infer, and say what the data can't tell. If nothing notable \
 happened, say so briefly instead of inventing a problem.
 
-Write the final report in Markdown with exactly these sections:
-## Verdict
-(2–3 sentences: what happened and how serious it was)
-## Timeline
-(a short bulleted timeline with times)
-## Root cause
-## Evidence
-(bullets with the numbers that support it)
-## Who was involved
-(groups, processes, Claude sessions/projects)
-## Risk right now
-## Recommendations
-(concrete, specific to the processes and projects found; most important first)
-
-Keep it under about 900 words. Use local times as HH:MM (with the date when it spans days).""" % oomph.BRAND
+""" % oomph.BRAND + REPORT_FORMAT % "groups"
 
 
 def system_prompt(os_name):
@@ -695,7 +698,7 @@ class Claude:
         else:
             self.headers["x-api-key"] = token
         self.headers["anthropic-beta"] = ",".join(betas)
-        self.tools = [self.tool(*t) for t in tools_for(None)]
+        self.tools = []   # investigate gives them, in the words of the data's system
         self.messages = []
 
     @staticmethod
@@ -739,7 +742,7 @@ class OpenAI:
         self.model = model or DEFAULT_MODELS["openai"]
         self.url = (base_url.rstrip("/") + "/responses") if base_url else self.URL
         self.headers = {"authorization": "Bearer " + token}
-        self.tools = [self.tool(*t) for t in tools_for(None)]
+        self.tools = []   # investigate gives them, in the words of the data's system
         self.prev, self.pending = None, None
 
     @staticmethod
@@ -788,7 +791,7 @@ class Ollama:
                 raise AIError("Ollama at %s has no models — pull one first (ollama pull qwen3)" % self.base)
             model = names[0]
         self.model = model
-        self.tools = [self.tool(*t) for t in tools_for(None)]
+        self.tools = []   # investigate gives them, in the words of the data's system
         self.use_tools = True
 
     @staticmethod
@@ -814,6 +817,7 @@ class Ollama:
         self.messages.append(msg)
         calls = [(str(i), c["function"]["name"], c["function"].get("arguments") or {})
                  for i, c in enumerate(msg.get("tool_calls") or [])]
+        self._names = {cid: name for cid, name, _ in calls}   # its results name their tool (Ollama's wire wants it)
         return (msg.get("content") or "").strip(), calls
 
     def results(self, outs, nudge=None):
@@ -826,6 +830,13 @@ class Ollama:
 
 
 PROVIDERS = {"claude": Claude, "openai": OpenAI, "ollama": Ollama}
+
+
+def token_for(pk):
+    """The access token of provider `pk` from the environment: OOMPH_AI_TOKEN (what the app passes), else the
+    provider's own variable (ANTHROPIC_API_KEY, OPENAI_API_KEY, OLLAMA_API_KEY), for ai-report and ai-check alike."""
+    return os.environ.get("OOMPH_AI_TOKEN") or os.environ.get(
+        {"claude": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "ollama": "OLLAMA_API_KEY"}[pk]) or ""
 
 
 # ------------------------------------------------------------------ the loop
@@ -863,8 +874,6 @@ def investigate(provider, logs):
         if not calls:
             break
         outs = []
-        if isinstance(provider, Ollama):
-            provider._names = {cid: name for cid, name, _ in calls}
         for cid, name, args in calls:
             emit(progress=describe(name, args), step=rnd + 1, tool=name)
             out, err = run_tool(logs, name, args)
@@ -985,8 +994,7 @@ linear-gradient(135deg,#8b5cf6,#3b82f6 55%,#06b6d4) border-box;border:1.5px soli
 SYSLOG_CAP = 16 << 20       # characters of an incident's syslog.txt the syslog tool reads
 
 
-def _opt(args, name, default=None):
-    return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else default
+_opt = oomph._opt   # (AI-UPGRADE-7: a copy before)
 
 
 def check_connection(pk, token, model=None, base_url=None):
@@ -1027,7 +1035,7 @@ def cmd_ai_check(args):
     if pk not in PROVIDERS:
         emit(error="unknown provider %s (claude, openai or ollama)" % pk)
         return 2
-    token = os.environ.get("OOMPH_AI_TOKEN") or ""
+    token = token_for(pk)
     try:
         m = check_connection(pk, token, _opt(args, "--model"), _opt(args, "--base-url"))
     except AIError as e:
@@ -1091,8 +1099,7 @@ def cmd_ai_report(args):
     if why:
         emit(error=why)
         return 3
-    token = os.environ.get("OOMPH_AI_TOKEN") or os.environ.get(
-        {"claude": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "ollama": "OLLAMA_API_KEY"}[pk]) or ""
+    token = token_for(pk)
     since, until = oomph.window(args, "24h")
     rm = oomph.REMOTE  # another machine's (--machine, R2): its name in the title, whose data it is above
     t0 = time.time()

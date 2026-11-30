@@ -12,6 +12,7 @@ does not compile it (its memory budget). Standard library only; Python 3.9.
 """
 import base64
 import collections
+import contextlib
 import json
 import math
 import os
@@ -67,13 +68,13 @@ def _retype(v, key, top, depth=0, parent=None):
         return oomph._NOT
     if key == "user":  # cpu.user is a share of time; daemon.user (a Linux logger's account) and the rest names
         if parent == "cpu":
-            return v if v is None or oomph._fin(v) else oomph._NOT
+            return v if v is None or oomph._finite(v) else oomph._NOT
         return v if v is None or isinstance(v, str) else oomph._NOT
     if key in ("from", "to"):  # net.quota's period as times; an incident summary's window as ISO text
-        return v if v is None or isinstance(v, str) or oomph._fin(v) else oomph._NOT
+        return v if v is None or isinstance(v, str) or oomph._finite(v) else oomph._NOT
     if key == "measures":  # the logger's words for how it measures: names of methods, flags (daemon.machine)
         return {k: x for k, x in list(v.items())[:64] if isinstance(k, str) and (
-            x is None or isinstance(x, (str, bool)) or oomph._fin(x))} if isinstance(v, dict) else oomph._NOT
+            x is None or isinstance(x, (str, bool)) or oomph._finite(x))} if isinstance(v, dict) else oomph._NOT
     if top and key in TYPED_DICT or not top and key in TYPED_DICT - {"cpu"}:
         if not isinstance(v, dict):
             return oomph._NOT
@@ -85,7 +86,7 @@ def _retype(v, key, top, depth=0, parent=None):
     elif key in TYPED_INT:
         return v if v is None or isinstance(v, int) and not isinstance(v, bool) and abs(v) < 2 ** 53 else oomph._NOT
     elif key in TYPED_NUM or key.endswith("_gb"):
-        return v if v is None or oomph._fin(v) else oomph._NOT
+        return v if v is None or oomph._finite(v) else oomph._NOT
     elif key in TYPED_STR:
         return v if v is None or isinstance(v, str) else oomph._NOT
     elif key in TYPED_BOOL:
@@ -99,7 +100,7 @@ def _retype(v, key, top, depth=0, parent=None):
         items = [_retype_dict(x, depth + 1, key) if isinstance(x, dict) else _retype(x, "", False, depth + 1) for x in v[:4096]]
         return [x for x in items if x is not oomph._NOT and (not need or isinstance(x, dict) and
                                                        all(x.get(k) is not None for k in need))]
-    return v if v is None or isinstance(v, (str, bool)) or oomph._fin(v) else oomph._NOT
+    return v if v is None or isinstance(v, (str, bool)) or oomph._finite(v) else oomph._NOT
 
 
 def _retype_dict(v, depth, parent=None):
@@ -148,7 +149,7 @@ def typed_current(s):
     """typed_sample of a current sample, or None when one of what it is judged by (TYPED_CURRENT) is
     missing, or its pressure is not a level."""
     s = typed_sample(s)
-    ok = s is not None and all(oomph._fin(s.get(k)) for k in TYPED_CURRENT) and \
+    ok = s is not None and all(oomph._finite(s.get(k)) for k in TYPED_CURRENT) and \
         isinstance(s["pressure"], int) and 0 <= s["pressure"] <= 4
     return s if ok else None
 
@@ -179,7 +180,7 @@ def _typed_summary(summ):
     out = {}
     for k, v in summ.items():
         if k == "min_free_gb":
-            v = {d: x for d, x in list(v.items())[:64] if isinstance(d, str) and oomph._fin(x)} \
+            v = {d: x for d, x in list(v.items())[:64] if isinstance(d, str) and oomph._finite(x)} \
                 if isinstance(v, dict) else oomph._NOT
         elif k == "onset" and isinstance(v, dict):
             p = v.get("pressure")
@@ -794,12 +795,34 @@ def _machine_error(code, detail, rc, name, rest):
     return rc
 
 
-def _machine_run(cmd, rest, book, e, mirror, connect):
-    """cmd_machine once the machine is known: catch up, point this process at its mirror, run `cmd`."""
-    # this process's directories only: the environment stays as it was for what it starts (ssh, a server)
+POINTED = ("LOG_DIR", "LEDGER_DIR", "DAY_PAD", "REMOTE", "CLOCK_S", "FULL_DIR", "FULL_SPANS")
+
+
+@contextlib.contextmanager
+def pointed_at(mirror, e):
+    """This process pointed at another machine's mirror for one command (MACHINES-10: seven of oomph's globals set
+    here and there and never put back): its log and ledger folders, the day pad, REMOTE; CLOCK_S, FULL_DIR and
+    FULL_SPANS are set by the run as it learns them. All seven are restored on the way out. The environment stays as it
+    was for what the command starts (ssh, a server)."""
+    saved = {k: getattr(oomph, k) for k in POINTED}
     oomph.LOG_DIR, oomph.LEDGER_DIR = os.path.join(mirror.path, "log"), os.path.join(mirror.path, "ledger")
     oomph.DAY_PAD = 1
     oomph.REMOTE = {"label": net.clean(str(S.label(e)), 64), "mid": e["mid"], "plain": plain_name(e)}
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            setattr(oomph, k, v)
+
+
+def _machine_run(cmd, rest, book, e, mirror, connect):
+    """cmd_machine once the machine is known: catch up, point this process at its mirror, run `cmd`."""
+    with pointed_at(mirror, e):
+        return _machine_run_at(cmd, rest, book, e, mirror, connect)
+
+
+def _machine_run_at(cmd, rest, book, e, mirror, connect):
+    """_machine_run with the process pointed at the mirror."""
     try:  # full/ is kept a day also where no engine runs to prune it (terminal-only use; R2)
         if "full" in mirror.names(""):
             with mirror.full_locked():

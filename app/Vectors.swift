@@ -8,13 +8,33 @@ import SwiftUI
 /// `oomph --connect-vectors FILE`: the popover's pure functions (ConnectInput) over the inputs of FILE
 /// (tools/vectors/connect.json), answered as JSON. tools/connectvectors.py compares them with the file,
 /// whose link, code and kind answers the CLI must give too (oomph_sync.parse_link, parse_target).
-func connectVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --connect-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
+/// A vector file as the harnesses read it (APP-B-9: each of the three wrote this out): its groups' cases, and the
+/// answers written as one JSON object on stdout.
+struct VectorFile {
+    let v: [String: Any]
+
+    init?(_ path: String, flag: String) {
+        guard let data = FileManager.default.contents(atPath: path),
+              let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            FileHandle.standardError.write("oomph: \(flag): can't read \(path)\n".data(using: .utf8)!)
+            return nil
+        }
+        self.v = v
     }
+
     func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
+
+    static func emit(_ out: [String: Any]) -> Int32 {
+        guard let j = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
+        FileHandle.standardOutput.write(j)
+        FileHandle.standardOutput.write("\n".data(using: .utf8)!)
+        return 0
+    }
+}
+
+func connectVectors(_ path: String) -> Int32 {
+    guard let file = VectorFile(path, flag: "--connect-vectors") else { return 2 }
+    let cases = file.cases
     func str(_ c: [String: Any], _ k: String = "s") -> String { (c[k] as? String) ?? "" }
     var out: [String: Any] = [:]
     out["link"] = cases("link").map { c -> Any in ConnectInput.link(str(c)).map { [$0.target, $0.code] as Any } ?? NSNull() }
@@ -22,6 +42,16 @@ func connectVectors(_ path: String) -> Int32 {
     out["kind"] = cases("kind").map { ConnectInput.kind(str($0)) }
     out["ssh_command"] = cases("ssh_command").map { ConnectInput.sshCommand(str($0)) }
     out["host"] = cases("host").map { ConnectInput.host(str($0)) }
+    // a line of `remote add --json --ask` as the connect flow reads it (APP-B-6)
+    out["add_reply"] = cases("add_reply").map { c -> [Any] in
+        let d = (try? JSONSerialization.data(withJSONObject: c["line"] ?? [:])) ?? Data()
+        let o = (try? JSONDecoder().decode(AddReply.self, from: d)) ?? AddReply()
+        let m = o.machine?.v, k = o.known?.v
+        func n(_ x: Any?) -> Any { x ?? NSNull() }
+        return [n(o.ev?.v), n(k?.mid?.v), n(k?.label?.v), n(o.ok?.v), n(o.new?.v), n(m?.mid?.v), n(m?.os?.v), n(m?.name?.v),
+                n(m?.os_version?.v), n(m?.ram_gb?.v), n(m?.version?.v), n(o.error?.v), n(o.detail?.v), n(o.side?.v),
+                n(o.fast?.v), n(o.fp?.v), n(o.fp_short?.v), n(o.revoked?.v), n(o.message?.v)]
+    }
     out["ago"] = cases("ago").map { c in
         ConnectInput.ago((c["t"] as? NSNumber)?.doubleValue ?? 0, now: (c["now"] as? NSNumber)?.doubleValue ?? 0)
     }
@@ -43,10 +73,7 @@ func connectVectors(_ path: String) -> Int32 {
         let a = ConnectInput.noteText(str(c).replacingOccurrences(of: "{}", with: ConnectInput.md(str(c, "v"))))
         return [String(a.characters), a.runs.filter { $0.link != nil }.count]
     }
-    guard let json = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(json)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
+    return VectorFile.emit(out)
 }
 
 /// `oomph --linux-vectors FILE`: runs a Linux tab's words (LinuxTab, 03 §3.9; 1.13.3) over the inputs of FILE
@@ -54,12 +81,8 @@ func connectVectors(_ path: String) -> Int32 {
 /// file's expected values and holds those to the CLI and to the gate's rules (no Wired, no "Idle 0 s" …).
 @MainActor
 func linuxVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --linux-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
-    }
-    func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
+    guard let file = VectorFile(path, flag: "--linux-vectors") else { return 2 }
+    let cases = file.cases
     func json<T: Decodable>(_ x: Any?, _ t: T.Type) -> T? {
         guard let x, JSONSerialization.isValidJSONObject(x), let d = try? JSONSerialization.data(withJSONObject: x) else { return nil }
         return try? JSONDecoder().decode(t, from: d)
@@ -127,10 +150,7 @@ func linuxVectors(_ path: String) -> Int32 {
     }
     out["words"] = [LinuxTab.calloutTitle, LinuxTab.calloutFoot] + LinuxTab.tourNotes
     out["labeled"] = cases("labeled").map { c -> Bool in (c["os"] as? String).map { MachineEntry.labeled.contains($0) } ?? true }
-    guard let j = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(j)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
+    return VectorFile.emit(out)
 }
 
 /// `oomph --chart-vectors FILE`: runs the chart's pure functions over the inputs of FILE (the shared
@@ -138,18 +158,26 @@ func linuxVectors(_ path: String) -> Int32 {
 /// them with the file's expected values, which are this output; `oomph top` must reproduce them too.
 @MainActor
 func chartVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --chart-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
-    }
+    guard let file = VectorFile(path, flag: "--chart-vectors") else { return 2 }
     func num(_ x: Any?) -> Double { (x as? NSNumber)?.doubleValue ?? 0 }
-    func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
+    let cases = file.cases
     var out: [String: Any] = [:]
     // every kind ChartEvent reads, with its words, whether it is alarming and the kills it adds up (PARITY-4)
     out["event"] = cases("event").map { c -> Any in
         guard let e = ChartEvent((c["e"] as? [String: Any]) ?? [:]) else { return NSNull() }
         return [e.text, e.alarming, e.kills] as [Any]
+    }
+    // another machine's chart: its coverage map's gaps and their kinds (PARITY-5: MachineStore.mirrorGaps)
+    out["mirror_gaps"] = cases("mirror_gaps").map { c -> [[Any]] in
+        func spans(_ x: Any?) -> [(Double, Double)] {
+            ((x as? [[NSNumber]]) ?? []).compactMap { $0.count == 2 ? ($0[0].doubleValue, $0[1].doubleValue) : nil }
+        }
+        let names: [GapKind: String] = [.noData: "no_data", .notReceived: "not_received", .notConnected: "not_connected",
+                                        .gone: "gone"]
+        let gaps = MachineStore.mirrorGaps(spans(c["no_data"]).map { Gap(from: $0.0, to: $0.1) }, have: spans(c["have"]),
+                                           gone: spans(c["gone"]), oldest: (c["oldest"] as? NSNumber)?.doubleValue,
+                                           now: num(c["now"]), down: (c["down"] as? Bool) ?? false)
+        return gaps.map { [$0.from, $0.to, names[$0.kind] ?? "?"] as [Any] }
     }
     out["mapper"] = cases("mapper").map { c -> [Double] in
         let span = (c["span"] as? NSNumber)?.doubleValue
@@ -168,7 +196,7 @@ func chartVectors(_ path: String) -> Int32 {
         return ((c["u"] as? [NSNumber]) ?? []).map { now - axis.time(at: $0.doubleValue, f) }
     }
     out["color_index"] = cases("color_index").map { Reservation.colorIndex(($0["purpose"] as? String) ?? "") }
-    out["strip_top"] = cases("strip_top").map { MemoryChart.stripTop(num($0["tallest"])) }
+    out["strip_top"] = cases("strip_top").map { Fmt.stripTop(num($0["tallest"])) }
     func points(_ x: Any?) -> [Point] {
         ((x as? [[String: Any]]) ?? []).map { p in
             Point(id: num(p["t"]), date: Date(timeIntervalSince1970: num(p["t"])), wired: num(p["wired"]),
@@ -266,8 +294,13 @@ func chartVectors(_ path: String) -> Int32 {
         return Resource.allCases.map { r -> [Any] in
             let x = t[r]!
             func opt(_ s: String?) -> Any { s.map { $0 as Any } ?? NSNull() }
-            return [x.reading, x.flagText, x.level, x.queue, opt(x.top), x.meter, opt(x.short), opt(x.note), x.flagText(short: true)]
+            return [x.reading, x.flagText, x.level, x.queue, opt(x.top), x.meter, opt(x.short), opt(x.note)]
         }
+    }
+    // the flag slot as a tile draws it at each narrowness (APP-A-8): the app's own (oomph top draws its flags its way)
+    out["flag_parts"] = cases("flag_parts").map { c -> Any in
+        let t = Tile(flag: c["flag"] as? String, queue: (c["queue"] as? NSNumber)?.intValue ?? 0)
+        return (0...4).map { k in t.flagParts(k).map { [$0.text, $0.ink.rawValue] } }
     }
     // the network (NET N4): the chart's scale, and its row thinned with each bucket's mean and peak
     out["net_scale"] = cases("net_scale").map { Tile.netScale(num($0["top"])) }
@@ -311,7 +344,7 @@ func chartVectors(_ path: String) -> Int32 {
         let live = Reservation.listOrder(all.filter(\.live), flagsFirst: true)
         let (rows, rest) = PopoverView.split(live, shown)
         func opt(_ s: String?) -> Any { s.map { $0 as Any } ?? NSNull() }
-        let bands: [String] = Reservation.bands(all, shown: shown, focus: focus, pool: pool).map(\.rawValue)
+        let bands: [String] = Reservation.stripBands(all).map(\.rawValue)   // the popup's strip (APP-A-8)
         let words: [[String]] = rows.map { (r: Reservation) -> [String] in
             [r.id, r.amountsText(pool: pool), r.statusText(shown: shown, focus: focus, now: now)]
         }
@@ -333,8 +366,5 @@ func chartVectors(_ path: String) -> Int32 {
         Reservation.bandTop(num(c["tallest"]), Resource(rawValue: (c["kind"] as? String) ?? "") ?? .memory,
                             line: (c["line"] as? NSNumber)?.doubleValue)
     }
-    guard let json = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(json)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
+    return VectorFile.emit(out)
 }
