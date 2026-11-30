@@ -1332,6 +1332,29 @@ _mt = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.in
 check(_mt.returncode == 0 and _mt.stdout.strip() == "[]", "oomph top's machine tabs load neither oomph_sync nor "
       "oomph_net (%s%s)" % (_mt.stdout.strip(), _mt.stderr.strip()[-200:]))
 
+# LOGGER-8: one bounded child reader for both backends; each keeps its policy, and the modes hold on every system
+import oomph_proc  # noqa: E402
+_w, _rc = [], []
+_t0 = time.monotonic()
+check(oomph_proc.run_capped(["/bin/sh", "-c", "seq 1 1000"], 30, 5, as_user="self", tail=True, rc=_rc)
+      == b"994\n995\n996\n997\n998\n999\n1000\n" and _rc == [0]
+      and oomph_proc.run_capped(["/bin/sh", "-c", "seq 1 1000"], 30, 5, as_user="self", why=_w) is None and _w == ["cap"]
+      and oomph_proc.run_capped(["/bin/sh", "-c", "echo x; exit 3"], 99, 5, as_user="self", why=_w) is None
+      and _w[-1] == "exit 3"
+      and oomph_proc.run_capped(["/bin/sh", "-c", "echo y; exit 3"], 99, 5, as_user="self", strict=False) == b"y\n"
+      and oomph_proc.run_capped(["/bin/sh", "-c", "echo z; sleep 5"], 99, 0.5, as_user="self", tail=True) == b"z\n"
+      and oomph_proc.run_capped(["/bin/sh", "-c", "sleep 5"], 99, 0.5, as_user="self", why=_w) is None
+      and _w[-1] == "timeout" and time.monotonic() - _t0 < 4
+      and oomph_proc.run_capped(["/nonexistent/x"], 99, 1, as_user={}, why=_w) is None and _w[-1] == "missing",
+      "the bounded child reader (LOGGER-8): tail keeps the last whole lines within the cap, rc, the cap, a non-zero exit "
+      "strict and not, a timeout (with tail: what came), a missing program (%s)" % _w)
+try:
+    oomph_proc.run_capped(["/bin/true"], 9, 1, as_user="nobody")
+    _bad = False
+except ValueError:
+    _bad = True
+check(_bad, "the bounded child reader takes \"self\" or the ids to run as, nothing else: no default privilege")
+
 # ARCH-5: the parts take the host's names by name; a name of the host defined again in a part means something else
 # there, so a new one must be a decision (these are the facades the host keeps and the part implements)
 def _top_defs(path):

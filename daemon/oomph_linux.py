@@ -39,6 +39,8 @@ import re
 import socket
 import time
 
+import oomph_proc  # noqa: E402  (LOGGER-8: the bounded child reader both backends share)
+
 OS = "linux"
 KB = 1024
 MB = 1024 * KB
@@ -1107,13 +1109,7 @@ def router_mac(gw, ifname):
     return None
 
 
-def _v6(x):
-    """An IPv6 address without its %scope, normalised, or None."""
-    import ipaddress
-    try:
-        return ipaddress.IPv6Address(str(x or "").partition("%")[0])
-    except ValueError:
-        return None
+_v6 = oomph_proc.v6
 
 
 def router_mac6(ifname):
@@ -1430,81 +1426,17 @@ _nv = {"off_until": 0.0, "old_until": 0.0}  # old_until: a driver that did not k
 
 
 def _nobody():
-    """subprocess arguments that make a child of root nobody, with no other groups (03 §12.3: nothing runs
-    as root that does not have to); none for anyone else. Resolved here, in the parent: a lookup in the
-    forked child of a threaded process can deadlock on a lock another thread held."""
-    if os.geteuid() != 0:
-        return {}
-    import pwd
-    try:
-        pw = pwd.getpwnam("nobody")
-        uid, gid = pw.pw_uid, pw.pw_gid
-    except KeyError:
-        uid = gid = 65534
-    return {"user": uid, "group": gid, "extra_groups": []}
+    """nobody's subprocess ids when this process is root (oomph_proc.nobody_ids; this system's fallback uid)."""
+    return oomph_proc.nobody_ids(65534)
 
 
 def run_capped(cmd, cap, timeout, tail=False, rc=None, as_root=False, why=None):
-    """stdout of `cmd` (bytes), at most `cap` of them within `timeout` seconds, else None; as nobody
-    when this process is root (unless `as_root`: ss names the processes of other users only to root). With `tail`,
-    more than `cap` (or the deadline) keeps the last whole lines within `cap` instead. `rc`, a list, gets the
-    child's exit status when it ended by itself within both (a timeout or too much output adds nothing); `why`, a
-    list, gets "missing", "timeout", "cap" or "exit N" (the child's status, not 0) when the answer is None for one of
-    those. The child is always reaped."""
-    import collections
-    import select
-    import subprocess
-    why = why if why is not None else []
-    try:
-        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/",
-                             env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"},
-                             **({} if as_root else _nobody()))
-    except OSError:
-        why.append("missing")
-        return None
-    out, n, cut, deadline = collections.deque(), 0, False, time.monotonic() + timeout
-    fd = p.stdout.fileno()
-
-    def kept():
-        b = b"".join(out)
-        return b[b.find(b"\n") + 1:] if cut else b   # a line cut at its front is dropped whole
-    try:
-        while True:
-            left = deadline - time.monotonic()
-            if left <= 0 or not select.select([fd], [], [], left)[0]:
-                why.append("timeout")
-                return kept() if tail else None
-            b = os.read(fd, 1 << 16)
-            if not b:
-                break
-            n += len(b)
-            out.append(b)
-            while n > cap:
-                if not tail:
-                    why.append("cap")
-                    return None
-                cut, drop = True, out.popleft()
-                n -= len(drop)
-                if n < cap:                           # keep what of it still fits
-                    out.appendleft(drop[n - cap:])
-                    n = cap
-        p.wait(max(0.01, deadline - time.monotonic()))
-        if rc is not None:
-            rc.append(p.returncode)
-        if p.returncode == 0 or (tail and out):
-            return kept()
-        why.append("exit %d" % p.returncode)
-        return None
-    except (OSError, subprocess.TimeoutExpired):
-        return kept() if tail and out else None
-    finally:
-        if p.returncode is None:
-            p.kill()
-            try:
-                p.wait(2)
-            except subprocess.TimeoutExpired:
-                pass
-        p.stdout.close()
+    """stdout of `cmd` (bytes), at most `cap` of them within `timeout` seconds, else None (oomph_proc.run_capped, with
+    this backend's policy: as nobody when root unless `as_root`, ss naming other users' processes only to root; a
+    non-zero exit fails unless `tail` kept output). `tail`: more than `cap` (or the deadline) keeps the last whole lines
+    within `cap`. `rc`, a list, gets the child's exit status; `why` the reason for a None."""
+    return oomph_proc.run_capped(cmd, cap, timeout, as_user="self" if as_root else _nobody(), why=why, rc=rc, tail=tail,
+                            strict=True)
 
 
 def _num_or_none(x):

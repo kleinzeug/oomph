@@ -58,6 +58,8 @@ import struct
 import subprocess
 import time
 
+import oomph_proc  # noqa: E402  (LOGGER-8: the bounded child reader both backends share)
+
 OS = "macos"
 RESERVES_CPU = True  # cores can be reserved here (1.12.0): a backend opts in on purpose, with its margins
 RESERVES_DISK = True  # and disk space on a volume (1.12.1), by the pool ids of disk_pools
@@ -162,11 +164,7 @@ def proc_cwd(pid):
     return _vp_buf.raw[152:152 + 1024].split(b"\0")[0].decode("utf-8", "replace") or None
 
 
-def run(cmd, timeout=10):
-    try:
-        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout).stdout
-    except Exception:
-        return ""
+run = oomph_proc.run   # (LOGGER-8: one copy; a test may replace this module's run)
 
 
 # ------------------------------------------------------------- system sample
@@ -317,70 +315,17 @@ def uptime_s():
 # Each returns plain data, or None where the reading is not available; the logger turns readings into
 # rates (oomph_measure.Meter) and never fails a sample over one of them. Nothing here needs root.
 def _nobody():
-    """subprocess arguments that make a child of root nobody, with no other groups (nothing runs as root that does
-    not have to, as on Linux); none for anyone else. Resolved here, in the parent: a lookup in the forked child of a
-    threaded process can deadlock on a lock another thread held."""
-    if os.geteuid() != 0:
-        return {}
-    import pwd
-    try:
-        pw = pwd.getpwnam("nobody")
-        uid, gid = pw.pw_uid, pw.pw_gid
-    except KeyError:
-        uid = gid = 4294967294   # macOS's nobody, -2
-    return {"user": uid, "group": gid, "extra_groups": []}
+    """nobody's subprocess ids when this process is root (oomph_proc.nobody_ids; this system's fallback uid)."""
+    return oomph_proc.nobody_ids(4294967294)
 
 
 def run_capped(cmd, cap, timeout, why=None, as_nobody=False, strict=False):
-    """stdout of `cmd`, at most `cap` bytes within `timeout` seconds, else None: what the system hands
-    the root logger is read with a cap and a deadline (02 §10.5), and the child is always reaped. `why`, a
-    list, gets "missing", "timeout", "cap" or (`strict`) "exit N" when the answer is None. `as_nobody`: as nobody when
-    this process is root (route and scutil need no privilege; arp and ndp do: current macOS hides the neighbour caches'
-    entries from anyone else, and its own addresses' MACs read 2:0:0:0:0:0). `strict`: a child that did not exit 0 answers
-    None (nettop's partial output would read as a complete sample)."""
-    why = why if why is not None else []
-    try:
-        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             cwd="/", env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"},
-                             **(_nobody() if as_nobody else {}))
-    except OSError:
-        why.append("missing")
-        return None
-    out, n, deadline = [], 0, time.monotonic() + timeout
-    fd = p.stdout.fileno()
-    try:
-        while True:
-            left = deadline - time.monotonic()
-            if left <= 0 or not select.select([fd], [], [], left)[0]:
-                why.append("timeout")
-                return None
-            b = os.read(fd, 1 << 16)
-            if not b:
-                break
-            n += len(b)
-            if n > cap:
-                why.append("cap")
-                return None
-            out.append(b)
-        p.wait(max(0.01, deadline - time.monotonic()))
-        if strict and p.returncode != 0:
-            why.append("exit %d" % p.returncode)
-            return None
-        return b"".join(out)
-    except subprocess.TimeoutExpired:
-        why.append("timeout")
-        return None
-    except OSError:
-        why.append("missing")
-        return None
-    finally:
-        if p.returncode is None:
-            p.kill()
-            try:
-                p.wait(2)    # a child stuck in the kernel ignores even SIGKILL: the sampler goes on
-            except subprocess.TimeoutExpired:
-                pass
-        p.stdout.close()
+    """stdout of `cmd`, at most `cap` bytes within `timeout` seconds, else None (oomph_proc.run_capped, with this
+    backend's policy: as root unless `as_nobody`, a non-zero exit counts unless `strict`). `as_nobody`: route and scutil
+    need no privilege; arp and ndp do (current macOS hides the neighbour caches' entries from anyone else, and its own
+    addresses' MACs read 2:0:0:0:0:0). `strict`: nettop's partial output would read as a complete sample. `why`, a
+    list, gets "missing", "timeout", "cap" or "exit N" when the answer is None."""
+    return oomph_proc.run_capped(cmd, cap, timeout, as_user=_nobody() if as_nobody else "self", why=why, strict=strict)
 
 
 _host = None
@@ -958,13 +903,7 @@ def router_mac(gw, ifname):
     return None
 
 
-def _v6(x):
-    """An IPv6 address without its %scope, normalised, or None."""
-    import ipaddress
-    try:
-        return ipaddress.IPv6Address(str(x or "").partition("%")[0])
-    except ValueError:
-        return None
+_v6 = oomph_proc.v6
 
 
 def router_mac6(ifname):

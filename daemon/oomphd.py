@@ -27,6 +27,7 @@ import time
 # swaps, and this process keeps importing from the version it started from.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import oomph  # noqa: E402  (shared paths + HTML/summary rendering)
+import oomph_proc  # noqa: E402
 from oomph_measure import (  # noqa: E402,F401  (LOGGER-4: the measuring half, its own module; re-exported here)
     CPU_NAMES_N, GB, GPU_IDLE_PCT, GPU_REGISTRY_IDLE_S, GROUPS_N, IOREPORT_BAD_OFF, IOREPORT_MAX, IOREPORT_TOL, MB,
     TOP_N, TOP_RATES, FullSpeed, Meter, Volumes, _by_name, _rates, summarize_procs_rates, cpu_names, cpu_pool_block, dvfs_usable,
@@ -91,11 +92,7 @@ VOLUME_SETTLE_S = 120     # the disks the first minutes after a start find are w
 VOLUME_QUIET_S = 300      # a disk's changes within this long of its last event are told once, after it (a flapping mount)
 
 
-def run(cmd, timeout=10):
-    try:
-        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout).stdout
-    except Exception:
-        return ""
+run = oomph_proc.run   # (LOGGER-8: the one copy; the tests replace oomphd.run)
 
 
 def log_time(j, default):
