@@ -129,7 +129,9 @@ def time_geometry(model, span, W):
     f, finv = mapper(now, first, SPANS[span])
     out = (f, finv, columns(pts, gaps, f, finv, W, now, first, missing))
     if model.get("pts_v") is not None:
-        if len(geo) >= 16:
+        # only this frame's: the entries of an earlier clock or points version go first. Each holds its model's
+        # points, and up to 16 of them kept up to 16 generations of 14 days alive (oomph top grew ~3 MB a sample)
+        if any(k[1] != now or k[4] != key[4] for k in geo) or len(geo) >= 16:
             geo.clear()
         geo[key] = (pts, gaps, missing, out)
     return out
