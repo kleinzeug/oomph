@@ -2615,7 +2615,9 @@ def test_children(base):
     # another machine's tab (R2): its report is drawn here from its data, through `--machine`
     rec = os.path.join(base, "argv.json")
     app.mid, app.model, app.children = "m-0123456789abcdef", {"host": "studio"}, []
-    app.me = [PY, "-I", "-c", "import json, sys; json.dump(sys.argv[1:], open(%r, 'w'))" % rec]
+    # written aside and renamed: the wait below sees the file only whole (a runner read it empty once)
+    app.me = [PY, "-I", "-c", "import json, os, sys; json.dump(sys.argv[1:], open(%r, 'w')); os.replace(%r, %r)"
+              % (rec + ".tmp", rec + ".tmp", rec)]
     if sys.platform == "darwin":
         app.report({"id": "20261120-120000"})
         end = time.time() + 8
