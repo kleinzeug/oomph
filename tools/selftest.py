@@ -2334,9 +2334,13 @@ if MAC:  # upgrades need macOS (xcrun git, the app build)
         'touch "$1/oomph.app/Contents/MacOS/oomph"\necho "==> Built"\n')
     g("add", "-A"); g("commit", "-q", "-m", "First release"); g("tag", "v1.0.0")
     c1 = g("rev-parse", "HEAD")
-    for i in (1, 2):
-        open(os.path.join(repo, "f%d" % i), "w").write(str(i))
-        g("add", "-A"); g("commit", "-q", "-m", "Change %d" % i, "-m", "- detail **%d**\n\nCo-Authored-By: x" % i)
+    # a release (v1.1.0), then a docs commit straight onto main: never offered, never built (1.16.5)
+    open(os.path.join(repo, "f1"), "w").write("1")
+    g("add", "-A"); g("commit", "-q", "-m", "Change 1", "-m", "- detail **1**\n\nCo-Authored-By: x"); g("tag", "v1.1.0")
+    c2 = g("rev-parse", "HEAD")
+    open(os.path.join(repo, "README.md"), "w").write("docs")
+    g("add", "-A"); g("commit", "-q", "-m", "docs: a README")
+    c3 = g("rev-parse", "HEAD")
     os.environ.update(OOMPH_REPO=repo, OOMPH_UPGRADE_DIR=os.path.join(up, "support"))
     import importlib  # noqa: E402
     importlib.reload(oomph_upgrade)
@@ -2350,21 +2354,26 @@ if MAC:  # upgrades need macOS (xcrun git, the app build)
     saved = (oomph.VERSION, oomph.COMMIT)
     oomph.VERSION, oomph.COMMIT = "1.0.0", c1
     r = oomph_upgrade.check()
-    check(r["newer"] and r["behind"] == 2 and r["available"].startswith("1.0.0-2-g"),
-          "upgrade check: 2 commits behind, %s available" % r["available"])
+    check(r["newer"] and r["behind"] == 1 and r["available"] == "1.1.0" and r["commit"] == c2,
+          "upgrade check: 1 release behind, the newest tag on main offered and not the docs commit after it "
+          "(%s at %s)" % (r["available"], r["commit"][:7]))
     lg = oomph_upgrade.log()
-    check([e["status"] for e in lg] == ["new", "new", "installed"] and "Co-Authored-By" not in lg[0]["body"]
-          and lg[-1]["version"] == "1.0.0", "upgrade log: newest first, statuses, versions, trailers dropped")
+    check([(e["version"], e["status"]) for e in lg] == [("1.1.0", "new"), ("1.0.0", "installed")]
+          and "Co-Authored-By" not in lg[0]["body"] and "detail" in lg[0]["body"],
+          "upgrade log: the releases alone, newest first, statuses, versions, trailers dropped (%s)"
+          % [(e["version"], e["status"]) for e in lg])
     oomph.VERSION, oomph.COMMIT = r["available"], r["commit"]
-    check(not oomph_upgrade.check()["newer"], "upgrade check: up to date at main's head")
+    check(not oomph_upgrade.check()["newer"], "upgrade check: up to date at the newest release")
+    oomph.VERSION, oomph.COMMIT = "1.1.0-1-g" + c3[:7], c3   # built from main's docs commit: ahead of the release
+    check(not oomph_upgrade.check()["newer"], "upgrade check: a build of a docs commit after the release is up to date")
     oomph.VERSION, oomph.COMMIT = "0.9.0", "f" * 40  # a build whose commit main no longer has
     check(oomph_upgrade.check()["newer"], "upgrade check: falls back to comparing versions after a rewrite")
     buf = io.StringIO()
     with redirect_stdout(buf):
         app, v = oomph_upgrade.build(os.path.join(up, "staging"))
     msgs = [json.loads(x) for x in buf.getvalue().splitlines()]
-    check(os.path.isdir(app) and v.startswith("1.0.0-2-g") and any(m.get("progress") == "Compiling" for m in msgs),
-          "upgrade build: runs build-app.sh into staging, streams its steps")
+    check(os.path.isdir(app) and v == "1.1.0" and any(m.get("progress") == "Compiling" for m in msgs),
+          "upgrade build: builds the newest release (%s), runs build-app.sh into staging, streams its steps" % v)
     oomph.VERSION, oomph.COMMIT = saved
     for k in ("OOMPH_REPO", "OOMPH_UPGRADE_DIR"):
         os.environ.pop(k)
