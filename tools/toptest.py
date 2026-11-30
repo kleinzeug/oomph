@@ -2259,9 +2259,10 @@ def test_machines_units(base):
     check(hidden and late and gpu in [e["mid"] for e in M.tabs()] and not M.hidden,
           "machines: a forgotten machine is no tab; a forget machines.json never shows in HIDE_S is undone; gone "
           "from machines.json and back, it is a tab again (%s %s)" % (hidden, late))
-    keep_s = T.FEED_KEEP_S
+    import oomph_topmachines as TM     # (TOP-8: Source reads its own module's FEED_KEEP_S)
+    keep_s = TM.FEED_KEEP_S
     try:
-        T.FEED_KEEP_S = 0.05
+        TM.FEED_KEEP_S = 0.05
         src = T.Source("/nonexistent", lambda m: None, clock=lambda: NOW, machines=M)
         build = "m-1b2c3d4e5f607182"
         src.mid = build
@@ -2275,7 +2276,7 @@ def test_machines_units(base):
         check(had and kept and build not in src.feeds and "local" in src.feeds,
               "machines: another tab's feed (its history) is dropped a while after its tab was left (04 §4.6)")
     finally:
-        T.FEED_KEEP_S = keep_s
+        TM.FEED_KEEP_S = keep_s
     posted, step = [], T.Feed.step
     try:                                # the loop's y lands while the worker reads that tab's history
         T.Feed.step = lambda self, *a: (M.hide(build), step(self, *a))[1]

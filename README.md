@@ -952,7 +952,10 @@ daemon/oomph_linux.py             everything that measures a Linux machine, from
 daemon/oomph_ioreport.py          the IOReport helper: the GPU's performance states, as nobody (never root)
 daemon/oomph_gpu.py               GPU reservations (1.14): the NVIDIA pools per card, a Mac's GPU; loaded only when a
                                   request or lease has a GPU part
-daemon/oomph_top.py               `oomph top`: reads the files; the terminal, the keys, the loop, --ssh
+daemon/oomph_top.py               `oomph top`: the keys, the dialogs, the loop, settings, `--once` and `--ssh`'s programs
+daemon/oomph_topdata.py           `oomph top`'s data: the logger's files read (bounded), the days, the history, the model
+daemon/oomph_topmachines.py       `oomph top`'s machines: machines.json and the mirrors, the sync child, the worker thread
+daemon/oomph_topterm.py           `oomph top`'s terminal: capabilities, the input decoder, raw mode, the probes, --ssh
 daemon/oomph_view.py              `oomph top`: draws the frame (pure: no I/O, no clock)
 daemon/oomph_term.py              `oomph top`'s terminal layer: themes, capabilities, safe text, the frame, the writer
 daemon/oomph_ports.py             what `oomph top` shares with the app, held by the vector files (the parity surface)
