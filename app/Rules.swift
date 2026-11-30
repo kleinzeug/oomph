@@ -573,11 +573,13 @@ enum Verdict {
 
     /// GB left of a metered network's cap while under 10 % of it (oomph.quota_low; NET D-N13): the one network
     /// state the capsule shows (D-N20). nil otherwise, and for figures oomph could not have written.
+    /// Under this share of a metered cap left the network warns (oomph.QUOTA_LOW_X; NETGPU-8: a bare 0.1 before).
+    static let quotaLowX = 0.1
     static func quotaLeft(_ s: Sample) -> Double? {
         guard let q = s.pools?.v?.quota?.v, let cap = q.cap, let used = q.used, cap.isFinite, used.isFinite,
               cap >= 0.1, cap <= 100000, used >= 0, used <= 1e6 else { return nil }
         let left: Double = cap - used
-        return left < 0.1 * cap ? max(0, left) : nil
+        return left < Verdict.quotaLowX * cap ? max(0, left) : nil
     }
 
     /// The capsule tooltip's line about a metered network under 10 % (NET 12.15), on a Mac's tab and a Linux

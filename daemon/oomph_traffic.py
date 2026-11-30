@@ -932,7 +932,7 @@ def answer_entry(x):
 # once per session and period, and the capsule. Other devices on a hotspot are not counted (D-N13).
 NETDAYS_DAYS = 62        # dates kept per network (a month's period and the one before)
 NETDAYS_FLUSH_S = 60     # netdays.json is written at most this often (and at the logger's stop): a crash under-counts
-QUOTA_X = 0.1            # of a cap: kept back (the margin), and under this much left the network warns
+QUOTA_X = 0.1            # of a cap: kept back (the margin); the warning's share is oomph.QUOTA_LOW_X
 PERIOD_WORDS = {"month": "a month", "week": "a week", "day": "a day"}
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -1115,8 +1115,9 @@ def quota_pool(m, key, used_gb, outstanding, now):
 
 
 def quota_low(q):
-    """Whether less than QUOTA_X of a quota's cap is left (oomph.quota_low reads the same off current.json)."""
-    return bool(q) and q["cap"] - q["used"] < QUOTA_X * q["cap"]
+    """Whether less than oomph.QUOTA_LOW_X of a quota's cap is left (oomph.quota_low reads the same off current.json;
+    NETGPU-8: one constant for the rule, QUOTA_X is the margin's)."""
+    return bool(q) and q["cap"] - q["used"] < _H.QUOTA_LOW_X * q["cap"]
 
 
 def _outstanding(parts):

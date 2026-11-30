@@ -1353,6 +1353,11 @@ check(_raised and not [n for n in os.listdir(_aw) if n.endswith(".tmp") and n !=
       "written through, the mode is the caller's (%s)" % sorted(os.listdir(_aw)))
 os.close(_awfd)
 
+# NETGPU-8: the network's two rules have one constant each per program; the import-free view's copies are held here
+import oomph_ports  # noqa: E402
+check(oomph_ports.NET_QUOTA_X == oomph.QUOTA_LOW_X and oomph_ports.NET_STALE_X == oomph._T().STALE_X,
+      "the view's metered-low and stale-figure shares are the logger's (NETGPU-8)")
+
 # LOGGER-8: one bounded child reader for both backends; each keeps its policy, and the modes hold on every system
 import oomph_proc  # noqa: E402
 _w, _rc = [], []
