@@ -416,7 +416,8 @@ T = time.time() + 7200                # a long incident the hooks heard of, roll
 d.last_notify = 0
 d.open_incident(T, [{"kind": "oom", "desc": "OOM killer killed y (2 GB)", "t": T}])
 first = d.incident["id"]
-d.rolled = (first, T + 10, 5, T, d.incident if d.incident.get("alerted") else None)
+d.rolled = {"id": first, "t": T + 10, "top": 5, "escalated": T,
+            "alerted": d.incident if d.incident.get("alerted") else None}
 d.close_incident(T + 10, rolled=True)
 d.open_incident(T + 12, [{"kind": "pressure", "desc": "pressure critical", "t": T + 12}])
 second = d.incident["id"]

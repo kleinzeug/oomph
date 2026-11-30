@@ -263,7 +263,7 @@ class Daemon:
         self.unowned_flagged = False
         self.swap_hist = []
         self.incident = None
-        self.rolled = None  # (id, t, top rank, escalated, it if the hooks heard of it) of an incident just closed at INCIDENT_MAX_S
+        self.rolled = None  # {id, t, top (rank), escalated, alerted (it, if the hooks heard of it)}: one closed at INCIDENT_MAX_S
         self.last_notify = 0
         self.last_disk_notify = 0
         self.last_maint = 0
@@ -548,7 +548,46 @@ class Daemon:
         except Exception as e:
             self.event("daemon_error", where="notify", error=str(e))
 
-    # -- incidents
+    # -- incidents: one folder each, incidents/<id>/ with incident.json and, once closed, report.html (LOGGER-6: the
+    # paths, the writes and the closing summary were written out at each of eleven places, loud and quiet apart)
+    @staticmethod
+    def inc_dir(iid):
+        return os.path.join(LOG_DIR, "incidents", iid)
+
+    def inc_write(self, inc, create=False):
+        """incident.json of `inc`; `create`: its folder made first (an incident being opened). Without, a folder that
+        is gone fails the write (OSError) rather than being made again under a later id's write."""
+        d = self.inc_dir(inc["id"])
+        if create:
+            os.makedirs(d, exist_ok=True)
+        write_atomic(os.path.join(d, "incident.json"), json.dumps(inc, indent=1))
+
+    @classmethod
+    def inc_read(cls, iid=None, path=None):
+        """An incident.json as a dict, or None (missing, not JSON, not an object)."""
+        try:
+            with open(path or os.path.join(cls.inc_dir(iid), "incident.json")) as f:
+                inc = json.load(f)
+        except (OSError, ValueError):
+            return None
+        return inc if isinstance(inc, dict) else None
+
+    def inc_finish(self, inc, t):
+        """A closed incident's summary (the samples read one at a time: the report spans the day before, and the logger
+        must not hold that in memory), its incident.json and its report. A failure keeps incident.json (as far as it
+        can) and is one daemon_error; it never costs the sample."""
+        try:
+            inc["summary"] = oomph.summarize(oomph.iter_samples(inc["start"] - INCIDENT_LOOKBACK, t),
+                                             oomph.load_events(inc["start"] - INCIDENT_LOOKBACK, t))
+            self.inc_write(inc)
+            write_atomic(os.path.join(self.inc_dir(inc["id"]), "report.html"), oomph.incident_html(inc))
+        except Exception as e:  # noqa: B902
+            try:
+                self.inc_write(inc)
+            except OSError:
+                pass
+            self.event("daemon_error", where="close_incident", error=repr(e)[:300])
+
     def open_incident(self, t, reasons):
         """Open an incident headlined by its most severe reason. Right after an incident was
         closed for its length, the new one continues it: no notification, and the kill it
@@ -559,20 +598,19 @@ class Daemon:
         while self.quiet_id(iid):  # Linux: a quiet incident opened in this second keeps its folder
             iid = datetime.datetime.fromtimestamp(datetime.datetime.strptime(iid, "%Y%m%d-%H%M%S").timestamp() + 1).strftime(
                 "%Y%m%d-%H%M%S")
-        d = os.path.join(LOG_DIR, "incidents", iid)
-        os.makedirs(d, exist_ok=True)
+        d = self.inc_dir(iid)
         rolled, self.rolled = self.rolled, None
-        cont = rolled if rolled and t - rolled[1] <= INCIDENT_CLOSE_AFTER else None
+        cont = rolled if rolled and t - rolled["t"] <= INCIDENT_CLOSE_AFTER else None
         self.incident = {"id": iid, "start": t, "start_iso": now_iso(t), "last_trigger": t,
                          "reasons": reasons, "opened_by": reasons[0]["kind"], "open": True}
         rank, escalate = oomph.reason_rank(reasons[0]), False
         if cont:
-            self.incident["continues"] = cont[0]
-            escalate = rank >= oomph.ESCALATE_RANK and rank > cont[2] and not cont[3]
-            if cont[3] or escalate:
-                self.incident["escalated"] = t if escalate else cont[3]
-        write_atomic(os.path.join(d, "incident.json"), json.dumps(self.incident, indent=1))
-        self.event("incident_open", id=iid, reasons=reasons, **({"continues": cont[0]} if cont else {}))
+            self.incident["continues"] = cont["id"]
+            escalate = rank >= oomph.ESCALATE_RANK and rank > cont["top"] and not cont["escalated"]
+            if cont["escalated"] or escalate:
+                self.incident["escalated"] = t if escalate else cont["escalated"]
+        self.inc_write(self.incident, create=True)
+        self.event("incident_open", id=iid, reasons=reasons, **({"continues": cont["id"]} if cont else {}))
         threading.Thread(target=self.dump_syslog, args=(d,), daemon=True).start()
         if escalate:
             self.last_notify = time.time()
@@ -585,7 +623,7 @@ class Daemon:
         elif not cont:  # within the cool-down: no notification, no hook, but the journal line at critical, always
             self.journal(2, "Memory incident: %s — papertrail: oomph incident %s"
                          % (oomph.notify_text(reasons[0]["desc"], 300), iid))
-        if cont and len(cont) > 4 and cont[4]:
+        if cont and cont["alerted"]:
             self.incident["alerted"] = True  # the hooks heard of the incident it continues: they hear of its close
 
     def join_incident(self, t, reasons):
@@ -618,7 +656,7 @@ class Daemon:
             top = max(top, rank)
         if changed:  # readers see the new headline while it is still open
             try:
-                write_atomic(os.path.join(LOG_DIR, "incidents", inc["id"], "incident.json"), json.dumps(inc, indent=1))
+                self.inc_write(inc)
             except OSError as e:
                 self.event("daemon_error", where="join_incident", error=str(e))
 
@@ -635,17 +673,7 @@ class Daemon:
         inc["open"] = False
         if rolled:
             inc["rolled"] = True
-        d = os.path.join(LOG_DIR, "incidents", inc["id"])
-        try:
-            samples = oomph.iter_samples(inc["start"] - INCIDENT_LOOKBACK, t)
-            events = oomph.load_events(inc["start"] - INCIDENT_LOOKBACK, t)
-            inc["summary"] = oomph.summarize(samples, events)
-            write_atomic(os.path.join(d, "incident.json"), json.dumps(inc, indent=1))
-            html = oomph.incident_html(inc)
-            write_atomic(os.path.join(d, "report.html"), html)
-        except Exception as e:
-            write_atomic(os.path.join(d, "incident.json"), json.dumps(inc, indent=1))
-            self.event("daemon_error", where="close_incident", error=repr(e))
+        self.inc_finish(inc, t)
         self.event("incident_close", id=inc["id"], duration_s=round(t - inc["start"]), **({"rolled": True} if rolled else {}))
         if not rolled and inc.get("alerted"):
             self.close_alert(t, inc)
@@ -708,7 +736,7 @@ class Daemon:
                 q = self.quiet_of_day(day)
                 if q is None:
                     iid = datetime.datetime.fromtimestamp(t).strftime("%Y%m%d-%H%M%S")
-                    while os.path.exists(os.path.join(LOG_DIR, "incidents", iid)) or \
+                    while os.path.exists(self.inc_dir(iid)) or \
                             (self.incident and self.incident["id"] == iid):
                         t += 1
                         iid = datetime.datetime.fromtimestamp(t).strftime("%Y%m%d-%H%M%S")
@@ -736,9 +764,7 @@ class Daemon:
             new = not q["reasons"]
             q["reasons"] = [{"kind": "cgroup_oom_storm", "t": q["start"], "desc": desc}]
             try:
-                d = os.path.join(LOG_DIR, "incidents", q["id"])
-                os.makedirs(d, exist_ok=True)
-                write_atomic(os.path.join(d, "incident.json"), json.dumps(q, indent=1))
+                self.inc_write(q, create=True)
             except OSError as e:
                 self.event("daemon_error", where="quiet_incident", error=str(e)[:300])
             if new:
@@ -746,36 +772,20 @@ class Daemon:
         elif q is not None and t - q.get("last_trigger", t) > INCIDENT_CLOSE_AFTER:
             self.quiet = None
             q.update(open=False, end=t, end_iso=now_iso(t))
-            d = os.path.join(LOG_DIR, "incidents", q["id"])
-            try:
-                q["summary"] = oomph.summarize(oomph.iter_samples(q["start"] - INCIDENT_LOOKBACK, t),
-                                               oomph.load_events(q["start"] - INCIDENT_LOOKBACK, t))
-                write_atomic(os.path.join(d, "incident.json"), json.dumps(q, indent=1))
-                write_atomic(os.path.join(d, "report.html"), oomph.incident_html(q))
-            except Exception as e:
-                write_atomic(os.path.join(d, "incident.json"), json.dumps(q, indent=1))
-                self.event("daemon_error", where="close_incident", error=repr(e)[:300])
+            self.inc_finish(q, t)
             self.event("incident_close", id=q["id"], quiet=True, duration_s=round(t - q["start"]))
 
     def quiet_id(self, iid):
         """Is `iid` the folder of a quiet incident (open, or written today)?"""
         if self.quiet and self.quiet["id"] == iid:
             return True
-        try:
-            with open(os.path.join(LOG_DIR, "incidents", iid, "incident.json")) as f:
-                return json.load(f).get("quiet") is True
-        except (OSError, ValueError, AttributeError):
-            return False
+        return (self.inc_read(iid) or {}).get("quiet") is True
 
     def quiet_of_day(self, day):
         """Today's quiet incident, closed, to fold a later storm into; None if there is none."""
         for f in sorted(glob.glob(os.path.join(LOG_DIR, "incidents", day + "-*", "incident.json")), reverse=True):
-            try:
-                with open(f) as h:
-                    inc = json.load(h)
-            except (OSError, ValueError):
-                continue
-            if isinstance(inc, dict) and inc.get("quiet") and isinstance(inc.get("cgroups"), list):
+            inc = self.inc_read(path=f)
+            if inc and inc.get("quiet") and isinstance(inc.get("cgroups"), list):
                 return inc
         return None
 
@@ -804,12 +814,8 @@ class Daemon:
             if m < cutoff:
                 shutil.rmtree(d, ignore_errors=True)
             elif m < quiet and (not self.quiet or self.quiet["id"] != os.path.basename(d)):
-                try:
-                    with open(os.path.join(d, "incident.json")) as f:
-                        if json.load(f).get("quiet"):
-                            shutil.rmtree(d, ignore_errors=True)
-                except (OSError, ValueError, AttributeError):
-                    pass
+                if (self.inc_read(path=os.path.join(d, "incident.json")) or {}).get("quiet"):
+                    shutil.rmtree(d, ignore_errors=True)
         for f in glob.glob(os.path.join(LOG_DIR, "alerts", "*.json")):
             try:
                 if os.path.getmtime(f) < time.time() - ALERT_KEEP_S:
@@ -1051,15 +1057,16 @@ class Daemon:
                 top = max([oomph.reason_rank(r) for r in inc.get("reasons", [])] + [0])
                 # a kill it opened with was announced then: the continuation doesn't announce it again
                 done = inc.get("escalated") or (inc.get("start") if top >= oomph.ESCALATE_RANK else None)
-                self.rolled = (inc["id"], t, top, done, inc if inc.get("alerted") else None)
+                self.rolled = {"id": inc["id"], "t": t, "top": top, "escalated": done,
+                               "alerted": inc if inc.get("alerted") else None}
                 self.close_incident(t, rolled=True)
             else:  # left open across a sleep or a restart: it ended, a trigger now opens a new one
                 self.close_incident(t)
         r = self.rolled
-        if r and t - r[1] > INCIDENT_CLOSE_AFTER:  # rolled over, then nothing went on: it ended
+        if r and t - r["t"] > INCIDENT_CLOSE_AFTER:  # rolled over, then nothing went on: it ended
             self.rolled = None
-            if r[4]:
-                self.close_alert(t, r[4])
+            if r["alerted"]:
+                self.close_alert(t, r["alerted"])
         if reasons:
             if self.incident:
                 self.join_incident(t, reasons)
@@ -1213,14 +1220,11 @@ class Daemon:
                    **({"os": oomph.plat().OS, "user": oomph._whoami()} if oomph.plat().OS != "macos" else {}))
         # resume a still-open incident after restart
         for f in sorted(glob.glob(os.path.join(LOG_DIR, "incidents", "*", "incident.json")))[-3:]:
-            try:
-                inc = json.load(open(f))
-                if inc.get("open") and inc.get("quiet"):
-                    self.quiet = inc
-                elif inc.get("open"):
-                    self.incident = inc
-            except Exception:
-                pass
+            inc = self.inc_read(path=f) or {}
+            if inc.get("open") and inc.get("quiet"):
+                self.quiet = inc
+            elif inc.get("open"):
+                self.incident = inc
         P = oomph.plat()
         if P.OS == "macos":  # kills are read from the unified log
             threading.Thread(target=self.stream_loop, daemon=True).start()
