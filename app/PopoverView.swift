@@ -13,11 +13,6 @@ struct PopoverView: View {
     @State var showTopApps = false
     @State var tourStep: Int? = nil  // the guided tour (the chip turns into a ? on hover)
     @State private var chipHover = false
-    @State private var draftProvider: AIProvider = .claude
-    @State private var draftToken = ""
-    @State private var draftModel = ""
-    @State private var draftURL = ""
-    @State private var ollamaModels: [String] = []
     @State var showAllReservations = false  // the callout behind "+N more"
     /// The reservation whose row the pointer is on: its blocks are outlined in every band (02 §3.4.5, resources on).
     @State var hoveredRow: String? = nil
@@ -103,7 +98,7 @@ struct PopoverView: View {
                     let r = geo[anchor]
                     let w: CGFloat = 316
                     let left = min(max(8, r.midX - w + 28), geo.size.width - w - 8)
-                    aiCallout(arrowX: r.midX - left, width: w)
+                    AIConnectCallout(store: store, showAI: $showAI, arrowX: r.midX - left, width: w)
                         .frame(width: w)
                         .padding(.leading, left)
                         .padding(.bottom, geo.size.height - r.minY + 4)
@@ -1689,153 +1684,8 @@ struct PopoverView: View {
     }
 
     func openAICallout() {
-        draftProvider = store.aiProvider
-        loadDraft(for: draftProvider)
-        withAnimation(.easeOut(duration: 0.15)) { showAI = true; showTopApps = false }
-    }
-
-    func loadDraft(for p: AIProvider) {
-        // never from the keychain (reading it asks for access): pasted on each connect
-        draftToken = ""
         store.aiConnectError = nil
-        draftModel = store.aiModel(p)
-        draftURL = store.ollamaURL
-        if p == .ollama { fetchOllamaModels() }
-    }
-
-    func fetchOllamaModels() {
-        ollamaModels = []
-        guard let url = URL(string: (draftURL.isEmpty ? "http://localhost:11434" : draftURL) + "/api/tags") else { return }
-        URLSession.shared.dataTask(with: url) { data, _, _ in
-            let names = ((try? JSONSerialization.jsonObject(with: data ?? Data())) as? [String: Any])
-                .flatMap { $0["models"] as? [[String: Any]] }?.compactMap { $0["name"] as? String } ?? []
-            DispatchQueue.main.async {
-                ollamaModels = names
-                if draftModel.isEmpty, let first = names.first { draftModel = first }
-            }
-        }.resume()
-    }
-
-    var canConnect: Bool { !draftProvider.needsToken || !draftToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    func connectAI() {
-        let p = draftProvider
-        store.connectAI(p, token: p.needsToken ? draftToken.trimmingCharacters(in: .whitespacesAndNewlines) : "",
-                        model: draftModel.trimmingCharacters(in: .whitespaces),
-                        url: draftURL.isEmpty ? "http://localhost:11434" : draftURL) { ok in
-            if ok { withAnimation(.easeOut(duration: 0.15)) { showAI = false } }
-        }
-    }
-
-    func aiCalloutHeader(connected: Bool, busy: Bool) -> some View {
-        HStack(spacing: 6) {
-            if connected { AIProviderMark(provider: store.aiProvider) } else {
-                Image(systemName: "sparkles").foregroundStyle(.purple)
-            }
-            Text("AI analysis in reports").font(.system(size: 13, weight: .semibold))
-            Spacer()
-            if connected {
-                HStack(spacing: 4) {
-                    Circle().fill(Color.green).frame(width: 6, height: 6)
-                    Text("Connected").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                }
-            } else if busy {
-                Text("Connecting…").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    @ViewBuilder func aiCalloutFields(connected: Bool, busy: Bool) -> some View {
-        if draftProvider.needsToken {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    // connected: dots in place of the key, which is not read just to fill the field
-                    SecureField("Paste access token", text: connected ? .constant(String(repeating: "•", count: 24)) : $draftToken)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { if canConnect && !connected && !busy { connectAI() } }
-                    Button("Paste") { draftToken = NSPasteboard.general.string(forType: .string) ?? "" }
-                }
-                Text(draftProvider.keyHint).font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    TextField("http://localhost:11434", text: $draftURL).textFieldStyle(.roundedBorder)
-                        .onSubmit { fetchOllamaModels() }
-                    Button { fetchOllamaModels() } label: { Image(systemName: "arrow.clockwise") }
-                        .help("Look for local models")
-                }
-                Text(ollamaModels.isEmpty ? "No Ollama models found at this address yet — is `ollama serve` running?"
-                     : "\(ollamaModels.count) local model\(ollamaModels.count == 1 ? "" : "s") found")
-                    .font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-        }
-        HStack(spacing: 6) {
-            Text("Model").font(.system(size: 11)).foregroundStyle(.secondary)
-            if draftProvider == .ollama && !ollamaModels.isEmpty {
-                Picker("", selection: $draftModel) { ForEach(ollamaModels, id: \.self) { Text($0).tag($0) } }
-                    .labelsHidden()
-            } else {
-                TextField(draftProvider.defaultModel, text: $draftModel).textFieldStyle(.roundedBorder)
-            }
-        }
-    }
-
-    @ViewBuilder func aiCalloutNote(connected: Bool) -> some View {
-        if let e = store.aiConnectError {
-            SwiftUI.Label(e, systemImage: "exclamationmark.triangle.fill")
-                .font(.system(size: 10)).foregroundStyle(.red)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        } else if connected {
-            Text("Reports include an analysis by \(store.aiSummary). Disconnect to switch provider or key.")
-                .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else {
-            Text(draftProvider == .ollama
-                 ? "Reports are analysed on this Mac; nothing leaves it."
-                 : "AI reports send memory figures, process names and project paths from \(brand)'s logs to \(draftProvider == .claude ? "Anthropic" : "OpenAI"). The key stays in your keychain.")
-                .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    func aiCalloutButtons(connected: Bool, busy: Bool) -> some View {
-        HStack {
-            Button(connected ? "Close" : "Cancel") { withAnimation(.easeOut(duration: 0.15)) { showAI = false } }
-                .keyboardShortcut(.cancelAction)
-            Spacer()
-            Button("Disconnect") { withAnimation(.easeOut(duration: 0.15)) { store.disconnectAI() } }
-                .disabled(!connected)
-                .help(connected ? "Stop adding an AI analysis to reports, and forget the key. A key an earlier version of "
-                      + "\(brand) saved can stay in your keychain (“\(Keychain.service)” in Keychain Access) until you delete it there."
-                      : "Not connected")
-            Button { connectAI() } label: { Text(busy ? "Connecting…" : "Connect") }
-                .keyboardShortcut(.defaultAction)
-                .disabled(connected || busy || !canConnect)
-                .help("Check that \(draftProvider.title) accepts the key and knows the model (no tokens spent), then use it for reports")
-        }
-    }
-
-    func aiCallout(arrowX: CGFloat, width: CGFloat) -> some View {
-        // connected: the provider's tab is fixed, the fields are read-only, only Disconnect works
-        let connected = store.aiConnected
-        let busy = store.aiConnecting
-        return Callout(arrow: .bottom, arrowX: arrowX, width: width) {
-            VStack(alignment: .leading, spacing: 10) {
-                aiCalloutHeader(connected: connected, busy: busy)
-                Picker("", selection: $draftProvider) {
-                    ForEach(AIProvider.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                .disabled(connected || busy)
-                .onChange(of: draftProvider) { _, p in loadDraft(for: p) }
-                aiCalloutFields(connected: connected, busy: busy)
-                    .disabled(connected || busy)
-                aiCalloutNote(connected: connected)
-                aiCalloutButtons(connected: connected, busy: busy)
-            }
-
-        }
-        .controlSize(.small)
+        withAnimation(.easeOut(duration: 0.15)) { showAI = true; showTopApps = false }
     }
 
     func copy(_ text: String) {
@@ -2205,3 +2055,173 @@ struct CalloutArrow: Shape {
 }
 
 // MARK: - Connecting and sharing (roadmap 01 §3.7–§3.10, R1b)
+
+/// The AI connect callout (APP-B-2): its draft fields are its own state, so typing a token, choosing a model or the
+/// Ollama models arriving re-evaluates this callout alone, not the popup and its chart.
+struct AIConnectCallout: View {
+    @ObservedObject var store: Store
+    @Binding var showAI: Bool
+    let arrowX: CGFloat
+    let width: CGFloat
+    @State private var draftProvider: AIProvider = .claude
+    @State private var draftToken = ""
+    @State private var draftModel = ""
+    @State private var draftURL = ""
+    @State private var ollamaModels: [String] = []
+    @State private var started = false
+
+    var body: some View {
+        aiCallout(arrowX: arrowX, width: width)
+            .onAppear {   // as the callout opens: the provider in use, its model and address
+                guard !started else { return }
+                started = true
+                draftProvider = store.aiProvider
+                loadDraft(for: draftProvider, clearError: false)   // (the click that opened it cleared it)
+            }
+    }
+
+    func loadDraft(for p: AIProvider, clearError: Bool = true) {
+        // never from the keychain (reading it asks for access): pasted on each connect
+        draftToken = ""
+        if clearError { store.aiConnectError = nil }
+        draftModel = store.aiModel(p)
+        draftURL = store.ollamaURL
+        if p == .ollama { fetchOllamaModels() }
+    }
+
+    func fetchOllamaModels() {
+        ollamaModels = []
+        guard let url = URL(string: (draftURL.isEmpty ? "http://localhost:11434" : draftURL) + "/api/tags") else { return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            let names = ((try? JSONSerialization.jsonObject(with: data ?? Data())) as? [String: Any])
+                .flatMap { $0["models"] as? [[String: Any]] }?.compactMap { $0["name"] as? String } ?? []
+            DispatchQueue.main.async {
+                ollamaModels = names
+                if draftModel.isEmpty, let first = names.first { draftModel = first }
+            }
+        }.resume()
+    }
+
+    var canConnect: Bool { !draftProvider.needsToken || !draftToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    func connectAI() {
+        let p = draftProvider
+        store.connectAI(p, token: p.needsToken ? draftToken.trimmingCharacters(in: .whitespacesAndNewlines) : "",
+                        model: draftModel.trimmingCharacters(in: .whitespaces),
+                        url: draftURL.isEmpty ? "http://localhost:11434" : draftURL) { ok in
+            if ok { withAnimation(.easeOut(duration: 0.15)) { showAI = false } }
+        }
+    }
+
+    func aiCalloutHeader(connected: Bool, busy: Bool) -> some View {
+        HStack(spacing: 6) {
+            if connected { AIProviderMark(provider: store.aiProvider) } else {
+                Image(systemName: "sparkles").foregroundStyle(.purple)
+            }
+            Text("AI analysis in reports").font(.system(size: 13, weight: .semibold))
+            Spacer()
+            if connected {
+                HStack(spacing: 4) {
+                    Circle().fill(Color.green).frame(width: 6, height: 6)
+                    Text("Connected").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                }
+            } else if busy {
+                Text("Connecting…").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder func aiCalloutFields(connected: Bool, busy: Bool) -> some View {
+        if draftProvider.needsToken {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    // connected: dots in place of the key, which is not read just to fill the field
+                    SecureField("Paste access token", text: connected ? .constant(String(repeating: "•", count: 24)) : $draftToken)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { if canConnect && !connected && !busy { connectAI() } }
+                    Button("Paste") { draftToken = NSPasteboard.general.string(forType: .string) ?? "" }
+                }
+                Text(draftProvider.keyHint).font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    TextField("http://localhost:11434", text: $draftURL).textFieldStyle(.roundedBorder)
+                        .onSubmit { fetchOllamaModels() }
+                    Button { fetchOllamaModels() } label: { Image(systemName: "arrow.clockwise") }
+                        .help("Look for local models")
+                }
+                Text(ollamaModels.isEmpty ? "No Ollama models found at this address yet — is `ollama serve` running?"
+                     : "\(ollamaModels.count) local model\(ollamaModels.count == 1 ? "" : "s") found")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+        }
+        HStack(spacing: 6) {
+            Text("Model").font(.system(size: 11)).foregroundStyle(.secondary)
+            if draftProvider == .ollama && !ollamaModels.isEmpty {
+                Picker("", selection: $draftModel) { ForEach(ollamaModels, id: \.self) { Text($0).tag($0) } }
+                    .labelsHidden()
+            } else {
+                TextField(draftProvider.defaultModel, text: $draftModel).textFieldStyle(.roundedBorder)
+            }
+        }
+    }
+
+    @ViewBuilder func aiCalloutNote(connected: Bool) -> some View {
+        if let e = store.aiConnectError {
+            SwiftUI.Label(e, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 10)).foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        } else if connected {
+            Text("Reports include an analysis by \(store.aiSummary). Disconnect to switch provider or key.")
+                .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(draftProvider == .ollama
+                 ? "Reports are analysed on this Mac; nothing leaves it."
+                 : "AI reports send memory figures, process names and project paths from \(brand)'s logs to \(draftProvider == .claude ? "Anthropic" : "OpenAI"). The key stays in your keychain.")
+                .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    func aiCalloutButtons(connected: Bool, busy: Bool) -> some View {
+        HStack {
+            Button(connected ? "Close" : "Cancel") { withAnimation(.easeOut(duration: 0.15)) { showAI = false } }
+                .keyboardShortcut(.cancelAction)
+            Spacer()
+            Button("Disconnect") { withAnimation(.easeOut(duration: 0.15)) { store.disconnectAI() } }
+                .disabled(!connected)
+                .help(connected ? "Stop adding an AI analysis to reports, and forget the key. A key an earlier version of "
+                      + "\(brand) saved can stay in your keychain (“\(Keychain.service)” in Keychain Access) until you delete it there."
+                      : "Not connected")
+            Button { connectAI() } label: { Text(busy ? "Connecting…" : "Connect") }
+                .keyboardShortcut(.defaultAction)
+                .disabled(connected || busy || !canConnect)
+                .help("Check that \(draftProvider.title) accepts the key and knows the model (no tokens spent), then use it for reports")
+        }
+    }
+
+    func aiCallout(arrowX: CGFloat, width: CGFloat) -> some View {
+        // connected: the provider's tab is fixed, the fields are read-only, only Disconnect works
+        let connected = store.aiConnected
+        let busy = store.aiConnecting
+        return Callout(arrow: .bottom, arrowX: arrowX, width: width) {
+            VStack(alignment: .leading, spacing: 10) {
+                aiCalloutHeader(connected: connected, busy: busy)
+                Picker("", selection: $draftProvider) {
+                    ForEach(AIProvider.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .disabled(connected || busy)
+                .onChange(of: draftProvider) { _, p in loadDraft(for: p) }
+                aiCalloutFields(connected: connected, busy: busy)
+                    .disabled(connected || busy)
+                aiCalloutNote(connected: connected)
+                aiCalloutButtons(connected: connected, busy: busy)
+            }
+
+        }
+        .controlSize(.small)
+    }
+
+}
