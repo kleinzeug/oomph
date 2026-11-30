@@ -943,6 +943,30 @@ def merge_reservations(records, ledger, now, holder_alive=None, own_ns=None):
 
 
 # ------------------------------------------------------------------ chart maths: the terminal's own
+_GEO = {}   # time_geometry's memo: (W, now, first, span, pts_v) -> (pts, gaps, missing, (f, finv, cols))
+
+
+def time_geometry(model, span, W):
+    """The mapper and the columns of a plot `W` columns wide over the span (VIEW-3: the plot, the resource and network
+    plots and the sparks each worked them out again, columns() walking every point): (f, finv, cols). Kept for the
+    model's own lists (the very objects, at the same points version and clock), so a frame's plots share one pass and
+    a reload or a later frame never meets a stale one. A model without a points version is not kept."""
+    now = model["now"]
+    first = model.get("first") or (model["pts"][0]["t"] if model["pts"] else now)
+    pts, gaps, missing = model["pts"], model["gaps"], model.get("missing") or ()
+    key = (W, now, first, span, model.get("pts_v"))
+    hit = _GEO.get(key) if model.get("pts_v") is not None else None
+    if hit and hit[0] is pts and hit[1] is gaps and hit[2] is missing:
+        return hit[3]
+    f, finv = mapper(now, first, SPANS[span])
+    out = (f, finv, columns(pts, gaps, f, finv, W, now, first, missing))
+    if model.get("pts_v") is not None:
+        if len(_GEO) >= 16:
+            _GEO.clear()
+        _GEO[key] = (pts, gaps, missing, out)
+    return out
+
+
 def columns(pts, gaps, f, finv, W, now, first=None, missing=()):
     """One entry per screen column: ('data', point) | ('gap', None) | ('miss', kind) (another
     machine's stretch not received, 01's coverage) | ('none', None) (before history). A column
@@ -2326,8 +2350,7 @@ def draw_rplot(fr, x0, y0, W, H, model, ui, caps, g, r):
     whole = mono or caps.glyphs in ("cells", "ascii")
     now = model["now"]
     first = model.get("first") or (model["pts"][0]["t"] if model["pts"] else now)
-    f, finv = mapper(now, first, SPANS[ui["span"]])
-    cols = columns(model["pts"], model["gaps"], f, finv, W, now, first, model.get("missing") or ())
+    f, finv, cols = time_geometry(model, ui["span"], W)
     top = r_scale(model, r, [p for st, p in cols if st == "data"])
     labels = axis_labels(f, W, now, log=SPANS[ui["span"]] is None)
     gridcols = set(min(W - 1, int(round(x * W))) for x, text in labels if text != "now")
@@ -2392,8 +2415,7 @@ def draw_netplot(fr, x0, y0, W, H, model, ui, caps, g):
     whole = mono or caps.glyphs in ("cells", "ascii")
     now = model["now"]
     first = model.get("first") or (model["pts"][0]["t"] if model["pts"] else now)
-    f, finv = mapper(now, first, SPANS[ui["span"]])
-    cols = columns(model["pts"], model["gaps"], f, finv, W, now, first, model.get("missing") or ())
+    f, finv, cols = time_geometry(model, ui["span"], W)
     rf = model.get("rfacts") or {}
     capd, capu = rf.get("net_cap_d"), rf.get("net_cap_u")
     top = net_top([p for st, p in cols if st == "data"], (capd, capu))
@@ -2459,8 +2481,7 @@ def draw_spark(fr, x0, y, W, model, ui, caps, g, r):
     gutter (02 §3.7.12: from 30 rows of height)."""
     now = model["now"]
     first = model.get("first") or (model["pts"][0]["t"] if model["pts"] else now)
-    f, finv = mapper(now, first, SPANS[ui["span"]])
-    cols = columns(model["pts"], model["gaps"], f, finv, W, now, first, model.get("missing") or ())
+    f, finv, cols = time_geometry(model, ui["span"], W)
     top = r_scale(model, r)
     eighths = g["eighths"]
     for c in range(W):
@@ -2504,8 +2525,7 @@ def plot_geometry(model, span, W, hold=None):
     before (see y_top), and the hold for the next one."""
     now = model["now"]
     first = model.get("first") or (model["pts"][0]["t"] if model["pts"] else now)
-    f, finv = mapper(now, first, SPANS[span])
-    cols = columns(model["pts"], model["gaps"], f, finv, W, now, first, model.get("missing") or ())
+    f, finv, cols = time_geometry(model, span, W)
     top, new = y_top(model.get("ram"), cols, hold, finv(0.0), now)
     return f, finv, cols, top, new
 
