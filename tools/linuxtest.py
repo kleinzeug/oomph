@@ -344,19 +344,22 @@ def part_fixtures():
     rc, out, _ = fx_cli("ubuntu-server-idle", "reservations", "--json", **pu)
     dflt = ((json.loads(out) if out.strip() else {}).get("ledger") or {}).get("path") or ""
     made = dflt.startswith(TMP + "/")
-    if made:
+    if not made:
+        # the default is not this test's folder: this machine has the shared ledger of a system install, which the
+        # CLI then uses, and a test never writes the real ledger (it once reserved and released 1 GB there)
+        skip("the per-user ledger folder: this machine's default ledger is %s, not the test's" % dflt)
+    else:
         os.makedirs(dflt, 0o755, exist_ok=True)    # (reading the reservations made it already, 0700)
         os.chmod(dflt, 0o755)
-    rc1, out1, err1 = fx_cli("ubuntu-server-idle", "reserve", "1G", "--for", "loose folder", "--json", **pu)
-    if made:
+        rc1, out1, err1 = fx_cli("ubuntu-server-idle", "reserve", "1G", "--for", "loose folder", "--json", **pu)
         os.chmod(dflt, 0o700)
-    rc2, out2, _ = fx_cli("ubuntu-server-idle", "reserve", "1G", "--for", "own folder", "--json", **pu)
-    fx_cli("ubuntu-server-idle", "release", "all", **pu)
-    wrote = "loose folder" in (open(os.path.join(dflt, "ledger.json")).read()
-                               if os.path.exists(os.path.join(dflt, "ledger.json")) else "")
-    check(made and rc1 == 1 and "mode 700" in err1 and not wrote and rc2 == 0,
-          "a per-user ledger folder others can reach (0755) is refused, nothing written; at 0700 it is used (%s %s)"
-          % (dflt[len(TMP):], (err1 or out1).strip()[-160:]))
+        rc2, out2, _ = fx_cli("ubuntu-server-idle", "reserve", "1G", "--for", "own folder", "--json", **pu)
+        fx_cli("ubuntu-server-idle", "release", "all", **pu)
+        wrote = "loose folder" in (open(os.path.join(dflt, "ledger.json")).read()
+                                   if os.path.exists(os.path.join(dflt, "ledger.json")) else "")
+        check(rc1 == 1 and "mode 700" in err1 and not wrote and rc2 == 0,
+              "a per-user ledger folder others can reach (0755) is refused, nothing written; at 0700 it is used (%s %s)"
+              % (dflt[len(TMP):], (err1 or out1).strip()[-160:]))
 
 
     # the hook's state: a folder of this user's own, never the shared /tmp itself; a planted or
