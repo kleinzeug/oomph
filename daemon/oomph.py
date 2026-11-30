@@ -163,7 +163,7 @@ def usage(doc):
 
 
 # Where things live, per system: one table instead of constants scattered over the modules.
-# OOMPH_DIR, OOMPH_LEDGER_DIR and OOMPH_STATE_DIR still win. Reading it imports no backend, so
+# OOMPH_DIR, OOMPH_LEDGER_DIR and OOMPH_STATE_DIR still win (and OOMPH_CONFIG for the file read, CONFIG_READ). Reading it imports no backend, so
 # the hook and the readers never load the code that measures. On Linux the ledger is the
 # machine's, /var/lib/oomph/ledger, once `linux/install.sh --system` made it (1.13.0: open to every
 # local account, as on a Mac, D16); without it, one per user (and per machine, for a home folder
@@ -2944,16 +2944,19 @@ def _depth_ok(v):
 # ({"ioreport": true} for OOMPH_IOREPORT, the first one read: 1.9.3). The file is root's: one that root
 # does not own, or that anyone else could change, is ignored.
 CONFIG_FILE = PATHS_HERE["config"]
+# The file read, where OOMPH_CONFIG names another (the tests: none, so a machine's own switches never reach them).
+# It must be root's all the same, so it can only switch off what root switched on; advice keeps naming CONFIG_FILE.
+CONFIG_READ = os.environ.get("OOMPH_CONFIG") or CONFIG_FILE
 CONFIG_CAP = 64 << 10
 
 
-def read_config(path=CONFIG_FILE, owner=0):
+def read_config(path=None, owner=0):
     """The root-owned configuration as a dict; {} when it is missing or not to be trusted. Both
     the file and its directory must belong to root (`owner`: a test's own user) and be writable by
     nobody else, the file a
     regular file with one link (read without following links or blocking, like read_bounded),
     at most CONFIG_CAP bytes of a JSON object within LIMITS."""
-    d, name = os.path.split(path)
+    d, name = os.path.split(CONFIG_READ if path is None else path)
     try:
         dfd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
@@ -7044,7 +7047,8 @@ def doctor():
 
     c, fresh = _logger_state()
     d = c.get("daemon") if c and isinstance(c.get("daemon"), dict) else {}
-    installed = os.path.exists(PATHS_HERE["service"])
+    # a recorded machine's (OOMPH_SYSROOT, which oomph_linux reads every path under), never the host's own unit
+    installed = os.path.exists(("" if mac else os.environ.get("OOMPH_SYSROOT", "")) + PATHS_HERE["service"])
     kick = "sudo launchctl kickstart -k system/local.oomph.daemon" if mac else "sudo systemctl restart oomphd"
     if fresh:
         if d.get("root") or not mac:
@@ -7097,11 +7101,11 @@ def doctor():
 
     add(*_doctor_ledger(root))
 
-    if os.path.lexists(CONFIG_FILE):
+    if os.path.lexists(CONFIG_READ):   # the file read (OOMPH_CONFIG names another)
         cfg = read_config()
         add("config", "ok" if cfg else "warn", "%s: %s" % (
-            CONFIG_FILE, "%d setting(s)" % len(cfg) if cfg else "ignored: not root's, or writable by others, or not JSON"),
-            None if cfg else "sudo chown root %s; sudo chmod 644 %s" % (CONFIG_FILE, CONFIG_FILE))
+            CONFIG_READ, "%d setting(s)" % len(cfg) if cfg else "ignored: not root's, or writable by others, or not JSON"),
+            None if cfg else "sudo chown root %s; sudo chmod 644 %s" % (CONFIG_READ, CONFIG_READ))
     if mac:
         add(*_doctor_gpu(c if fresh else None, kick))
     try:

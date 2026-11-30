@@ -25,6 +25,7 @@ os.environ["OOMPH_DIR"] = tempfile.mkdtemp(prefix="oomph-selftest-")
 os.environ["OOMPH_LEDGER_DIR"] = os.path.join(os.environ["OOMPH_DIR"], "ledger")
 os.environ["OOMPH_STATE_DIR"] = os.path.join(os.environ["OOMPH_DIR"], "state")  # pins and settings: never the real ones
 os.environ["OOMPH_IOREPORT"] = "0"  # the daemon samples below never start the IOReport helper, whatever this Mac's config says
+os.environ["OOMPH_CONFIG"] = os.path.join(os.environ["OOMPH_DIR"], "no-config.json")  # no switch of this machine's own
 os.environ.pop("OOMPH_NO_IOREPORT", None)
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
 sys.path.insert(1, os.path.join(ROOT, "tools"))
@@ -1815,7 +1816,7 @@ backends = [fixtureplat] + ([P] if MAC else [])
 check(all(hasattr(b, n) for b in backends for n in CONTRACT) and (not MAC or P.__name__ == "oomph_darwin"),
       "backend contract: %s %s every member" % (" and ".join(b.__name__ for b in backends), "have" if MAC else "has"))
 probe = r"""
-import json, sys
+import json, os, sys
 sys.platform = "linux"   # what imports on a Linux box, here
 sys.path.insert(0, sys.argv[1])
 import oomph, oomphd
@@ -1824,11 +1825,14 @@ try:
     unsupported = None
 except oomph.Unsupported as e:
     backend, unsupported = None, str(e)
+paths = {"log": oomph.LOG_DIR, "ledger": oomph.LEDGER_DIR, "state": oomph.STATE_DIR, "config": oomph.CONFIG_FILE,
+         "mode": oomph.PATHS_HERE["ledger_mode"]}
+import tempfile   # the defaults read, `check` measures the recorded machine: never a running logger's folder or ledger here
+oomph.LOG_DIR = tempfile.mkdtemp()
+oomph.LEDGER_DIR = os.path.join(oomph.LOG_DIR, "ledger")
 rc = oomph.main(["check"])
-print(json.dumps({"native": [m for m in ("ctypes", "oomph_darwin") if m in sys.modules], "unsupported": unsupported,
-                  "backend": backend,
-                  "rc": rc, "log": oomph.LOG_DIR, "ledger": oomph.LEDGER_DIR, "state": oomph.STATE_DIR,
-                  "config": oomph.CONFIG_FILE, "mode": oomph.PATHS_HERE["ledger_mode"]}))
+print(json.dumps(dict(paths, native=[m for m in ("ctypes", "oomph_darwin") if m in sys.modules], unsupported=unsupported,
+                      backend=backend, rc=rc)))
 """
 xdg = tempfile.mkdtemp(prefix="oomph-xdg-")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -1842,8 +1846,10 @@ check(lx_.get("native") == [] and lx_.get("backend") == "oomph_linux" and lx_.ge
       "14.4G available of 16G" in r.stdout,
       "on Linux: oomph and oomphd import without native code; oomph_linux measures (a recorded Ubuntu here): %s"
       % ((r.stdout.strip().splitlines() or [""])[0][:80] or r.stderr.strip()[-200:]))
+shared_ = oomph.PATHS["linux"]["shared_ledger"]   # a Linux machine with a system install has it: the ledger is that one
 check(lx_.get("log") == "/var/log/oomph" and lx_.get("state") == os.path.join(xdg, "oomph") and
-      re.fullmatch(re.escape(os.path.join(xdg, "oomph", "ledger")) + r"/(m-[0-9a-f]{16}|local)", lx_.get("ledger", "")) and
+      (lx_.get("ledger") == shared_ if os.path.lexists(shared_) else
+       re.fullmatch(re.escape(os.path.join(xdg, "oomph", "ledger")) + r"/(m-[0-9a-f]{16}|local)", lx_.get("ledger", ""))) and
       lx_.get("config") == "/etc/oomph/config.json" and lx_.get("mode") == 0o700,
       "path table on Linux: logs, a per-user ledger per machine (0700), XDG state, /etc config (%s)" % lx_.get("ledger"))
 probe2 = "import sys; sys.path.insert(0, sys.argv[1]); import oomph, oomphd; oomph.main(['incidents']); " \
