@@ -763,10 +763,7 @@ struct PlusButton: View {
     }
 }
 
-struct PlusAnchorKey: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
-}
+struct PlusAnchorKey: FirstAnchorKey {}
 
 /// A text field, or in a render its look (a static render draws no AppKit field).
 struct ConnectField: View {

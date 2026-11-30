@@ -103,7 +103,7 @@ struct PopoverView: View {
                     let r = geo[anchor]
                     let w: CGFloat = 316
                     let left = min(max(8, r.midX - w + 28), geo.size.width - w - 8)
-                    aiCallout(arrowX: r.midX - left)
+                    aiCallout(arrowX: r.midX - left, width: w)
                         .frame(width: w)
                         .padding(.leading, left)
                         .padding(.bottom, geo.size.height - r.minY + 4)
@@ -122,7 +122,7 @@ struct PopoverView: View {
                         // a click anywhere outside the bubble closes it
                         Color.black.opacity(0.001)
                             .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { showTopApps = false } }
-                        focusCallout(arrowX: r.midX - left)
+                        focusCallout(arrowX: r.midX - left, width: w)
                             .frame(width: w)
                             .padding(.leading, left)
                             .padding(.top, r.maxY + 2)
@@ -774,7 +774,7 @@ struct PopoverView: View {
         let reserved = live.filter { $0.granted != nil }.reduce(0) { $0 + $1.gb }
         let rows = renderMode ? Array(live.prefix(14)) : live
         let aw: CGFloat = (min(120, max(40, 6.3 * CGFloat(rows.map { $0.amountsText(pool: tilePool).count }.max() ?? 0))))
-        return VStack(spacing: 0) {
+        return Callout(arrow: .bottom, arrowX: arrowX, width: width) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Reserved by agents").font(.system(size: 13, weight: .semibold))
@@ -789,16 +789,7 @@ struct PopoverView: View {
                     ForEach(rows) { reservationRow($0, now: now, amountsWidth: aw) }
                 }
             }
-            .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-            CalloutArrow()
-                .fill(.regularMaterial)
-                .overlay(CalloutArrow().stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-                .frame(width: 16, height: 8)
-                .offset(x: arrowX - width / 2)  // centre of the bubble
         }
-        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
     }
 
     /// "who · project" on a Linux tab once several accounts hold reservations there (03 §3.9 state 8).
@@ -835,12 +826,12 @@ struct PopoverView: View {
 
     /// The callout of a click on the focus shown alone: the biggest apps, or with the resources on the twelve
     /// biggest consumers of the focus (02 §3.4.1: by cores, by share of the GPU, by MB/s written).
-    @ViewBuilder func focusCallout(arrowX: CGFloat) -> some View {
+    @ViewBuilder func focusCallout(arrowX: CGFloat, width: CGFloat) -> some View {
         let focus = (store.selection(for: m).focus)
-        if focus == .memory { topAppsCallout(arrowX: arrowX) } else { consumersCallout(focus, arrowX: arrowX) }
+        if focus == .memory { topAppsCallout(arrowX: arrowX, width: width) } else { consumersCallout(focus, arrowX: arrowX, width: width) }
     }
 
-    func consumersCallout(_ r: Resource, arrowX: CGFloat) -> some View {
+    func consumersCallout(_ r: Resource, arrowX: CGFloat, width: CGFloat) -> some View {
         let c = m.current
         let full = c?.gpu?.v?.first?.src == "ioreport"
         let (rows, key): ([RateProc], KeyPath<RateProc, Double?>) = r == .cpu ? (c?.top_cpu?.v ?? [], \.cpu)
@@ -871,13 +862,7 @@ struct PopoverView: View {
             : r == .cpu ? "Cores an app keeps busy, all its processes together, over the last sample."
             : r == .gpu ? (full ? "Each app's share of the GPU at full speed." : "Each app's share of the time the GPU was busy, at any speed.")
             : "What each app wrote to disk, all its processes together, over the last sample."
-        return VStack(spacing: 0) {
-            CalloutArrow()
-                .fill(.regularMaterial)
-                .overlay(CalloutArrow().stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-                .frame(width: 16, height: 8)
-                .rotationEffect(.degrees(180))
-                .offset(x: arrowX - 160)
+        return Callout(arrow: .top, arrowX: arrowX, width: width) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title).font(.system(size: 13, weight: .semibold))
@@ -909,48 +894,27 @@ struct PopoverView: View {
                 if items.isEmpty { Text("No data yet").font(.system(size: 11)).foregroundStyle(.secondary) }
                 Text(note).font(.system(size: 9.5)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         }
-        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
     }
 
     /// State A's callout from the capsule (03 §3.9): the logger on the other machine stopped, and the command
     /// that starts it again there.
     func remedyCallout(_ r: (capsule: String, status: String, title: String, text: String, command: String), arrowX: CGFloat,
                        width: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            CalloutArrow()
-                .fill(.regularMaterial)
-                .overlay(CalloutArrow().stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-                .frame(width: 16, height: 8)
-                .rotationEffect(.degrees(180))
-                .offset(x: arrowX - width / 2)
+        Callout(arrow: .top, arrowX: arrowX, width: width, expand: true) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(r.title).font(.system(size: 12, weight: .semibold))
                 Text(r.text).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 commandRow(r.command)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         }
-        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
     }
 
-    func topAppsCallout(arrowX: CGFloat) -> some View {
+    func topAppsCallout(arrowX: CGFloat, width: CGFloat) -> some View {
         let gs = Array((m.current?.groups ?? []).prefix(12))
         let maxMB = Double(gs.first?.mb ?? 1)
         let total = Double(gs.reduce(0) { $0 + $1.mb }) / 1024
-        return VStack(spacing: 0) {
-            CalloutArrow()
-                .fill(.regularMaterial)
-                .overlay(CalloutArrow().stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-                .frame(width: 16, height: 8)
-                .rotationEffect(.degrees(180))
-                .offset(x: arrowX - 160)  // centre of a 320-wide bubble
+        return Callout(arrow: .top, arrowX: arrowX, width: width) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(m.isLinux ? LinuxTab.calloutTitle : "Biggest apps now").font(.system(size: 13, weight: .semibold))
@@ -986,11 +950,7 @@ struct PopoverView: View {
                 Text(m.isLinux ? LinuxTab.calloutFoot : "An app counts all its helper processes; sizes are physical footprints like Activity Monitor's Memory column.")
                     .font(.system(size: 9.5)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         }
-        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
     }
 
     var chart: some View {
@@ -1855,11 +1815,11 @@ struct PopoverView: View {
         }
     }
 
-    func aiCallout(arrowX: CGFloat) -> some View {
+    func aiCallout(arrowX: CGFloat, width: CGFloat) -> some View {
         // connected: the provider's tab is fixed, the fields are read-only, only Disconnect works
         let connected = store.aiConnected
         let busy = store.aiConnecting
-        return VStack(spacing: 0) {
+        return Callout(arrow: .bottom, arrowX: arrowX, width: width) {
             VStack(alignment: .leading, spacing: 10) {
                 aiCalloutHeader(connected: connected, busy: busy)
                 Picker("", selection: $draftProvider) {
@@ -1873,17 +1833,8 @@ struct PopoverView: View {
                 aiCalloutNote(connected: connected)
                 aiCalloutButtons(connected: connected, busy: busy)
             }
-            .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
 
-            CalloutArrow()
-                .fill(.regularMaterial)
-                .overlay(CalloutArrow().stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-                .frame(width: 16, height: 8)
-                .offset(x: arrowX - 158)  // centre of a 316-wide bubble is 158
         }
-        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
         .controlSize(.small)
     }
 
@@ -2092,21 +2043,20 @@ struct ClaudeBurst: Shape {
     }
 }
 
-struct MoreAnchorKey: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? = nil
+/// A view's frame handed up to the popup, the first one reported winning: where a callout hangs from (APP-B-4: five
+/// byte-identical keys before).
+protocol FirstAnchorKey: PreferenceKey where Value == Anchor<CGRect>? {}
+extension FirstAnchorKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
-struct TopAppAnchorKey: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
-}
+struct MoreAnchorKey: FirstAnchorKey {}
+
+struct TopAppAnchorKey: FirstAnchorKey {}
 
 /// Where a quiet machine's capsule is: its remedy's callout hangs from it (03 §3.9 state A).
-struct RemedyAnchorKey: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
-}
+struct RemedyAnchorKey: FirstAnchorKey {}
 
 /// The chart's time ranges as a segmented control drawn in SwiftUI. Every segment has a fixed
 /// width, so nothing gets re-measured: the native NSSegmentedControl re-measured itself right
@@ -2209,12 +2159,41 @@ struct TourSpotlight: Shape {
     }
 }
 
-struct StarAnchorKey: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
-}
+struct StarAnchorKey: FirstAnchorKey {}
 
 /// The little triangle under the AI callout, pointing down at the ✦ button.
+/// A callout's chrome (APP-B-4): the bubble (padding, material, hairline, shadow) and its arrow, at the top pointing up
+/// or at the bottom pointing down, centred on `arrowX` within a bubble of `width` (the frame the caller gives it:
+/// the arrow's offset is derived from it, never a literal). `expand`: the content takes the bubble's whole width.
+struct Callout<Content: View>: View {
+    enum Edge { case top, bottom }
+    let arrow: Edge
+    let arrowX: CGFloat
+    let width: CGFloat
+    var expand = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if arrow == .top { tip.rotationEffect(.degrees(180)).offset(x: arrowX - width / 2) }
+            content()
+                .padding(12)
+                .frame(maxWidth: expand ? .infinity : nil, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+            if arrow == .bottom { tip.offset(x: arrowX - width / 2) }
+        }
+        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+    }
+
+    var tip: some View {
+        CalloutArrow()
+            .fill(.regularMaterial)
+            .overlay(CalloutArrow().stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+            .frame(width: 16, height: 8)
+    }
+}
+
 struct CalloutArrow: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()
