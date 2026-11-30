@@ -648,18 +648,13 @@ final class Store: ObservableObject {
     // MARK: actions
     func runPrivileged(_ script: String, completion: @escaping (String?) -> Void) {
         guard let res = Bundle.main.resourcePath else { return }
-        let cmd = "'\(res)/\(script)'"
         busy = true
         DispatchQueue.global().async {
-            var err: NSDictionary?
-            let src = "do shell script \"\(cmd)\" with prompt \"\(brand) needs administrator rights to install or remove its memory-logging daemon.\" with administrator privileges"
-            let out = NSAppleScript(source: src)?.executeAndReturnError(&err)
+            let r = Admin.run([res + "/" + script],
+                              prompt: "\(brand) needs administrator rights to install or remove its memory-logging daemon.")
             DispatchQueue.main.async {
                 self.busy = false
-                if let e = err, (e[NSAppleScript.errorNumber] as? Int) != -128 {
-                    completion((e[NSAppleScript.errorMessage] as? String) ?? "failed")
-                } else { completion(nil) }
-                _ = out
+                if let e = r.error, !r.cancelled { completion(e) } else { completion(nil) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.local.refreshAll() }
             }
         }
@@ -1143,6 +1138,32 @@ final class Store: ObservableObject {
     var aiTooltip: String {
         let s = Int(Date().timeIntervalSince(aiStarted))
         return "\(aiProgress) · \(s / 60):" + String(format: "%02d", s % 60) + " · \(aiSummary)"
+    }
+}
+
+
+/// A command run as root behind the administrator prompt (APP-B-6 step 2: two hand-built AppleScripts before). Every
+/// argument goes to the shell as AppleScript's `quoted form of`, so no argument is ever read by it: a path with a
+/// quote or a space, a word from elsewhere, stays one argument.
+enum Admin {
+    /// An AppleScript string literal of `s`: its backslashes and double quotes escaped.
+    static func literal(_ s: String) -> String {
+        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    /// The script that runs `argv` (`admin`: behind the administrator prompt, with `prompt`).
+    static func script(_ argv: [String], prompt: String, admin: Bool = true) -> String {
+        let cmd = argv.map { "quoted form of " + literal($0) }.joined(separator: " & \" \" & ")
+        return "do shell script " + cmd + (admin ? " with prompt " + literal(prompt) + " with administrator privileges" : "")
+    }
+
+    /// Runs `argv` as root; blocks, so call it off the main thread. `out`: what it printed; `error`: AppleScript's
+    /// message when it failed, `cancelled` when the person closed the prompt (-128).
+    static func run(_ argv: [String], prompt: String) -> (out: String?, error: String?, cancelled: Bool) {
+        var err: NSDictionary?
+        let out = NSAppleScript(source: script(argv, prompt: prompt))?.executeAndReturnError(&err)
+        guard let e = err else { return (out?.stringValue, nil, false) }
+        return (nil, (e[NSAppleScript.errorMessage] as? String) ?? "failed", (e[NSAppleScript.errorNumber] as? Int) == -128)
     }
 }
 

@@ -206,7 +206,13 @@ enum ConnectInput {
 /// kept for 15 minutes after the last edit; Cancel, success and time discard it.
 @dynamicMemberLookup
 final class ConnectDraft: ObservableObject {
-    enum Step: String { case start, connecting, code, ssh, ask, paired, share }
+    enum Step: String {
+        case start, connecting, code, ssh, ask, paired, share
+        /// What "Try again" runs from this step (APP-B-7): Pair again from the code step, the ssh connection again
+        /// from its step, else the typed text again.
+        enum Retry { case pair, ssh, typed }
+        var retry: Retry { self == .code ? .pair : self == .ssh ? .ssh : .typed }
+    }
     /// Everything one pairing fills in (APP-B-7): reset() starts it over as a whole, so a field added later cannot
     /// leak into the next pairing as a hand-kept list let it. Read and set by name (draft.text, $draft.code).
     struct Fields {
@@ -707,19 +713,13 @@ extension Store {
         sharePaired = nil
         busy = true
         let words = args.map { w in w.range(of: #"^[a-z0-9-]+$"#, options: .regularExpression) != nil ? w : "" }
-        let cmd = "/usr/bin/python3 -I -B " + "'\(Store.installedCLI)' " + words.dropLast(a.isRevoke ? 1 : 0).joined(separator: " ")
-        let tail = a.isRevoke ? " & \" \" & quoted form of \"\(words.last ?? "")\"" : ""
         DispatchQueue.global().async {
-            var err: NSDictionary?
-            let src = "do shell script \"\(cmd)\"\(tail) with prompt \"\(a.prompt)\" with administrator privileges"
-            let out = NSAppleScript(source: src)?.executeAndReturnError(&err)
-            let text = out?.stringValue ?? ""
+            let r = Admin.run(["/usr/bin/python3", "-I", "-B", Store.installedCLI] + words, prompt: a.prompt)
+            let text = r.out ?? ""
             DispatchQueue.main.async {
                 self.busy = false
-                if let e = err {
-                    if (e[NSAppleScript.errorNumber] as? Int) != -128 {
-                        self.shareError = (e[NSAppleScript.errorMessage] as? String) ?? "failed"
-                    }
+                if let e = r.error {
+                    if !r.cancelled { self.shareError = e }
                 } else if case .on = a, let c = Store.parseCode(text, before: before) {
                     self.shareCode = c; self.shareWaiting = true; self.draft.touch()
                 } else if case .pair = a, let c = Store.parseCode(text, before: before) {
@@ -884,7 +884,13 @@ struct ConnectView: View {
                 HStack {
                     if draft.blocked { Button("Open Local Network settings") { Store.openLocalNetworkSettings() } }
                     Spacer()
-                    Button("Try again") { draft.step == .code ? store.pair() : draft.step == .ssh ? store.runAdd(code: nil) : store.connectTyped() }
+                    Button("Try again") {
+                        switch draft.step.retry {
+                        case .pair: store.pair()
+                        case .ssh: store.runAdd(code: nil)
+                        case .typed: store.connectTyped()
+                        }
+                    }
                 }
                 .controlSize(.small)
             }
