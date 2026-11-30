@@ -41,7 +41,23 @@ import oomph_view as V  # noqa: E402
 
 GROUPS = ("mapper", "invert", "color_index", "strip_top", "multires", "gaps", "calm_bands", "stack", "merge", "order",
           "hover", "selection", "capsule", "tiles", "agent", "rows", "band_stack", "band_top", "net_scale", "net_row",
-          "event")
+          "event", "mirror_gaps")
+# another machine's chart: what its coverage map says is no data, not received, gone or not connected (PARITY-5), on
+# tidy and untidy span lists alike (overlapping, unsorted, touching, empty), the link down and up
+NOW_MG = 1795180000.0
+MIRROR_GAPS = []
+for _nd, _have, _gone, _old in (
+        ([], [[NOW_MG - 7200, NOW_MG - 30]], [], None),
+        ([[NOW_MG - 5000, NOW_MG - 4000]], [[NOW_MG - 7200, NOW_MG - 3600], [NOW_MG - 1800, NOW_MG - 30]], [], NOW_MG - 9000),
+        ([[NOW_MG - 5000, NOW_MG - 4000], [NOW_MG - 4500, NOW_MG - 3000]], [[NOW_MG - 1800, NOW_MG - 30],
+                                                                          [NOW_MG - 7200, NOW_MG - 3600],
+                                                                          [NOW_MG - 3700, NOW_MG - 2500]],
+         [[NOW_MG - 9000, NOW_MG - 8000], [NOW_MG - 8500, NOW_MG - 7300]], NOW_MG - 9500),
+        ([], [[NOW_MG - 7200, NOW_MG - 5000], [NOW_MG - 5000, NOW_MG - 4000]], [[NOW_MG - 4500, NOW_MG - 600]], None),
+        ([], [], [], NOW_MG - 3600), ([], [], [], None),
+        ([[NOW_MG - 100, NOW_MG - 50]], [[NOW_MG - 600, NOW_MG - 200]], [[NOW_MG - 1000, NOW_MG - 900]], NOW_MG - 1200)):
+    for _down in (False, True):
+        MIRROR_GAPS.append({"no_data": _nd, "have": _have, "gone": _gone, "oldest": _old, "now": NOW_MG, "down": _down})
 # an events.jsonl line of every kind the app's ChartEvent reads (PARITY-4: oomph top's words are held to them)
 EVENTS = [
     {"kind": "pressure_change", "old": 1, "new": 4}, {"kind": "pressure_change", "old": 2, "new": 9},
@@ -69,6 +85,7 @@ def cases():
     ages = [0, 60, 300, 3600, 21600, 86400, 259200, 622080]
     v = {g: [] for g in GROUPS}
     v["event"] = [{"e": dict(e, t=1795180000.0)} for e in EVENTS]
+    v["mirror_gaps"] = [dict(c) for c in MIRROR_GAPS]
     for span in (86400.0, 21600.0, 3600.0, None):
         v["mapper"].append({"now": now, "first": first, "span": span, "t": [now - a for a in ages]})
     v["mapper"].append({"now": now, "first": now - 600, "span": None, "t": [now, now - 200, now - 400, now - 600]})
@@ -635,6 +652,12 @@ def python_answers(v):
     for c in v["event"]:
         ce = oomph_top.chart_event(c["e"])
         out["event"].append([ce.text, ce.alarming, ce.kills] if ce else None)
+    out["mirror_gaps"] = []
+    for c in v["mirror_gaps"]:
+        nd, holes = V.mirror_gaps([tuple(x) for x in c["no_data"]], [tuple(x) for x in c["have"]],
+                                  [tuple(x) for x in c["gone"]], c["oldest"], c["now"], c["down"])
+        out["mirror_gaps"].append(sorted([[a, b, "no_data"] for a, b in nd] + [[a, b, k] for a, b, k in holes],
+                                         key=lambda g: (g[0], g[1])))
     band_answers(v, out)
     return out
 

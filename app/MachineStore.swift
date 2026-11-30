@@ -374,32 +374,50 @@ final class MachineStore: ObservableObject {
     /// than a local chart's gap (the remote's logger vouches for its samples a little later).
     static func mirrorGaps(_ noData: [Gap], have: [(Double, Double)], gone: [(Double, Double)], oldest: Double?,
                            now: Double, down: Bool) -> [Gap] {
+        // every list sorted and merged first, then walked once (oomph_view.mirror_gaps; PARITY-5: nested loops over
+        // the lists as they came before, which agreed only on the engine's tidy sync.json)
+        let noData = merged(noData.map { ($0.from, $0.to) }), have = merged(have), gone = merged(gone)
         var out: [Gap] = []
-        for g in noData {
-            for (a, b) in have where b > g.from && a < g.to {
-                out.append(Gap(from: max(a, g.from), to: min(b, g.to), kind: .noData))
-            }
+        var i = 0, j = 0
+        while i < noData.count && j < have.count {
+            let a = max(noData[i].0, have[j].0), b = min(noData[i].1, have[j].1)
+            if b > a { out.append(Gap(from: a, to: b, kind: .noData)) }
+            if noData[i].1 < have[j].1 { i += 1 } else { j += 1 }
         }
-        guard let first = (have.first?.0).map({ min($0, gone.first?.0 ?? $0, oldest ?? $0) }) else {
-            return [Gap(from: oldest ?? now - 14 * 86400, to: now, kind: down ? .notConnected : .notReceived)]
+        guard let h0 = have.first?.0 else {
+            return out + [Gap(from: oldest ?? now - 14 * 86400, to: now, kind: down ? .notConnected : .notReceived)]
         }
-        var at = first
+        var at = min(h0, gone.first?.0 ?? h0, oldest ?? h0)
         var holes: [(Double, Double)] = []
         for (a, b) in have {
             if a > at { holes.append((at, a)) }
             at = max(at, b)
         }
         if now - at > (down ? 0 : Store.gapSeconds) { holes.append((at, now)) }
+        var k = 0
         for (a, b) in holes {
             var x = a
-            for (ga, gb) in gone where gb > x && ga < b {
+            while k < gone.count && gone[k].1 <= x { k += 1 }
+            while k < gone.count && gone[k].0 < b {
+                let (ga, gb) = gone[k]
                 if ga > x { out.append(Gap(from: x, to: ga, kind: .notReceived)) }
                 out.append(Gap(from: max(ga, x), to: min(gb, b), kind: .gone))
                 x = min(gb, b)
+                if gb > b { break }   // it reaches into the next hole
+                k += 1
             }
             if b > x { out.append(Gap(from: x, to: b, kind: down && b >= now - 1 ? .notConnected : .notReceived)) }
         }
-        return out.sorted { $0.from < $1.from }
+        return out.sorted { $0.from != $1.from ? $0.from < $1.from : $0.to < $1.to }
+    }
+
+    /// Spans sorted by start, overlapping and touching ones joined (oomph_view._merged).
+    static func merged(_ spans: [(Double, Double)]) -> [(Double, Double)] {
+        var out: [(Double, Double)] = []
+        for (a, b) in spans.sorted(by: { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }) {
+            if let last = out.last, a <= last.1 { out[out.count - 1].1 = max(last.1, b) } else { out.append((a, b)) }
+        }
+        return out
     }
 
     /// The events, or nil when the files haven't changed since the last load. On loadQueue only.

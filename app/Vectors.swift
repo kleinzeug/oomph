@@ -151,6 +151,18 @@ func chartVectors(_ path: String) -> Int32 {
         guard let e = ChartEvent((c["e"] as? [String: Any]) ?? [:]) else { return NSNull() }
         return [e.text, e.alarming, e.kills] as [Any]
     }
+    // another machine's chart: its coverage map's gaps and their kinds (PARITY-5: MachineStore.mirrorGaps)
+    out["mirror_gaps"] = cases("mirror_gaps").map { c -> [[Any]] in
+        func spans(_ x: Any?) -> [(Double, Double)] {
+            ((x as? [[NSNumber]]) ?? []).compactMap { $0.count == 2 ? ($0[0].doubleValue, $0[1].doubleValue) : nil }
+        }
+        let names: [GapKind: String] = [.noData: "no_data", .notReceived: "not_received", .notConnected: "not_connected",
+                                        .gone: "gone"]
+        let gaps = MachineStore.mirrorGaps(spans(c["no_data"]).map { Gap(from: $0.0, to: $0.1) }, have: spans(c["have"]),
+                                           gone: spans(c["gone"]), oldest: (c["oldest"] as? NSNumber)?.doubleValue,
+                                           now: num(c["now"]), down: (c["down"] as? Bool) ?? false)
+        return gaps.map { [$0.from, $0.to, names[$0.kind] ?? "?"] as [Any] }
+    }
     out["mapper"] = cases("mapper").map { c -> [Double] in
         let span = (c["span"] as? NSNumber)?.doubleValue
         let f = TimeAxis.mapper(now: num(c["now"]), first: num(c["first"]), lgRange: log10(span ?? 86400),
