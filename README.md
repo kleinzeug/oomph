@@ -344,6 +344,10 @@ process list. The reservation child reads the logger's folder its parent reads, 
 `used` is the one the logger counts. `oomph top` no longer grows by a few MB with every sample: since
 1.16.1 its plots kept up to 16 generations of the loaded days alive.
 
+1.16.3 changes no format. The logger starts nettop (ss on Linux) first thing in a sample, so its wait
+overlaps the rest of the sample: about 20 ms less a sample with internet traffic on. `OOMPH_CONFIG`
+names another root-owned configuration file to read (the tests point it at none).
+
 **Versions** come from git history, `git describe` style: the `v1.5.0` tag builds `1.5.0`,
 three commits later builds `1.5.0-3-g<sha>`, uncommitted changes add `-dirty`
 (`tools/version.sh`). The build stamps it into the app, the CLI and the logger.
