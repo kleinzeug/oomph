@@ -282,8 +282,7 @@ def _list(x):
 
 def readings(s):
     """What the frame shows of a sample."""
-    p = s.get("pressure")
-    pressure = {1: "Normal", 2: "Warning", 4: "Critical"}.get(p, "Normal") if isinstance(p, int) else "Normal"
+    pressure = _pressure(s)
     groups = [(str(x.get("name") or "?"), num_or(x.get("mb")) / 1024.0, int(num_or(x.get("n"), 1)))
               for x in _list(s.get("groups")) if isinstance(x, dict)]
     claude = []
@@ -678,6 +677,21 @@ def os_name():
     return "macOS %s" % v if v else os.uname().sysname
 
 
+def file_sig(path):
+    """(inode, size, mtime_ns) of `path`, never through a link in its last step; None when it is not there (TOP-6:
+    three copies, one of them following links)."""
+    try:
+        st = os.stat(path, follow_symlinks=False)
+        return (st.st_ino, st.st_size, st.st_mtime_ns)
+    except OSError:
+        return None
+
+
+def logger_silent(t, interval, now):
+    """Has a logger whose last sample is from `t` gone silent: more than three intervals and 15 s (TOP-6)?"""
+    return now - t > 3 * interval + 15
+
+
 def logger_state(s, now):
     """(logger, logger_t, interval) of a current sample: "off" without one, "silent" (since logger_t) once it is more
     than three intervals and 15 s old, else "ok" (TOP-1: the rule was written out in each pipeline)."""
@@ -685,7 +699,7 @@ def logger_state(s, now):
         return "off", None, 30
     d = s.get("daemon") if isinstance(s.get("daemon"), dict) else {}
     interval = num_or(d.get("interval"), 30) or 30
-    return ("silent", s["t"], interval) if now - s["t"] > 3 * interval + 15 else ("ok", None, interval)
+    return ("silent", s["t"], interval) if logger_silent(s["t"], interval, now) else ("ok", None, interval)
 
 
 def load_model(span="24h", now=None, log_dir=None, live=True, rv=None):
@@ -973,11 +987,7 @@ class Feed:
         self.pts_v, self.last_t = 0, None   # the points' version (a frame's cache key), the newest sample's time
 
     def _sig(self, path):
-        try:
-            st = os.stat(path, follow_symlinks=False)
-            return (st.st_ino, st.st_size, st.st_mtime_ns)
-        except OSError:
-            return None
+        return file_sig(path)
 
     def _changed(self, key, path):
         sig = self._sig(path)
@@ -1143,6 +1153,7 @@ def read_book(base, S):
 
 
 def _pressure(s):
+    """A sample's pressure as the frame names it (TOP-6: the map was written twice); PRESSURE_WORD is the events'."""
     p = s.get("pressure")
     return {1: "Normal", 2: "Warning", 4: "Critical"}.get(p, "Normal") if isinstance(p, int) else "Normal"
 
@@ -1155,7 +1166,7 @@ def cur_summary(c, now):
     d = c.get("daemon") if isinstance(c.get("daemon"), dict) else {}
     interval = num_or(d.get("interval"), 30) or 30
     inc = d.get("incident")
-    return dict(pressure=_pressure(c), t=float(c["t"]), interval=interval, silent=now - c["t"] > 3 * interval + 15,
+    return dict(pressure=_pressure(c), t=float(c["t"]), interval=interval, silent=logger_silent(c["t"], interval, now),
                 incident=inc if isinstance(inc, str) and inc else None)
 
 
@@ -1173,11 +1184,7 @@ class Machines:
         self.alive = {}
 
     def _sig(self, path):
-        try:
-            st = os.stat(path, follow_symlinks=False)
-            return (st.st_ino, st.st_size, st.st_mtime_ns)
-        except OSError:
-            return None
+        return file_sig(path)
 
     def hide(self, mid, at=None):
         """A forget sent from here: no tab for it until machines.json says so or HIDE_S passed without it."""
@@ -1539,13 +1546,9 @@ class Source(threading.Thread):
         if M is not None:
             tabs_changed = M.refresh(wall)
             p = os.path.join(self.log_dir, "current.json")
-            try:
-                st = os.stat(p)
-                sig = (st.st_ino, st.st_size, st.st_mtime_ns)
-            except OSError:
-                sig = None
+            sig = file_sig(p)
             if sig != self.local_sig or (self.local_cur and not self.local_cur["silent"] and
-                                         wall - self.local_cur["t"] > 3 * self.local_cur["interval"] + 15):
+                                         logger_silent(self.local_cur["t"], self.local_cur["interval"], wall)):
                 self.local_sig, self.local_cur = sig, cur_summary(_current(self.log_dir), wall)
                 tabs_changed = True
         tabs = M.tabs() if M is not None else []
@@ -3221,11 +3224,8 @@ class App:
     def copy(self, inc):
         """y: the path of the incident's report (of its folder while it is open)."""
         text = inc.get("report") or inc.get("dir")
-        if not text:
-            return
-        tool = _clip_tool() if not self.readonly and not os.environ.get("SSH_CONNECTION") else None
-        if not (tool and self.spawn(tool, "copy", text)):
-            self.osc52(text)
+        if text:
+            self.clip(text)
 
     def report(self, inc):
         """o: the incident's report, or with nothing selected the report for the span on screen; where
