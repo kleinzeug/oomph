@@ -13,6 +13,20 @@ three commits later builds `1.5.0-3-g<sha>`, and uncommitted changes add `-dirty
 minors refuse loudly instead of guessing. Install the same minor on every machine you use
 together.
 
+## 1.16.5
+
+No format change.
+
+- **Upgrade offers only releases:** the newest commit on `main` with a `v*` tag. A docs commit
+  after a release is never offered, an app built from one counts as up to date, and the
+  changelog in the Upgrade dialog lists releases only. (Apps before 1.16.5 still offer
+  `main`'s newest commit, so the first upgrade to 1.16.5 can show a docs commit's version.)
+- A command that ends before oomph's hello reaches it (ssh refusing a login) is reported as
+  such, with its last line of stderr, not as a dropped connection.
+- The README is short, with screenshots and diagrams; the details moved to `guide/`.
+- CI runs nothing for a change to the docs alone; two tests that read the screen or a log too
+  early on a slow runner wait for what they check.
+
 ## 1.16.4
 
 No code. The first release under the rule that `main` is the release branch

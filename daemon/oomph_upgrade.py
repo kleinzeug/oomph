@@ -1,13 +1,14 @@
 """Upgrading oomph from its GitHub repository: check, changelog, build.
 
     oomph upgrade tools [--json]      are git, swiftc, the macOS SDK and codesign available?
-    oomph upgrade check [--json]      fetch main; is there a newer version than this one?
-    oomph upgrade log [--json]        the changelog of main (each commit is a release)
-    oomph upgrade build [--out DIR]   build the newest main into DIR (progress as JSON lines)
+    oomph upgrade check [--json]      fetch main; is there a newer release than this one?
+    oomph upgrade log [--json]        the changelog: the releases on main, newest first
+    oomph upgrade build [--out DIR]   build the newest release into DIR (progress as JSON lines)
 
 The source lives in ~/Library/Application Support/oomph/src: a clone with the full history,
-so `git describe` versions and the whole changelog are available. Every commit on main is a
-release; versions come from `git describe` over `v*` tags (tools/version.sh). Building runs
+so `git describe` versions and the whole changelog are available. A release is a commit on
+main with a `v*` tag; a commit after it (docs go straight onto main) is not offered. Versions
+come from `git describe` over `v*` tags (tools/version.sh). Building runs
 the repository's own build-app.sh into a staging folder; the menu-bar app swaps the result
 in and relaunches. Nothing here needs root; the logger update after an upgrade is the app's
 existing Update step. OOMPH_REPO overrides the repository URL (tests use a local one).
@@ -96,6 +97,19 @@ def sync():
     return git("rev-parse", "origin/main")
 
 
+def release(head):
+    """The newest release on main: the latest first-parent commit of `head` with a `v*` tag, so that a
+    commit after it (docs go straight onto main) is never offered; `head` itself where main has no tag."""
+    tag = git("describe", "--tags", "--match", "v*", "--abbrev=0", "--first-parent", head, check=False)
+    return git("rev-parse", tag + "^{commit}") if tag else head
+
+
+def _releases_between(a, b):
+    """How many releases (tagged first-parent commits) lie after `a` up to `b`."""
+    out = git("log", "--first-parent", "--decorate-refs=refs/tags/v*", "--format=%D", "%s..%s" % (a, b), check=False)
+    return sum(1 for ln in out.splitlines() if "tag: v" in ln)
+
+
 def _known(commit):
     """Is this commit in the clone (it isn't after a rewrite of main, or for a foreign build)?"""
     return bool(commit) and subprocess.run(["/usr/bin/xcrun", "git", "-C", SRC, "cat-file", "-e", commit + "^{commit}"],
@@ -110,12 +124,12 @@ def _is_ancestor(a, b):
 def check(current=None, commit=None):
     current = current or oomph.VERSION
     commit = commit if commit is not None else oomph.COMMIT
-    head = sync()
+    head = release(sync())
     available = describe(head)
     if commit and head.startswith(commit[:12]):
         newer, behind = False, 0
     elif commit and _known(commit) and _is_ancestor(commit, head):
-        newer, behind = True, int(git("rev-list", "--count", "--first-parent", "%s..%s" % (commit, head)) or 0)
+        newer, behind = True, _releases_between(commit, head)
     elif commit and _known(commit) and _is_ancestor(head, commit):
         newer, behind = False, 0  # this build is ahead of main (a local build)
     else:  # unknown or rewritten history: compare the version numbers
@@ -125,9 +139,11 @@ def check(current=None, commit=None):
 
 
 def log(limit=60, commit=None):
-    """main's first-parent history, newest first, each entry a release with its version."""
+    """The releases on main (its first-parent commits with a `v*` tag), newest first, with their versions."""
     commit = commit if commit is not None else oomph.COMMIT
-    head = git("rev-parse", "origin/main")
+    main = git("rev-parse", "origin/main")
+    head = release(main)
+    tagged = head != main or bool(git("tag", "--points-at", head, "--list", "v*", check=False))
     by_commit = bool(commit) and _known(commit) and _is_ancestor(commit, head)
     new = set(git("rev-list", "--first-parent", "%s..%s" % (commit, head)).split()) if by_commit else set()
     cur = parse_version(oomph.VERSION)
@@ -142,6 +158,8 @@ def log(limit=60, commit=None):
     out = []
     for (sha, date, subject, body), d in zip(recs, vs):
         v = oomph.version_of_describe(d.strip())
+        if tagged and not re.fullmatch(r"\d+\.\d+\.\d+", v):
+            continue  # a commit between releases (docs): not a release of its own
         if by_commit:
             status = "new" if sha in new else ("installed" if sha == commit else "older")
         else:
@@ -156,10 +174,10 @@ def emit(**kw):
 
 
 def build(out=STAGING):
-    """Check out origin/main and run its build-app.sh into `out`; returns the built app's path."""
+    """Check out the newest release and run its build-app.sh into `out`; returns the built app's path."""
     emit(progress="Checking out the newest version")
-    sync()
-    git("checkout", "--quiet", "--force", "--detach", "origin/main")
+    target = release(sync())
+    git("checkout", "--quiet", "--force", "--detach", target)
     git("clean", "-q", "-f", "-d", "-x")
     version = describe("HEAD")
     shutil.rmtree(out, ignore_errors=True)

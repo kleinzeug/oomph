@@ -13,7 +13,7 @@
   oomph alert --test | --run-hooks  Linux: run the scripts in /etc/oomph/alert.d with a test record; what
                                     oomph-alert.service runs for each incident the logger opens, kills in, closes
   oomph html [--last 24h | --since ISO [--until ISO]] [-o FILE] [--open]
-  oomph upgrade tools|check|log|build [--json]   upgrade from GitHub (each commit on main is a release)
+  oomph upgrade tools|check|log|build [--json]   upgrade from GitHub (the releases tagged on main)
   oomph ai-report [--provider claude|openai|ollama] [--model M] [--base-url URL] [--last 24h] [--open]
                                      a model investigates the logs and writes an analysis on top of the
                                      report (token in OOMPH_AI_TOKEN / ANTHROPIC_API_KEY / OPENAI_API_KEY)

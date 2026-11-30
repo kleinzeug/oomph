@@ -3,10 +3,14 @@ name: Build
 # Proves the README's promise: a fresh clone builds with one command, and the
 # daemon + CLI work end to end (unprivileged) on a stock macOS runner.
 on:
+  # A change to the docs alone runs nothing: no test reads these files (CONTRIBUTING.md is not among them,
+  # the self-test reads its module list). Path filters are not applied to tag pushes, so a release always runs.
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore: ["README.md", "CHANGELOG.md", "DESIGN.md", "LICENSE", "guide/**", "docs/**", "refactor/**"]
   pull_request:
+    paths-ignore: ["README.md", "CHANGELOG.md", "DESIGN.md", "LICENSE", "guide/**", "docs/**", "refactor/**"]
   workflow_dispatch:
 
 concurrency:

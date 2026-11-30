@@ -564,9 +564,18 @@ class Link:
         time sent, time answered)."""
         t0 = time.time()
         self.cn = os.urandom(16)
-        rid = self.send("hello", {"proto": list(net.PROTO), "client": {"app": oomph.CMD, "version": oomph.VERSION,
-                                                                       "os": sys.platform},
-                                  "nonce": base64.b64encode(self.cn).decode()})
+        try:
+            rid = self.send("hello", {"proto": list(net.PROTO), "client": {"app": oomph.CMD, "version": oomph.VERSION,
+                                                                           "os": sys.platform},
+                                      "nonce": base64.b64encode(self.cn).decode()})
+        except SyncError as e:
+            # the command ended before hello reached it (ssh refused the login, a host it can't resolve): the
+            # same answer as a command that ends before it answers, not a dropped connection
+            if e.code != "closed" or self.p is None:
+                raise
+            self.exit_status(1.0)
+            raise SyncError("not_oomph", "nothing there speaks the protocol (it ended before hello)%s"
+                            % self.stderr_tail())
         skipped, lines, first = 0, 0, None
         deadline = time.monotonic() + HELLO_TIMEOUT_S
         self.lines.cap = NOISE[0]
@@ -2413,7 +2422,7 @@ def cmd_remote(args):
                                   "counts": counts, "new": new}))
             else:
                 print("Added %s (%s, %s): %d samples, %d incidents, %d live reservations mirrored. Follow it live: "
-                      "oomph remote sync (the app's tabs: defaults write local.oomph.menubar machinesUI -bool YES)"
+                      "oomph remote sync, or its tab in the app"
                       % (net.clean(str(label(e)), 64), e["transport"], show_target(e), counts["samples"],
                          counts["incidents"], counts["leases"]))
                 if e.get("os") not in (None, "macos", "linux"):  # the systems the app can label (1.13.3: Linux)
