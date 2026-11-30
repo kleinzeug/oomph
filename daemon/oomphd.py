@@ -215,6 +215,33 @@ class LedgerWorker:
         self.event("daemon_error", where="ledger", error=str(msg)[:300], **extra)
 
 
+class Flips:
+    """A level that flips (LOGGER-10: pressure's and the thermal level's batching were written out twice): a change
+    after a quiet FLAP_WINDOW is told at once (change() answers True); closer ones are counted into one batch
+    ({since, flips, last} and what `start` adds), told when it settles or every FLAP_REPORT_EVERY (due())."""
+
+    def __init__(self):
+        self.batch, self.last_event = None, 0
+
+    def change(self, t, start):
+        if self.batch is None and t - self.last_event > FLAP_WINDOW:
+            self.last_event = t
+            return True
+        if self.batch is None:
+            self.batch = dict(start(), since=t, flips=0)
+        self.batch["flips"] += 1
+        self.batch["last"] = t
+        return False
+
+    def due(self, t):
+        """The batch to tell now (and forget), else None."""
+        b = self.batch
+        if b and (t - b["last"] > FLAP_WINDOW or t - b["since"] >= FLAP_REPORT_EVERY):
+            self.batch, self.last_event = None, t
+            return b
+        return None
+
+
 def ledger_kept_to_group():
     """Linux: the machine's ledger kept to a group (doctor's way: no access for others). Its purposes and
     projects then stay out of the samples, which every local account can read."""
@@ -241,8 +268,7 @@ class Daemon:
         self.prev_t = None
         self.prev_pressure = None
         self.prev_up = None
-        self.flap = None
-        self.last_pr_event = 0
+        self.pr_flips = Flips()     # pressure changes, batched while they flap
         self.unowned_since = None
         self.unowned_flagged = False
         self.swap_hist = []
@@ -261,8 +287,8 @@ class Daemon:
         self.full_off = None  # why it is missing although switched on: "missing" (no helper), "failed"
         self.soft_at = {}  # where -> when a failed reading was last reported
         self.clamp_told = False
-        self.prev_therm = self.therm_batch = None
-        self.last_therm_event = 0
+        self.prev_therm = None
+        self.therm_flips = Flips()  # the thermal level's changes, batched as pressure's
         self.sat_since, self.sat_on, self.last_sat = None, False, -1e18
         self.sat_last, self.sat_n = 0.0, 0  # the last sample with a busy figure, while the cores are busy
         self.disk_low_at = {}      # pool id -> when its disk_low was last told
@@ -873,23 +899,19 @@ class Daemon:
         pr = s["pressure"]
         self.pressure_now = pr if isinstance(pr, int) else 0
         if self.prev_pressure is not None and pr != self.prev_pressure:
-            if self.flap is None and t - self.last_pr_event > FLAP_WINDOW:
+            prev = self.prev_pressure
+            if self.pr_flips.change(t, lambda: {"levels": {prev}}):
                 self.event("pressure_change", old=self.prev_pressure, new=pr,
                            swap_used_gb=s["swap_used_gb"], disk_free_gb=s["disk_free_gb"],
                            idle_s=s["away"]["idle_s"])
-                self.last_pr_event = t
-            else:  # flapping: count it, report once it settles (or every 15 min)
-                f = self.flap = self.flap or {"since": t, "flips": 0, "levels": {self.prev_pressure}}
-                f["flips"] += 1
-                f["levels"].add(pr)
-                f["last"] = t
+            else:  # flapping: counted, reported once it settles (or every 15 min)
+                self.pr_flips.batch["levels"].add(pr)
         self.prev_pressure = pr
-        if self.flap and (t - self.flap["last"] > FLAP_WINDOW or t - self.flap["since"] >= FLAP_REPORT_EVERY):
-            f, self.flap = self.flap, None
+        f = self.pr_flips.due(t)
+        if f:
             self.event("pressure_flapping", since=now_iso(f["since"]), flips=f["flips"],
                        levels=[oomph.PRESSURE.get(x, x) for x in sorted(f["levels"])],
                        now=oomph.PRESSURE.get(pr, pr), swap_used_gb=s["swap_used_gb"])
-            self.last_pr_event = t
 
         self.swap_hist = [(tt, v) for tt, v in self.swap_hist if t - tt <= 60] + [(t, s["swap_used_gb"])]
         swap_jump = s["swap_used_gb"] - min(v for _, v in self.swap_hist) > 0.5
@@ -981,18 +1003,13 @@ class Daemon:
         th = cpu.get("therm")
         if isinstance(th, int) and not isinstance(th, bool):
             if self.prev_therm is not None and th != self.prev_therm:
-                if self.therm_batch is None and t - self.last_therm_event > FLAP_WINDOW:
+                old = self.prev_therm
+                if self.therm_flips.change(t, lambda: {"old": old}):
                     self.event("thermal", old=self.prev_therm, new=th, busy=busy)
-                    self.last_therm_event = t
-                else:
-                    b = self.therm_batch = self.therm_batch or {"old": self.prev_therm, "flips": 0, "since": t}
-                    b["flips"], b["last"] = b["flips"] + 1, t
             self.prev_therm = th
-            b = self.therm_batch
-            if b and (t - b["last"] > FLAP_WINDOW or t - b["since"] >= FLAP_REPORT_EVERY):
-                self.therm_batch = None
+            b = self.therm_flips.due(t)
+            if b:
                 self.event("thermal", old=b["old"], new=th, busy=busy, flips=b["flips"])
-                self.last_therm_event = t
         ok = isinstance(busy, (int, float)) and not isinstance(busy, bool) and isinstance(n, int) and n > 0
         if self.sat_since is not None and (not ok or t - self.sat_last > CPU_SAT_GAP):
             if self.sat_on:     # a sleep or a logger gap (no rates after one) ends the episode where it was last seen
