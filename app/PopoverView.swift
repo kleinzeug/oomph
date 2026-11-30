@@ -1574,23 +1574,8 @@ struct PopoverView: View {
             if let e = store.buildError {
                 Text(e).font(.system(size: 11)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-            } else {
-                ProgressView(value: nil as Double?).progressViewStyle(.linear)
-                Text(store.buildProgress).font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(store.buildLines.enumerated()), id: \.offset) { i, l in
-                            Text(l).font(.system(size: 9.5, design: .monospaced)).foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading).id(i)
-                        }
-                    }.padding(6)
-                }
-                .frame(height: 110)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
-                .onChange(of: store.buildLines.count) { _, n in if n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) } }
-            }
+            BuildOutput(log: store.buildLog, failed: store.buildError != nil)
             Text("When it's built, \(brand) replaces itself, restarts and updates the logger (one password prompt).")
                 .font(.system(size: 10)).foregroundStyle(.tertiary)
         }
@@ -2221,4 +2206,30 @@ struct AIConnectCallout: View {
         .controlSize(.small)
     }
 
+}
+
+/// The build drawer's step and log (APP-A-6): it observes the build's own BuildLog, so a line redraws this alone.
+struct BuildOutput: View {
+    @ObservedObject var log: BuildLog
+    let failed: Bool
+
+    var body: some View {
+        if !failed {
+            ProgressView(value: nil as Double?).progressViewStyle(.linear)
+            Text(log.progress).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(log.lines.enumerated()), id: \.offset) { i, l in
+                        Text(l).font(.system(size: 9.5, design: .monospaced)).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).id(i)
+                    }
+                }.padding(6)
+            }
+            .frame(height: 110)
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+            .onChange(of: log.lines.count) { _, n in if n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) } }
+        }
+    }
 }

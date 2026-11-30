@@ -5,6 +5,12 @@ import Network
 import Security
 import SwiftUI
 
+/// What the app's build says while it runs: its step and its last 400 lines.
+final class BuildLog: ObservableObject {
+    @Published var progress = ""
+    @Published var lines: [String] = []
+}
+
 final class Store: ObservableObject {
     /// The chart's range in seconds; .infinity = all history on a log time axis.
     /// Remembered across launches and upgrades (1.15.5): "1h", "6h", "24h" or "all"; a render keeps 24 h.
@@ -479,8 +485,9 @@ final class Store: ObservableObject {
     private var flagsMonitor: Any?
     @Published var loadingChangelog = false
     @Published var building = false
-    @Published var buildProgress = ""
-    @Published var buildLines: [String] = []
+    /// The build's progress and output (APP-A-6): their own observable, so each of up to 400 lines redraws the
+    /// drawer's log, not the popup.
+    let buildLog = BuildLog()
     @Published var buildError: String?
     @Published var buildVersion = ""
     @Published var alertText: String?
@@ -849,10 +856,10 @@ final class Store: ObservableObject {
         showChangelog = false
         building = true
         buildError = nil
-        buildLines = []
+        buildLog.lines = []
         buildCancelled = false
         buildVersion = availableVersion
-        buildProgress = "Starting"
+        buildLog.progress = "Starting"
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         p.arguments = ["-I", "-B", cliPath, "upgrade", "build"]
@@ -872,13 +879,13 @@ final class Store: ObservableObject {
                 let text = String(data: line, encoding: .utf8) ?? ""
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    guard let j else { self.buildLines.append(text); return }
-                    if let m = j["progress"] as? String { self.buildProgress = m }
+                    guard let j else { self.buildLog.lines.append(text); return }
+                    if let m = j["progress"] as? String { self.buildLog.progress = m }
                     if let v = j["version"] as? String { self.buildVersion = v }
-                    if let l = j["line"] as? String { self.buildLines.append(l) }
+                    if let l = j["line"] as? String { self.buildLog.lines.append(l) }
                     if let e = j["error"] as? String { self.buildError = e }
                     if let a = j["done"] as? String { builtApp = a }
-                    if self.buildLines.count > 400 { self.buildLines.removeFirst(self.buildLines.count - 400) }
+                    if self.buildLog.lines.count > 400 { self.buildLog.lines.removeFirst(self.buildLog.lines.count - 400) }
                 }
             }
         }
@@ -909,7 +916,7 @@ final class Store: ObservableObject {
     /// Swap the freshly built app in for this one and relaunch it; the new copy closes this one
     /// and goes straight on to the logger update.
     func installUpgrade(_ staged: String) {
-        buildProgress = "Replacing the app"
+        buildLog.progress = "Replacing the app"
         let fm = FileManager.default
         let current = Bundle.main.bundleURL
         let backup = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/oomph/previous.app")
@@ -924,7 +931,7 @@ final class Store: ObservableObject {
             buildError = "Couldn't replace \(current.path): \(error.localizedDescription)"
             return
         }
-        buildProgress = "Relaunching"
+        buildLog.progress = "Relaunching"
         defaults.removeObject(forKey: "upgradeAvailable")
         defaults.removeObject(forKey: "upgradeAvailableCommit")
         let cfg = NSWorkspace.OpenConfiguration()

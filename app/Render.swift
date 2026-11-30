@@ -68,8 +68,8 @@ func renderPopup(to path: String, dark: Bool, ai: String = "", mirror: String? =
         store.showChangelog = true
     }
     if ai == "build" {
-        store.building = true; store.buildVersion = "1.5.0"; store.buildProgress = "Compiling \(brand) 1.5.0"
-        store.buildLines = ["==> Compiling \(brand) 1.5.0", "app/oomph.swift:42: note: building for macOS 14"]
+        store.building = true; store.buildVersion = "1.5.0"; store.buildLog.progress = "Compiling \(brand) 1.5.0"
+        store.buildLog.lines = ["==> Compiling \(brand) 1.5.0", "app/oomph.swift:42: note: building for macOS 14"]
     }
     // `--ai tour:N` draws step N of the guided tour (1-based), on the selected tab (a Linux tab's in its words, L3)
     let tour = ai.hasPrefix("tour:") ? Int(ai.dropFirst(5)).map { $0 - 1 } : nil
