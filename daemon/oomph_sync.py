@@ -33,7 +33,6 @@ import json
 import math
 import os
 import re
-import secrets
 import select
 import signal
 import socket
@@ -303,21 +302,7 @@ class Mirror:
                 was = 0
             if self.size() - was + len(data) > MIRROR_CAP:
                 raise SyncError("mirror_full", "the mirror would pass %d MB" % (MIRROR_CAP >> 20))
-            tmp = ".%s.%s.tmp" % (name, secrets.token_hex(8))
-            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=fd)
-            try:
-                try:
-                    os.fchmod(out, 0o644)
-                    net.write_all(out, data)
-                finally:
-                    os.close(out)
-                os.rename(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
-            except BaseException:
-                try:
-                    os.unlink(tmp, dir_fd=fd)
-                except OSError:
-                    pass
-                raise
+            oomph.replace_at(fd, name, data, mode=0o644)   # (MACHINES-7: the one atomic writer; the cap is this one's)
         finally:
             os.close(fd)
         self.written += len(data)
@@ -1145,16 +1130,9 @@ def ssh_argv(host, user=None, port=None):
 # ------------------------------------------------------------------ the known machines (roadmap 01 §5.6)
 def _put(d, name, data, mode):
     """A file of a directory of this user's, by a fresh temporary file renamed over its name."""
-    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    fd = oomph.dir_fd(d)
     try:
-        tmp = ".%s.%s.tmp" % (name, secrets.token_hex(8))
-        out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=fd)
-        try:
-            os.fchmod(out, mode)
-            net.write_all(out, data)
-        finally:
-            os.close(out)
-        os.rename(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+        oomph.replace_at(fd, name, data, mode=mode)
     finally:
         os.close(fd)
 

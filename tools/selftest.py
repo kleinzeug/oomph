@@ -1332,6 +1332,27 @@ _mt = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.in
 check(_mt.returncode == 0 and _mt.stdout.strip() == "[]", "oomph top's machine tabs load neither oomph_sync nor "
       "oomph_net (%s%s)" % (_mt.stdout.strip(), _mt.stderr.strip()[-200:]))
 
+# MACHINES-7: one atomic writer: a failed write leaves no temporary file; the logger's write_atomic neither writes
+# through a link planted at its old fixed temporary name nor is blocked by a leftover one
+_aw = tempfile.mkdtemp(prefix="oomph-aw-")
+_awfd = oomph.dir_fd(_aw)
+try:
+    oomph.replace_at(_awfd, "f.json", "text, not bytes", mode=0o644)
+    _raised = False
+except TypeError:
+    _raised = True
+_victim = os.path.join(_aw, "victim")
+open(_victim, "w").write("keep")
+os.symlink(_victim, os.path.join(_aw, "cur.json.tmp"))
+oomph_measure.write_atomic(os.path.join(_aw, "cur.json"), '{"a": 1}')
+oomph.replace_path(os.path.join(_aw, "cur.json"), b'{"a": 2}', mode=0o640)
+check(_raised and not [n for n in os.listdir(_aw) if n.endswith(".tmp") and n != "cur.json.tmp"]
+      and open(_victim).read() == "keep" and open(os.path.join(_aw, "cur.json")).read() == '{"a": 2}'
+      and stat.S_IMODE(os.stat(os.path.join(_aw, "cur.json")).st_mode) == 0o640,
+      "the atomic writer (MACHINES-7): a failed write leaves no temporary file, a link at the old fixed name is not "
+      "written through, the mode is the caller's (%s)" % sorted(os.listdir(_aw)))
+os.close(_awfd)
+
 # LOGGER-8: one bounded child reader for both backends; each keeps its policy, and the modes hold on every system
 import oomph_proc  # noqa: E402
 _w, _rc = [], []

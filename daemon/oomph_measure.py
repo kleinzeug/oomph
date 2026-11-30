@@ -730,11 +730,9 @@ def measure(window=0.25, procs=None):
 
 
 def write_atomic(path, text):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        f.write(text)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+    """`text` into `path`, 0644, by oomph.replace_path (MACHINES-7: a fixed `.tmp` name before, opened through any
+    link, and left behind by a crash so that it could block the next write)."""
+    oomph.replace_path(path, text.encode("utf-8"), mode=0o644)
 
 
 def cpu_pool_block(cpu, leases, prev_others=None):

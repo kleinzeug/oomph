@@ -1456,14 +1456,7 @@ def _write_root_file(d, name, data, mode, owner):
         st = os.fstat(dfd)
         if st.st_uid != owner or st.st_mode & 0o022:
             raise ShareError("%s is not root's alone" % d)
-        tmp = ".%s.%s.tmp" % (name, secrets.token_hex(8))
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
-        try:
-            os.fchmod(fd, mode)
-            write_all(fd, data)
-        finally:
-            os.close(fd)
-        os.rename(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+        oomph.replace_at(dfd, name, data, mode=mode)
     finally:
         os.close(dfd)
 
@@ -1504,14 +1497,7 @@ class RunDir:
     def write(self, name, obj, mode=0o600, sub=""):
         fd = self._fd(sub)
         try:
-            tmp = ".%s.%s.tmp" % (name, secrets.token_hex(8))
-            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=fd)
-            try:
-                os.fchmod(out, mode)
-                write_all(out, dumps(obj) + b"\n")
-            finally:
-                os.close(out)
-            os.rename(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+            oomph.replace_at(fd, name, dumps(obj) + b"\n", mode=mode)
         finally:
             os.close(fd)
 

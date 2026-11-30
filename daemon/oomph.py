@@ -3482,16 +3482,23 @@ def _token_hex(n):
     return os.urandom(n).hex()
 
 
-def _replace(dfd, name, data):
-    """Write `name` in the ledger directory without opening any file that is already there: a
-    temporary file with a random name, created exclusively (a link or file planted under that
-    name makes it fail instead of being written through), made 0666 on its descriptor, then
-    renamed over `name` — which replaces whatever had the name, link or not."""
-    tmp = "%s.%s.tmp" % (name, _token_hex(8))
+def dir_fd(path):
+    """A descriptor of the directory `path`, its last component never followed if it is a link."""
+    return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+
+
+def replace_at(dfd, name, data, *, mode, dot=True):
+    """Write `name` in the directory `dfd` without opening any file that is already there (MACHINES-7: the one atomic
+    writer): a temporary file with a random name, created exclusively and never through a link (a link or file planted
+    under that name makes it fail instead of being written through), made `mode` on its descriptor, then renamed over
+    `name`, which replaces whatever had the name, link or not. The temporary file goes on any failure, so a full disk
+    or an interrupted write leaves nothing behind. `dot`: its name starts with a dot (the shared ledger folder's do
+    not, as every version since 1.8.4 names them)."""
+    tmp = "%s%s.%s.tmp" % ("." if dot else "", name, _token_hex(8))
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
     try:
         try:
-            os.fchmod(fd, 0o666)  # shared by every user
+            os.fchmod(fd, mode)
             view = memoryview(data)
             while view:
                 view = view[os.write(fd, view):]
@@ -3504,6 +3511,20 @@ def _replace(dfd, name, data):
         except OSError:
             pass
         raise
+
+
+def replace_path(path, data, *, mode):
+    """replace_at for a path: its directory opened without following its last component."""
+    dfd = dir_fd(os.path.dirname(path) or ".")
+    try:
+        replace_at(dfd, os.path.basename(path), data, mode=mode)
+    finally:
+        os.close(dfd)
+
+
+def _replace(dfd, name, data):
+    """A file of the shared ledger folder (replace_at: 0666, shared by every user)."""
+    replace_at(dfd, name, data, mode=0o666, dot=False)
 
 
 def _lock(dfd, wait):
