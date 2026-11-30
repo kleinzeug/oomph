@@ -67,9 +67,6 @@ DISK_COOLDOWN = 6 * 3600
 INCIDENT_CLOSE_AFTER = 180
 INCIDENT_MAX_S = 2 * 3600  # a longer incident is closed and, while triggers last, continued in a new one
 INCIDENT_LOOKBACK = 15 * 60
-KERNEL_LINES_PER_MIN = 60
-JETSAM_POLL = 60          # s between `log show` queries for launchd's jetsam exits
-JETSAM_POLL_HOT = 10      # ... while memory is critical, or the stream saw a jetsam kill in the last minute
 STALL_TRIGGER_S = 60      # the daemon not running this long while the Mac is awake = starved
 UNOWNED_SUSTAIN_S = 60    # unowned memory must stay above the limit this long to count
 FLAP_WINDOW = 60          # pressure changes closer than this are batched into one event
@@ -93,13 +90,6 @@ VOLUME_QUIET_S = 300      # a disk's changes within this long of its last event 
 
 
 run = oomph_proc.run   # (LOGGER-8: the one copy; the tests replace oomphd.run)
-
-
-def log_time(j, default):
-    try:
-        return datetime.datetime.strptime(j["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp()
-    except Exception:
-        return default
 
 
 # ------------------------------------------------------------------ helpers
@@ -245,18 +235,12 @@ class Daemon:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.pending_triggers = []
-        self.kernel_budget = [time.time(), 0]
-        self.jet = {"kills": 0, "names": {}, "reasons": {}}
-        self.kill_times = []
-        self.storm = False
-        self.report_trig = False
-        self.pressure_now, self.report_kill_t = 0, 0.0    # what jetsam_hot weighs
+        self.pressure_now = 0      # the last sample's pressure level (what the Mac's kill watcher's poll weighs)
         self.net_ring = collections.deque(maxlen=3)      # the last samples' network points: the view's stale hint
         self.prev_big = {}
         self.prev_t = None
         self.prev_pressure = None
         self.prev_up = None
-        self.seen_exits = {}
         self.flap = None
         self.last_pr_event = 0
         self.unowned_since = None
@@ -270,7 +254,6 @@ class Daemon:
         self.started = time.time()
         self.console = {"uid": None, "user": None}
         self.stopping = False
-        self.stream_proc = None
         self.ledger = LedgerWorker(self.event)  # started by run()
         self.machine = None  # the `machine` block of current.json, made at the first sample
         self.meter = self.volumes = None  # rates and disks, made at the first sample
@@ -289,7 +272,15 @@ class Daemon:
         self.prev_pools = None     # pool id -> (watched, mount, name), for the volume events
         self.cpu_others = None     # the smoothed load on the cores that holds no reservation (pools.cpu.others)
         self.vol_at, self.vol_held = {}, {}   # pool id -> its last volume event; -> [state told, changes held]
-        self.kills = None          # Linux: the kill watcher (oomph_linux.KillWatcher), started by run()
+        # the kill watcher (LOGGER-5): the Mac's (oomph_darwin.KillWatcher, the unified log) made here, started by run();
+        # Linux's (oomph_linux.KillWatcher, the journal or the kernel's counter) made and started by run()
+        self.kills = None
+        if hasattr(oomph.plat(), "KillWatcher") and oomph.plat().OS == "macos":
+            self.kills = oomph.plat().KillWatcher(
+                trigger=self.trigger, event=self.event, pressure=lambda: self.pressure_now,
+                run=lambda *a, **k: run(*a, **k),   # (this module's run, read at each call: the tests replace it)
+                stream_predicate=oomph.STREAM_PREDICATE, exit_predicate=oomph.JETSAM_EXIT_PREDICATE,
+                exit_re=oomph.JETSAM_EXIT_RE)
         self.storms = []           # cgroups whose OOMs repeat (name, ooms, cgroup), from the watcher's thread
         self.quiet = None          # the open quiet incident (03 §5.6): containers at their own limit
         self.alert_t = 0.0         # when the newest alert record was written
@@ -319,130 +310,19 @@ class Daemon:
             self.storms.append((oomph.notify_text(name, 64), ooms, cg[:200], time.time()))
             del self.storms[:-64]
 
-    # -- log stream (jetsam kills are logged by launchd and ReportSystemMemory,
-    #    not by the kernel; a low-swap storm is ~1000 lines/min -> aggregate)
-    JETSAM_EXIT_RE = oomph.JETSAM_EXIT_RE
-    REPORT_RE = re.compile(r"Process (.+?) \[(\d+)\] killed by jetsam reason (\S+)")
-    TRIGGER_REASONS = {"low-swap", "vm-pageshortage", "vm-thrashing", "vm-compressor-thrashing",
-                       "vm-compressor-space-shortage", "fc-thrashing", "zone-map-exhaustion"}
-    STORM_KILLS_PER_MIN = 10
-
-    def stream_loop(self):
-        while not self.stopping:
-            try:
-                p = self.stream_proc = subprocess.Popen(["/usr/bin/log", "stream", "--style", "ndjson", "--level", "info",
-                                      "--predicate", oomph.STREAM_PREDICATE],
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-                for line in p.stdout:
-                    if line.startswith("{"):
-                        try:
-                            self.handle_log(json.loads(line))
-                        except ValueError:
-                            pass
-            except Exception as e:  # pragma: no cover
-                self.event("daemon_error", where="stream", error=str(e))
-            time.sleep(5)
-
-    def jetsam_hot(self, now=None):
-        """Whether launchd's jetsam exits are polled every 10 s, not every 60 s: while memory is critical, or the
-        stream saw a ReportSystemMemory kill in the last minute (LOGGER-3: each `log show` costs about 1.5 s of CPU,
-        and "hot" alone made it 15 % of a core whenever memory was merely tight)."""
-        now = time.time() if now is None else now
-        return self.pressure_now >= 4 or now - self.report_kill_t < 60
-
-    def poll_loop(self):
-        since = polled = time.time()
-        while not self.stopping:
-            time.sleep(JETSAM_POLL_HOT)
-            now = time.time()
-            if now - polled < JETSAM_POLL and not self.jetsam_hot(now):
-                continue
-            polled = now
-            try:
-                since = self.poll_jetsam(since)
-            except Exception as e:  # pragma: no cover
-                self.event("daemon_error", where="jetsam_poll", error=repr(e))
+    # -- the Mac's kill watcher by its old names (one release: the tests and anything that called them)
+    def handle_log(self, j):
+        return self.kills.handle_log(j)
 
     def poll_jetsam(self, since):
-        """Count launchd's jetsam exits since `since` with `log show`; returns the next cursor.
-        Windows overlap by a few seconds; handle_log drops lines it has already counted."""
-        now = time.time()
-        start = datetime.datetime.fromtimestamp(since - 3).strftime("%Y-%m-%d %H:%M:%S")
-        out = run(["/usr/bin/log", "show", "--style", "ndjson", "--start", start,
-                   "--predicate", oomph.JETSAM_EXIT_PREDICATE], timeout=120)
-        if '"finished"' not in out:
-            return since  # timed out or failed: retry the same window next time
-        for line in out.splitlines():
-            if line.startswith("{") and "eventMessage" in line:
-                try:
-                    self.handle_log(json.loads(line))
-                except ValueError:
-                    pass
-        return now
+        return self.kills.poll(since)
 
-    def handle_log(self, j):
-        msg = (j.get("eventMessage") or "").strip()
-        proc = os.path.basename(j.get("processImagePath") or "")
-        now = time.time()
-        m = self.JETSAM_EXIT_RE.search(msg)
-        r = None if m else self.REPORT_RE.search(msg)
-        with self.lock:
-            jet = self.jet
-            if m:
-                key = (j.get("machTimestamp") or j.get("timestamp"), msg)
-                if key in self.seen_exits:
-                    return
-                if len(self.seen_exits) > 20000:
-                    self.seen_exits = {k: v for k, v in self.seen_exits.items() if now - v < 600}
-                self.seen_exits[key] = now
-                ts = log_time(j, now)
-                jet["kills"] += 1
-                jet["names"][m.group(1)] = jet["names"].get(m.group(1), 0) + 1
-                self.kill_times = sorted([x for x in self.kill_times if ts - x <= 60] + [ts])
-                recent = [x for x in self.kill_times if ts - x <= 60]
-                if len(recent) >= self.STORM_KILLS_PER_MIN and not self.storm:
-                    self.storm = True
-                    self.pending_triggers.append({"kind": "jetsam_storm", "t": now,
-                        "msg": "macOS is killing processes for memory (%d jetsam kills in 60 s)" % len(recent)})
-                    self.wake.set()
-                return
-            if r:
-                self.report_kill_t = now
-                reason = r.group(3)
-                jet["reasons"][reason] = jet["reasons"].get(reason, 0) + 1
-                if reason in self.TRIGGER_REASONS and not self.report_trig:
-                    self.report_trig = True
-                    self.pending_triggers.append({"kind": "jetsam_report", "t": now,
-                        "msg": "Processes killed by jetsam, reason %s" % reason})
-                    self.wake.set()
-                return
-        # anything else matched by the predicate (dialog text, kernel low-swap) is rare -> log verbatim
-        if now - self.kernel_budget[0] > 60:
-            self.kernel_budget = [now, 0]
-        self.kernel_budget[1] += 1
-        if self.kernel_budget[1] > KERNEL_LINES_PER_MIN:
-            return
-        low = msg.lower()
-        trig = "application memory" in low or "low swap" in low
-        self.event("log", process=proc, pid=j.get("processID"), msg=msg[:500], trigger=trig)
-        if trig:
-            with self.lock:
-                self.pending_triggers.append({"kind": "dialog" if "application memory" in low else "lowmem",
-                                              "msg": msg[:300], "t": now})
-            self.wake.set()
+    def jetsam_hot(self, now=None):
+        return self.kills.hot(now)
 
-    def flush_jetsam(self):
-        """Called once per sample: turn the aggregated counters into one event."""
-        with self.lock:
-            jet = self.jet
-            self.jet = {"kills": 0, "names": {}, "reasons": {}}
-            if not self.kill_times or time.time() - max(self.kill_times) > 120:
-                self.storm = False
-            self.report_trig = False
-        if jet["kills"] or jet["reasons"]:
-            names = sorted(jet["names"].items(), key=lambda kv: -kv[1])[:15]
-            self.event("jetsam", kills=jet["kills"], reasons=jet["reasons"], top=dict(names))
-        return jet["kills"]
+    @property
+    def jet(self):
+        return self.kills.jet
 
     def soft_error(self, where, err):
         """A reading that failed costs its block of the sample; it is reported at most hourly."""
@@ -833,15 +713,13 @@ class Daemon:
             self.console = {"uid": away["uid"], "user": away["user"]}
         procs = P.collect_procs()
         up = P.uptime_s()  # here, not later: the Meter's interval must be the process table's
-        killed = None
-        if self.kills is not None:  # Linux: from the journal (or the kernel's counter), one event per sample
-            killed = self.kills.flush(max(self.prev_pressure or 1, sysm.get("pressure") or 1), procs)
-            jetsam_kills = killed["kills"]
-            if killed["victims"] or killed["by"]:
-                self.event("oom_kill", kills=killed["kills"], cgroup=killed["cgroup"], ooms=killed["ooms"],
-                           by=killed["by"], top=killed["top"], victims=killed["victims"])  # (machine-wide, at a limit)
-        else:
-            jetsam_kills = self.flush_jetsam()
+        # the kills since the last sample (the Mac's jetsam event is its watcher's; Linux's oom_kill is written here)
+        killed = self.kills.flush(max(self.prev_pressure or 1, sysm.get("pressure") or 1), procs) \
+            if self.kills is not None else {"kills": 0}
+        jetsam_kills = killed["kills"]
+        if killed.get("victims") or killed.get("by"):
+            self.event("oom_kill", kills=killed["kills"], cgroup=killed["cgroup"], ooms=killed["ooms"],
+                       by=killed["by"], top=killed["top"], victims=killed["victims"])  # (machine-wide, at a limit)
 
         big = {(p["pid"], p["start"]): (p["name"], round(p["fp"] / MB)) for p in procs.values()
                if p["fp"] >= GONE_MIN_MB * MB}
@@ -878,7 +756,7 @@ class Daemon:
         s.update(sysm)
         s.update(P.ownership(sysm, procs))
         s["jetsam_kills"] = jetsam_kills
-        if killed is not None:
+        if "cgroup" in killed:   # Linux's
             s["cgroup_kills"] = killed["cgroup"]
             big = [{"name": v["name"], "mb": v.get("mb"), "by": v["by"]} for v in killed["victims"] if v["by"] != "cgroup"]
             if big:
@@ -968,7 +846,7 @@ class Daemon:
             except Exception as e:  # who this machine is matters less than the sample
                 self.machine = {"os": P.OS}
                 self.event("daemon_error", where="machine", error=repr(e)[:300])
-        if self.kills is not None and isinstance(self.machine.get("measures"), dict):
+        if hasattr(self.kills, "mode") and isinstance(self.machine.get("measures"), dict):
             self.machine["measures"]["kills"] = self.kills.mode  # journal, or count where it cannot be read
         cur["daemon"] = {"pid": os.getpid(), "version": VERSION, "started": self.started,
                          "interval": HOT_INTERVAL if self.hot else INTERVAL,
@@ -1046,7 +924,7 @@ class Daemon:
         elif pr >= 4:
             reasons.append({"kind": "pressure", "desc": "Memory pressure CRITICAL (swap %.1f GB, disk %.0f GB free)"
                             % (s["swap_used_gb"], s["disk_free_gb"]), "t": t})
-        if self.kills is not None:
+        if hasattr(self.kills, "mode"):   # Linux: containers at their own limit
             try:
                 self.quiet_storms(t)
             except Exception as e:  # a quiet incident lost costs no sample
@@ -1226,10 +1104,9 @@ class Daemon:
             elif inc.get("open"):
                 self.incident = inc
         P = oomph.plat()
-        if P.OS == "macos":  # kills are read from the unified log
-            threading.Thread(target=self.stream_loop, daemon=True).start()
-            threading.Thread(target=self.poll_loop, daemon=True).start()
-        if hasattr(P, "KillWatcher"):  # Linux: from the journal, or the kernel's counter (03 §5.5)
+        if self.kills is not None:  # the Mac's: the unified log
+            self.kills.start()
+        elif hasattr(P, "KillWatcher"):  # Linux: from the journal, or the kernel's counter (03 §5.5)
             try:
                 os.makedirs(STATE_DIR, exist_ok=True)
             except OSError:
@@ -1261,11 +1138,6 @@ class Daemon:
         if self.full is not None:  # a reading this signal interrupts is not a crash of the helper
             self.full.close(final=True)
         self.save_net_days(force=True)   # the day counters of the last minute (NET 12.8)
-        if self.stream_proc:
-            try:
-                self.stream_proc.terminate()
-            except Exception:
-                pass
         self.event("daemon_stop")
         sys.exit(0)
 
