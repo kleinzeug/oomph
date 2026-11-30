@@ -32,7 +32,9 @@ while IFS= read -r f; do SOURCES+=("$f"); done < <(LC_ALL=C ls app/*.swift)
 MINOS=$(/usr/bin/plutil -extract LSMinimumSystemVersion raw app/Info.plist)
 
 echo "==> Compiling oomph $VER"
-"${SWIFTC:-swiftc}" -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos$MINOS" \
+# -wmo: the files as one module, as the single file was (APP-B-1: the chart's generic per-frame paths keep their
+# cross-file specialisation)
+"${SWIFTC:-swiftc}" -O -wmo -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos$MINOS" \
   -o "$BUILD/oomph" "${SOURCES[@]}" -framework AppKit -framework SwiftUI -framework Charts -framework Security
 
 echo "==> Assembling the app bundle"

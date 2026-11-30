@@ -6,7 +6,7 @@ self-test compares. oomph_top.py reads the files and builds the model.
 
 The chart maths of the first table in the design (mapper, multires and worst, find_gaps,
 calm_bands, stack_reservations, strip_top, res_color_index, merge_reservations) are ports of
-the app's own functions in app/oomph.swift and must give the same numbers: the vectors in
+the app's own functions in app/*.swift and must give the same numbers: the vectors in
 tools/vectors/chart.json are written by the app (`oomph --chart-vectors`) and checked
 against both programs (tools/chartvectors.py). The rest (columns, axis labels, the y top, the
 cell rules) is the terminal's own and is tested by the golden frames.
@@ -496,7 +496,7 @@ class Frame:
 
 
 # ------------------------------------------------------------------ chart maths: ports of the app's
-# Keep these in step with app/oomph.swift; tools/vectors/chart.json holds both to the same numbers.
+# Keep these in step with app/*.swift; tools/vectors/chart.json holds both to the same numbers.
 def mapper(now, first, span_s):
     """TimeAxis.mapper with blend 0 (linear: the last span_s seconds) or, span_s None, blend 1 (log
     in age over all history, ages under MIN_AGE at the right edge). Time → x in 0…1 (1 = now), and

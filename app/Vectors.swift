@@ -168,7 +168,7 @@ func chartVectors(_ path: String) -> Int32 {
         return ((c["u"] as? [NSNumber]) ?? []).map { now - axis.time(at: $0.doubleValue, f) }
     }
     out["color_index"] = cases("color_index").map { Reservation.colorIndex(($0["purpose"] as? String) ?? "") }
-    out["strip_top"] = cases("strip_top").map { MemoryChart.stripTop(num($0["tallest"])) }
+    out["strip_top"] = cases("strip_top").map { Fmt.stripTop(num($0["tallest"])) }
     func points(_ x: Any?) -> [Point] {
         ((x as? [[String: Any]]) ?? []).map { p in
             Point(id: num(p["t"]), date: Date(timeIntervalSince1970: num(p["t"])), wired: num(p["wired"]),

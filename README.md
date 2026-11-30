@@ -961,7 +961,12 @@ daemon/oomph_remote.py            `oomph --machine NAME …`: another machine re
 daemon/oomph_ai.py                AI reports: a model reads the logs with read-only tools (`oomph ai-report`)
 daemon/oomph_upgrade.py           upgrades from GitHub: check, changelog, build (`oomph upgrade`)
 daemon/local.oomph.daemon.plist   the LaunchDaemon job
-app/oomph.swift                   the menu-bar app (AppKit + SwiftUI + Swift Charts)
+app/oomph.swift                   the menu-bar app (AppKit + SwiftUI + Swift Charts): its globals, the brand, main
+app/Model.swift, Rules.swift      what the logs say and the rules over them (Foundation only); Fmt.swift, how times read
+app/MachineStore.swift, Store.swift   a machine's files and the app's state
+app/Tiles.swift, TimeAxis.swift, MemoryChart.swift, Palette.swift   the tiles, the time axis, the chart, the colours
+app/PopoverView.swift, Connect.swift, AppDelegate.swift   the popup, connecting and sharing, the menu-bar shell
+app/Render.swift, Vectors.swift   the renders and the vector harness the tools drive
 app/Info.plist
 build-app.sh                      builds oomph.app and bundles the daemon + scripts into it
 install.sh / uninstall.sh         install or remove the daemon (run as root)

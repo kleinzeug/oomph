@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Holds the chart maths of `oomph top` (daemon/oomph_view.py) to the app's (app/oomph.swift).
+"""Holds the chart maths of `oomph top` (daemon/oomph_view.py) to the app's (app/*.swift).
 
 tools/vectors/chart.json holds inputs and the expected answers of the functions both programs
 share: the mapper and its inversion (the app's TimeAxis, which every chart row is drawn on),

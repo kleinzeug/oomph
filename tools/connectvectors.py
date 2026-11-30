@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Holds the app's connect popover (app/oomph.swift, ConnectInput; roadmap 01 §3.7) to the CLI that
+"""Holds the app's connect popover (app/Connect.swift, ConnectInput; roadmap 01 §3.7) to the CLI that
 does the connecting (daemon/oomph_sync.py) and to fixed words.
 
 tools/vectors/connect.json holds inputs and the expected answers: what a pasted pairing link names

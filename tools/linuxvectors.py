@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Holds the app's Linux tab (app/oomph.swift, LinuxTab; roadmap 03 §3.9, the Linux-tab gate, 1.13.3) to what the
+"""Holds the app's Linux tab (app/Rules.swift, LinuxTab; roadmap 03 §3.9, the Linux-tab gate, 1.13.3) to what the
 Linux logger writes and to the gate's rules.
 
 tools/vectors/linux.json holds inputs and the expected answers: the eight tiles for samples the real Linux
