@@ -2418,7 +2418,7 @@ def net_grant(r, nv, now):
             continue
         lo, hi = x.get("min", x["ask"]), x["ask"]
         top = min(hi, P["room"])
-        got = _cn(max(lo, _cores(top if P["idle"] is None else min(max(0.0, P["idle"]), top), hi)))
+        got = _H.pool_take(P, lo, hi)
         if got < hi:
             notes.append(("the line is busy with traffic that holds no reservation (%s of %s Mbit/s %s): granted %s of "
                           "the %s Mbit/s asked" % (_mb(P["others"]), _mb(P["cap"]), fig, cores_text(got), cores_text(hi)))
@@ -2432,10 +2432,7 @@ def net_grant(r, nv, now):
         if _num(part.get("gb")):
             part["eta"] = round(now + max(0.0, part["gb"] - (part.get("moved") or 0.0)) * 8000.0 / got)
         r["res"][k] = part
-        P["room"] -= got
-        P["reserved"] += got
-        if P["idle"] is not None:
-            P["idle"] -= got
+        _H.pool_book(P, got)
     q, v = nv.get("quota"), net_need(r).get("net.quota")
     if q and v:   # charged against the metered quota in full (12.10)
         q["room"] -= v[0]
@@ -2470,10 +2467,7 @@ def net_rehome(L, nv, now):
                 if "ask" not in base:
                     base["ask"], base["min"] = got, _cn(elastic_min(got))
                 r["res"][k] = dict(base, got=got, network=key)
-                P["room"] -= got
-                P["reserved"] += got
-                if P["idle"] is not None:
-                    P["idle"] -= got
+                _H.pool_book(P, got)
                 notes.append("network changed: now %s Mbit/s %s%s" % (cores_text(got), fig, " (the line is fully "
                                                                                "reserved: the least a limit takes)"
                                                                                if full else ""))

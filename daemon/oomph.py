@@ -2492,6 +2492,22 @@ def _with_disk(s, pool, pools=None):
     return out
 
 
+def pool_take(P, lo, hi):
+    """What an elastic rate pool (the cores, either direction of the internet line: {cap, margin, reserved, room,
+    others, idle}) grants a part asking `lo` to `hi`: as much of `hi` as there is room for and, where the load is
+    measured, as is idle; at least `lo` (NETGPU-4: written out for the cores and the line alike)."""
+    top = min(hi, P["room"])
+    return _cn(max(lo, _cores(top if P["idle"] is None else min(max(0.0, P["idle"]), top), hi)))
+
+
+def pool_book(P, got):
+    """`got` taken from a rate pool: its room and idle less, its reserved more."""
+    P["room"] -= got
+    P["reserved"] += got
+    if P["idle"] is not None:
+        P["idle"] -= got
+
+
 def _disk_of(r):
     """A lease's disk part (`res.disk` with an `ask` and a `pool` id), or None."""
     d = (r.get("res") or {}).get("disk") if ledger_version(r) >= 2 else None
@@ -4407,7 +4423,7 @@ def _admit(L, s, procs, now, children, anygpu, T, nv):
             if "cpu" in need:
                 lo, hi = need["cpu"]
                 top = min(hi, cpu["room"])
-                got = _cn(max(lo, _cores(top if cpu["idle"] is None else min(max(0.0, cpu["idle"]), top), hi)))
+                got = pool_take(cpu, lo, hi)
                 if got < hi:
                     if cpu["idle"] is not None and cpu["idle"] < top:
                         notes.append("the cores are busy with work that holds no reservation (%.1f of %d): granted "
@@ -4418,10 +4434,7 @@ def _admit(L, s, procs, now, children, anygpu, T, nv):
                                      "the %s asked" % (cores_text(cpu["reserved"]), cpu["cap"] - cpu["margin"],
                                                        cores_text(got), cores_text(hi)))
                 res["cpu"] = dict({k: x for k, x in res["cpu"].items() if k not in ADVICE_FIELDS}, got=got)
-                cpu["room"] -= got
-                cpu["reserved"] += got
-                if cpu["idle"] is not None:
-                    cpu["idle"] -= got
+                pool_book(cpu, got)
             dk = _disk_of(r)
             if dk:  # in full; what it has used is charged from here on (its writes, the pool's drop: 02 §6.3)
                 d = disks[dk["pool"]]
