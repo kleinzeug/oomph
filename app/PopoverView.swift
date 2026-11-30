@@ -727,8 +727,7 @@ struct PopoverView: View {
 
     func rowHelp(_ r: Reservation) -> String {
         let head: String = "\(r.rid): \(r.purpose)" + (r.project.map { " — " + $0 } ?? "")
-        return head + " · " + r.amountsText(pool: tilePool) + String(format: " · peak %.1f GB so far", r.peak) 
-        return head + String(format: " · reserved %.1f GB, peak %.1f GB so far", r.gb, r.peak)
+        return head + " · " + r.amountsText(pool: tilePool) + String(format: " · peak %.1f GB so far", r.peak)
     }
 
     /// The fifth line when there are more: "+3 more · 5.0 GB reserved · 1 waiting" (of the ones
@@ -804,9 +803,6 @@ struct PopoverView: View {
         // its flag, what it waits for, one use figure (02 §3.4.6)
         let sel = store.selection(for: m)
         return r.statusText(shown: sel.shown, focus: sel.focus, now: now)
-        
-        guard r.granted != nil else { return "waiting " + Fmt.duration(now - r.requested) }
-        return String(format: "using %.1fG", r.used ?? 0) + (r.expires.map { " · " + Fmt.shortDuration($0 - now) + " left" } ?? "")
     }
 
     // The biggest app: its size as the figure, its name below (shortened in the middle,
