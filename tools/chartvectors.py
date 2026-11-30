@@ -42,7 +42,12 @@ import oomph_ports as V  # noqa: E402  (VIEW-1: the parity surface alone)
 
 GROUPS = ("mapper", "invert", "color_index", "strip_top", "multires", "gaps", "calm_bands", "stack", "merge", "order",
           "hover", "selection", "capsule", "tiles", "agent", "rows", "band_stack", "band_top", "net_scale", "net_row",
-          "event", "mirror_gaps")
+          "event", "mirror_gaps", "flag_parts")
+# the app's own groups: pinned in the file, answered by the app alone (APP-A-8: the flag slot as a tile draws it at each
+# narrowness; oomph top draws its flags its own way, oomph_ports.flag_text, which `tiles` holds to the app's words)
+APP_ONLY = ("flag_parts",)
+FLAGS = (None, "busy", "critical", "+1 critical", "tight", "low", "+1 low", "throttled", "1.8 GB left", "0.0 GB left",
+         "metered · 12/20 GB", "metered · 18/20 GB")
 # another machine's chart: what its coverage map says is no data, not received, gone or not connected (PARITY-5), on
 # tidy and untidy span lists alike (overlapping, unsorted, touching, empty), the link down and up
 NOW_MG = 1795180000.0
@@ -87,6 +92,7 @@ def cases():
     v = {g: [] for g in GROUPS}
     v["event"] = [{"e": dict(e, t=1795180000.0)} for e in EVENTS]
     v["mirror_gaps"] = [dict(c) for c in MIRROR_GAPS]
+    v["flag_parts"] = [{"flag": fl, "queue": q} for fl in FLAGS for q in (0, 2, 12)]
     for span in (86400.0, 21600.0, 3600.0, None):
         v["mapper"].append({"now": now, "first": first, "span": span, "t": [now - a for a in ages]})
     v["mapper"].append({"now": now, "first": now - 600, "span": None, "t": [now, now - 200, now - 400, now - 600]})
@@ -548,10 +554,9 @@ def strip_bands(res):
 
 
 def tile_answer(t):
-    """What the vectors keep of a tile: its words, its flag slot as drawn, its level, queue and top; its short reading,
-    the network's note and the flag as a narrow tile draws it (NET 12.15)."""
-    return [t["reading"], V.flag_text(t), t["level"], t["queue"], t["top"], t["meter"], t.get("short"), t.get("note"),
-            V.flag_text(t, short=True)]
+    """What the vectors keep of a tile: its words, its flag slot in words, its level, queue and top; its short reading
+    and the network's note. The flag as a narrow tile draws it is the app's own (flag_parts, APP-A-8)."""
+    return [t["reading"], V.flag_text(t), t["level"], t["queue"], t["top"], t["meter"], t.get("short"), t.get("note")]
 
 
 def fixture_hover():
@@ -685,9 +690,11 @@ def same(a, b, tol):
 
 
 def compare(want, got, tol, who):
-    """One line per group; the number of groups that differ."""
+    """One line per group; the number of groups that differ (the app's own groups only for the app)."""
     bad = 0
     for g in GROUPS:
+        if g in APP_ONLY and who != "app":
+            continue
         ok = same(want[g], got.get(g), tol)
         bad += not ok
         print("  %-12s %s (%d case%s)" % (g, "agree" if ok else "DIFFER", len(want[g]), "" if len(want[g]) == 1 else "s"))

@@ -83,34 +83,17 @@ struct ResourceTile: View {
         .font(.system(size: 10)).foregroundStyle(.secondary)
     }
 
-    /// The flag slot (§3.4.1): a shape and a word, never colour alone; the queue after a flag of rank 1 to 6,
-    /// or "n waiting" on its own (outranking busy). A two-digit queue drops the word.
-    /// `short`: 0 every word; 1 "n" for "n waiting" and the network's cap without "metered · ", what is left without
-    /// "left"; 2 and up the network's figures shorter still (its flag in a fifth of the row, NET 12.15): what is left
-    /// outranks the queue ("▲ 1.8 GB", then "▲ 1.8"), and only where even that does not fit the glyph and the queue.
+    /// The flag slot (§3.4.1), drawn from Tile.flagParts (APP-A-8: the parts the vectors pin).
     @ViewBuilder func flag(_ short: Int) -> some View {
-        let f = tile.flag, q = tile.queue
-        let words: Bool = short == 0
         HStack(spacing: 2) {
-            if let f, f.hasPrefix("metered · ") {      // the network's metered cap, not a warning (NET 12.15)
-                let cap: String = String(f.dropFirst("metered · ".count))
-                Text(short == 0 ? f : short == 1 ? cap : cap.replacingOccurrences(of: " GB", with: "")).foregroundStyle(.secondary)
-                if q > 0 { Text("◻\(q)").foregroundStyle(resource.color) }
-            } else if let f, f != "busy" {
-                let glyph = f.hasSuffix("critical") ? "●" : f == "throttled" ? "△" : "▲"
-                Text(glyph).foregroundStyle(f.hasSuffix("critical") ? Color.red : f == "throttled" ? Color.primary : Color.orange)
-                let low: Bool = f.hasSuffix(" GB left")     // the network's "1.8 GB left": "1.8 GB", "1.8", the glyph
-                if !low || short < 4 {
-                    let amount: String = String(f.dropLast(" left".count))
-                    Text(!low || short == 0 ? f : short == 3 ? String(amount.dropLast(" GB".count)) : amount)
-                        .foregroundStyle(Color.primary)
+            ForEach(Array(tile.flagParts(short).enumerated()), id: \.offset) { _, p in
+                switch p.ink {
+                case .secondary: Text(p.text).foregroundStyle(.secondary)
+                case .primary: Text(p.text).foregroundStyle(Color.primary)
+                case .red: Text(p.text).foregroundStyle(Color.red)
+                case .orange: Text(p.text).foregroundStyle(Color.orange)
+                case .resource: Text(p.text).foregroundStyle(resource.color)
                 }
-                if q > 0 && !(low && (short == 2 || short == 3)) { Text("◻\(q)").foregroundStyle(resource.color) }
-            } else if q > 0 {
-                Text("◻").foregroundStyle(resource.color)
-                Text(q > 9 || !words ? "\(q)" : "\(q) waiting").foregroundStyle(Color.primary)
-            } else if f == "busy" {
-                Text("busy").foregroundStyle(.secondary)
             }
         }
         .font(.system(size: 9.5)).lineLimit(1).fixedSize()

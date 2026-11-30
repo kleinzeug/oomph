@@ -653,14 +653,42 @@ struct Tile {
     var meter = 0.0             // 0…1; a tank for Disk
     var full = false            // the GPU figure is at full speed
 
-    /// The flag slot as drawn: a flag of rank 1 to 6 keeps the queue after it; a queue alone outranks busy.
-    /// `short`: the network's metered words without "metered · " (oomph_view.flag_text).
-    func flagText(short: Bool) -> String {
-        var t = self
-        if short, let f = flag, f.hasPrefix("metered · ") { t.flag = String(f.dropFirst("metered · ".count)) }
-        if short && queue > 0 && (t.flag == nil || t.flag == "busy") { return "◻\(queue)" }
-        return t.flagText
+    /// The ink of a part of the flag slot (FlagPart): the views map it to a colour.
+    enum FlagInk: String { case secondary, primary, red, orange, resource }
+
+    /// The flag slot as the tile draws it (§3.4.1), part by part (APP-A-8, 1.16: what ResourceTile.flag draws and the
+    /// vectors pin): a shape and a word, never colour alone; the queue after a flag of rank 1 to 6, or "n waiting" on
+    /// its own (outranking busy). A two-digit queue drops the word.
+    /// `short`: 0 every word; 1 "n" for "n waiting" and the network's cap without "metered · ", what is left without
+    /// "left"; 2 and up the network's figures shorter still (its flag in a fifth of the row, NET 12.15): what is left
+    /// outranks the queue ("▲ 1.8 GB", then "▲ 1.8"), and only where even that does not fit the glyph and the queue.
+    func flagParts(_ short: Int) -> [(text: String, ink: FlagInk)] {
+        let f = flag, q = queue
+        var out: [(text: String, ink: FlagInk)] = []
+        if let f, f.hasPrefix("metered · ") {      // the network's metered cap, not a warning (NET 12.15)
+            let cap: String = String(f.dropFirst("metered · ".count))
+            out.append((short == 0 ? f : short == 1 ? cap : cap.replacingOccurrences(of: " GB", with: ""), .secondary))
+            if q > 0 { out.append(("◻\(q)", .resource)) }
+        } else if let f, f != "busy" {
+            let critical: Bool = f.hasSuffix("critical")
+            out.append((critical ? "●" : f == "throttled" ? "△" : "▲", critical ? .red : f == "throttled" ? .primary : .orange))
+            let low: Bool = f.hasSuffix(" GB left")     // the network's "1.8 GB left": "1.8 GB", "1.8", the glyph
+            if !low || short < 4 {
+                let amount: String = String(f.dropLast(" left".count))
+                out.append((!low || short == 0 ? f : short == 3 ? String(amount.dropLast(" GB".count)) : amount, .primary))
+            }
+            if q > 0 && !(low && (short == 2 || short == 3)) { out.append(("◻\(q)", .resource)) }
+        } else if q > 0 {
+            out.append(("◻", .resource))
+            out.append((q > 9 || short != 0 ? "\(q)" : "\(q) waiting", .primary))
+        } else if f == "busy" {
+            out.append(("busy", .secondary))
+        }
+        return out
     }
+
+    /// The flag slot in words (the tile's VoiceOver label and tooltip): a flag of rank 1 to 6 keeps the queue after
+    /// it; a queue alone outranks busy.
     var flagText: String {
         if queue > 0 && (flag == nil || flag == "busy") { return "\(queue) waiting" }
         if let f = flag, queue > 0 { return "\(f) ◻\(queue)" }

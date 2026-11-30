@@ -294,8 +294,13 @@ func chartVectors(_ path: String) -> Int32 {
         return Resource.allCases.map { r -> [Any] in
             let x = t[r]!
             func opt(_ s: String?) -> Any { s.map { $0 as Any } ?? NSNull() }
-            return [x.reading, x.flagText, x.level, x.queue, opt(x.top), x.meter, opt(x.short), opt(x.note), x.flagText(short: true)]
+            return [x.reading, x.flagText, x.level, x.queue, opt(x.top), x.meter, opt(x.short), opt(x.note)]
         }
+    }
+    // the flag slot as a tile draws it at each narrowness (APP-A-8): the app's own (oomph top draws its flags its way)
+    out["flag_parts"] = cases("flag_parts").map { c -> Any in
+        let t = Tile(flag: c["flag"] as? String, queue: (c["queue"] as? NSNumber)?.intValue ?? 0)
+        return (0...4).map { k in t.flagParts(k).map { [$0.text, $0.ink.rawValue] } }
     }
     // the network (NET N4): the chart's scale, and its row thinned with each bucket's mean and peak
     out["net_scale"] = cases("net_scale").map { Tile.netScale(num($0["top"])) }

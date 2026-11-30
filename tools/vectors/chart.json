@@ -11169,11 +11169,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11226,21 +11226,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    [
-     "23.7 / 36 GB",
-     "tight ◻1",
-     1,
-     1,
-     "com.apple.WebKit.WebContent",
-     0.658333333,
-     "23.7/36 GB",
-     null,
-     "tight ◻1"
-    ],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "tight ◻1", 1, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11293,21 +11283,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    [
-     "23.7 / 36 GB",
-     "critical ◻2",
-     2,
-     2,
-     "com.apple.WebKit.WebContent",
-     0.658333333,
-     "23.7/36 GB",
-     null,
-     "critical ◻2"
-    ],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "critical ◻2", 2, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11360,11 +11340,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "tight", 1, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "tight"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "tight", 1, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11417,21 +11397,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    [
-     "34.5 / 36 GB",
-     "tight ◻1",
-     1,
-     1,
-     "com.apple.WebKit.WebContent",
-     0.958333333,
-     "34.5/36 GB",
-     null,
-     "tight ◻1"
-    ],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["34.5 / 36 GB", "tight ◻1", 1, 1, "com.apple.WebKit.WebContent", 0.958333333, "34.5/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11485,21 +11455,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    [
-     "23.7 / 36 GB",
-     "tight ◻2",
-     1,
-     2,
-     "com.apple.WebKit.WebContent",
-     0.658333333,
-     "23.7/36 GB",
-     null,
-     "tight ◻2"
-    ],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "tight ◻2", 1, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11552,11 +11512,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "low", 1, 0, "Finder", 0.063517588, "63 GB", null, "low"],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "low", 1, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11609,11 +11569,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "critical", 2, 0, "Finder", 0.063517588, "63 GB", null, "critical"],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "critical", 2, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11666,21 +11626,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    [
-     "23.7 / 36 GB",
-     "critical ◻2",
-     2,
-     2,
-     "com.apple.WebKit.WebContent",
-     0.658333333,
-     "23.7/36 GB",
-     null,
-     "critical ◻2"
-    ],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "critical", 2, 0, "Finder", 0.063517588, "63 GB", null, "critical"],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "critical ◻2", 2, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "critical", 2, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11733,11 +11683,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "tight", 1, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "tight"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "low", 1, 0, "Finder", 0.063517588, "63 GB", null, "low"],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "tight", 1, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "low", 1, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11790,21 +11740,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    [
-     "23.7 / 36 GB",
-     "tight ◻1",
-     1,
-     1,
-     "com.apple.WebKit.WebContent",
-     0.658333333,
-     "23.7/36 GB",
-     null,
-     "tight ◻1"
-    ],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "critical", 2, 0, "Finder", 0.063517588, "63 GB", null, "critical"],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "tight ◻1", 1, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "critical", 2, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11857,21 +11797,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    [
-     "23.7 / 36 GB",
-     "critical ◻2",
-     2,
-     2,
-     "com.apple.WebKit.WebContent",
-     0.658333333,
-     "23.7/36 GB",
-     null,
-     "critical ◻2"
-    ],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "low", 1, 0, "Finder", 0.063517588, "63 GB", null, "low"],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "critical ◻2", 2, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "low", 1, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11925,11 +11855,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36.0 GB", "tight", 1, 0, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null, "tight"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36.0 GB", "tight", 1, 0, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -11982,11 +11912,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["13.2 / 14 cores", "throttled", 0, 0, "cargo", 0.942857143, "13.2/14", null, "throttled"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["13.2 / 14 cores", "throttled", 0, 0, "cargo", 0.942857143, "13.2/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12039,11 +11969,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["12.9 / 14 cores", "1 waiting", 0, 1, "cargo", 0.921428571, "12.9/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["12.9 / 14 cores", "1 waiting", 0, 1, "cargo", 0.921428571, "12.9/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12096,11 +12026,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["93 % · 5.3 GB", "busy", 0, 0, "python", 0.93, "93 %", null, "busy"],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["93 % · 5.3 GB", "busy", 0, 0, "python", 0.93, "93 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12153,11 +12083,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["93 % busy · 5.3 GB", "", 0, 0, "python", 0.93, "93 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["93 % busy · 5.3 GB", "", 0, 0, "python", 0.93, "93 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12198,11 +12128,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["41 % busy", "", 0, 0, "python", 0.41, "41 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["41 % busy", "", 0, 0, "python", 0.41, "41 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12243,11 +12173,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["–", "", 0, 0, "python", 0, null, null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["–", "", 0, 0, "python", 0, null, null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12286,11 +12216,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["–", "", 0, 0, "cargo", 0, null, null, ""],
-    ["–", "", 0, 0, "python", 0, null, null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["–", "", 0, 0, "cargo", 0, null, null],
+    ["–", "", 0, 0, "python", 0, null, null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12354,11 +12284,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free · Data", "+1 low", 1, 0, "Finder", 0.063517588, "63 GB", null, "+1 low"],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free · Data", "+1 low", 1, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12422,11 +12352,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free · Data", "+1 critical", 2, 0, "Finder", 0.063517588, "63 GB", null, "+1 critical"],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free · Data", "+1 critical", 2, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12490,11 +12420,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["912 GB free · Footag…e SSD", "", 0, 0, "Finder", 0.489747719, "912 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["912 GB free · Footag…e SSD", "", 0, 0, "Finder", 0.489747719, "912 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12534,11 +12464,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12586,11 +12516,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, null, 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, null, 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, null, 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, null, 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, null, 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, null, 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, null, 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, null, 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12643,11 +12573,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["1.0 / 100000000000000000000 cores", "", 0, 0, "cargo", 0.0, "1.0/100000000000000000000", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["1.0 / 100000000000000000000 cores", "", 0, 0, "cargo", 0.0, "1.0/100000000000000000000", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12700,7 +12630,7 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
     [
      "1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160.0 / 1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160 cores",
      "1 waiting",
@@ -12709,12 +12639,11 @@
      "cargo",
      1,
      "1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160.0/1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160",
-     null,
-     "◻1"
+     null
     ],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12767,11 +12696,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 7 cores", "busy", 0, 0, "cargo", 1.217333333, "9.1/7", null, "busy"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 7 cores", "busy", 0, 0, "cargo", 1.217333333, "9.1/7", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12826,21 +12755,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    [
-     "23.7 / 36.0 GB",
-     "tight ◻1",
-     1,
-     1,
-     "com.apple.W…WebContent",
-     0.658333333,
-     "23.7/36 GB",
-     null,
-     "tight ◻1"
-    ],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36.0 GB", "tight ◻1", 1, 1, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12895,11 +12814,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36.0 GB", "2 waiting", 0, 2, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36.0 GB", "2 waiting", 0, 2, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -12954,11 +12873,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36.0 GB", "", 0, 0, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36.0 GB", "", 0, 0, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13013,11 +12932,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36.0 GB", "1 waiting", 0, 1, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36.0 GB", "1 waiting", 0, 1, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13072,11 +12991,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36.0 GB", "2 waiting", 0, 2, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36.0 GB", "2 waiting", 0, 2, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13131,11 +13050,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36.0 GB", "", 0, 0, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36.0 GB", "", 0, 0, "com.apple.W…WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13189,11 +13108,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13259,11 +13178,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13329,11 +13248,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "metered · 18/20 GB", 0, 0, null, 0, "–", null, "18/20 GB"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "metered · 18/20 GB", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13399,11 +13318,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "2.0 GB left", 1, 0, null, 0, "–", null, "2.0 GB left"]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "2.0 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13469,11 +13388,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13539,11 +13458,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "0.0 GB left", 1, 0, null, 0, "–", null, "0.0 GB left"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "0.0 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13609,11 +13528,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "0.1 GB left", 1, 0, null, 0, "–", null, "0.1 GB left"]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "0.1 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13679,11 +13598,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "metered · 12/20 GB", 0, 0, null, 0, "–", null, "12/20 GB"]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "metered · 12/20 GB", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13749,11 +13668,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "tight", 1, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "tight"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "tight", 1, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13819,21 +13738,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    [
-     "23.7 / 36 GB",
-     "critical ◻1",
-     2,
-     1,
-     "com.apple.WebKit.WebContent",
-     0.658333333,
-     "23.7/36 GB",
-     null,
-     "critical ◻1"
-    ],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "critical ◻1", 2, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13899,11 +13808,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "low", 1, 0, "Finder", 0.063517588, "63 GB", null, "low"],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "low", 1, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -13969,11 +13878,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "critical", 2, 0, "Finder", 0.063517588, "63 GB", null, "critical"],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "critical", 2, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14039,11 +13948,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14109,11 +14018,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14179,11 +14088,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14249,11 +14158,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14319,11 +14228,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14388,11 +14297,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14458,11 +14367,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "0.5 GB left", 1, 0, null, 0, "–", null, "0.5 GB left"]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "0.5 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14528,11 +14437,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14598,11 +14507,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14668,11 +14577,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14738,11 +14647,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "1.8 GB left", 1, 0, null, 0, "–", null, "1.8 GB left"]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "1.8 GB left", 1, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14796,11 +14705,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14854,11 +14763,11 @@
    },
    "waiting": {"memory": 1},
    "out": [
-    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻1"],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "1 waiting", 0, 1, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14912,11 +14821,11 @@
    },
    "waiting": {"memory": 2, "cpu": 1},
    "out": [
-    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, "◻2"],
-    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null, "◻1"],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "2 waiting", 0, 2, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "1 waiting", 0, 1, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -14970,11 +14879,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -15041,11 +14950,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, "curl", 0, "↓212 ↑8.1", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, "curl", 0, "↓212 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -15131,11 +15040,11 @@
    },
    "waiting": {"net": 1},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "1 waiting", 0, 1, "curl", 0.8496, "↓212 ↑8.1", null, "◻1"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "1 waiting", 0, 1, "curl", 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -15218,11 +15127,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "busy", 0, 0, null, 0.8496, "↓212 ↑8.1", null, "busy"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "busy", 0, 0, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -15305,11 +15214,11 @@
    },
    "waiting": {"net": 2},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "2 waiting", 0, 2, null, 0.8496, "↓212 ↑8.1", null, "◻2"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "2 waiting", 0, 2, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -15400,11 +15309,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "metered · 12/20 GB", 0, 0, null, 0.8496, "↓212 ↑8.1", null, "12/20 GB"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "metered · 12/20 GB", 0, 0, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -15495,11 +15404,11 @@
    },
    "waiting": {"net": 1},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "metered · 12/20 GB ◻1", 0, 1, null, 0.8496, "↓212 ↑8.1", null, "12/20 GB ◻1"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "metered · 12/20 GB ◻1", 0, 1, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -15574,11 +15483,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "1.8 GB left", 1, 0, null, 0, "↓212 ↑8.1", "line not tested", "1.8 GB left"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "1.8 GB left", 1, 0, null, 0, "↓212 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -15654,11 +15563,11 @@
    "waiting": {},
    "hint": true,
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "0.0 GB left", 1, 0, null, 0, "↓212 ↑8.1", "line not tested", "0.0 GB left"]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "0.0 GB left", 1, 0, null, 0, "↓212 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -15712,11 +15621,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["offline", "", 0, 0, null, 0, "offline", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["offline", "", 0, 0, null, 0, "offline", null]
    ]
   },
   {
@@ -15770,11 +15679,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["offline", "", 0, 0, null, 0, "offline", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["offline", "", 0, 0, null, 0, "offline", null]
    ]
   },
   {
@@ -15837,11 +15746,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["offline", "", 0, 0, null, 0, "offline", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["offline", "", 0, 0, null, 0, "offline", null]
    ]
   },
   {
@@ -15904,11 +15813,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["offline", "", 0, 0, null, 0, "offline", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["offline", "", 0, 0, null, 0, "offline", null]
    ]
   },
   {
@@ -15971,11 +15880,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓– ↑–", "", 0, 0, null, 0, "↓– ↑–", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓– ↑–", "", 0, 0, null, 0, "↓– ↑–", "line not tested"]
    ]
   },
   {
@@ -16038,11 +15947,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓– ↑–", "", 0, 0, null, 0, "↓– ↑–", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓– ↑–", "", 0, 0, null, 0, "↓– ↑–", "line not tested"]
    ]
   },
   {
@@ -16105,11 +16014,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓0.0 ↑10.0", "", 0, 0, null, 0, "↓0.0 ↑10.0", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓0.0 ↑10.0", "", 0, 0, null, 0, "↓0.0 ↑10.0", "line not tested"]
    ]
   },
   {
@@ -16172,11 +16081,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓900 ↑8.1", "", 0, 0, null, 0, "↓900 ↑8.1", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓900 ↑8.1", "", 0, 0, null, 0, "↓900 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -16259,11 +16168,11 @@
    "waiting": {},
    "recent": [[300.0, 7.0, true], [310.0, 8.0, true], [320.0, 9.0, true]],
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen 310 > 250", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen 310 > 250"]
    ]
   },
   {
@@ -16346,11 +16255,11 @@
    "waiting": {},
    "recent": [[230.0, 7.0, true], [290.0, 8.0, false], [300.0, 9.0, true]],
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -16433,11 +16342,11 @@
    "waiting": {},
    "recent": [[310.0, 8.0, true], [320.0, 9.0, true]],
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -16520,11 +16429,11 @@
    "waiting": {},
    "recent": [[10.0, 45.0, true], [12.0, 47.0, true], [9.0, 46.0, true]],
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen ↑46 > 40", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen ↑46 > 40"]
    ]
   },
   {
@@ -16607,11 +16516,11 @@
    "waiting": {},
    "recent": [[null, 45.0, true], ["x", 47.0, true], [9.0, 46.0, true]],
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen ↑46 > 40", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen ↑46 > 40"]
    ]
   },
   {
@@ -16675,11 +16584,11 @@
    "waiting": {},
    "hint": true,
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0, "↓212 ↑8.1", "metered?", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0, "↓212 ↑8.1", "metered?"]
    ]
   },
   {
@@ -16762,11 +16671,11 @@
    "waiting": {},
    "hint": true,
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "metered?", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "metered?"]
    ]
   },
   {
@@ -16850,11 +16759,11 @@
    "recent": [[300.0, 7.0, true], [310.0, 8.0, true], [320.0, 9.0, true]],
    "hint": true,
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen 310 > 250", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen 310 > 250"]
    ]
   },
   {
@@ -16937,11 +16846,11 @@
    "waiting": {},
    "recent": [[300.0, 7.0, true, 5], [310.0, 8.0, true, 5], [320.0, 9.0, true, 5]],
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen 310 > 250", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", "seen 310 > 250"]
    ]
   },
   {
@@ -17024,11 +16933,11 @@
    "waiting": {},
    "recent": [[300.0, 7.0, true, 9], [310.0, 8.0, true, 5], [320.0, 9.0, true, 5]],
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -17111,11 +17020,11 @@
    "waiting": {},
    "recent": [[300.0, 7.0, true, 5], [310.0, 8.0, true, 5], [320.0, 9.0, true, 255]],
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -17197,11 +17106,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0, "↓212 ↑8.1", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0, "↓212 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -17276,11 +17185,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0, "↓212 ↑8.1", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0, "↓212 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -17354,11 +17263,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0.8496, "↓212 ↑8.1", null]
    ]
   },
   {
@@ -17428,11 +17337,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, "y", 0, "↓212 ↑8.1", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, "y", 0, "↓212 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -17496,11 +17405,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, "a", 0, "↓212 ↑8.1", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, "a", 0, "↓212 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -17564,11 +17473,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["↓212 ↑8.1", "", 0, 0, null, 0, "↓212 ↑8.1", "line not tested", ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["↓212 ↑8.1", "", 0, 0, null, 0, "↓212 ↑8.1", "line not tested"]
    ]
   },
   {
@@ -17622,11 +17531,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   },
   {
@@ -17680,11 +17589,11 @@
    },
    "waiting": {},
    "out": [
-    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null, ""],
-    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null, ""],
-    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null, ""],
-    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null, ""],
-    ["–", "", 0, 0, null, 0, "–", null, ""]
+    ["23.7 / 36 GB", "", 0, 0, "com.apple.WebKit.WebContent", 0.658333333, "23.7/36 GB", null],
+    ["9.1 / 14 cores", "", 0, 0, "cargo", 0.652142857, "9.1/14", null],
+    ["64 % · 5.3 GB", "", 0, 0, "python", 0.644, "64 %", null],
+    ["63 GB free", "", 0, 0, "Finder", 0.063517588, "63 GB", null],
+    ["–", "", 0, 0, null, 0, "–", null]
    ]
   }
  ],
@@ -30776,6 +30685,394 @@
     [1795179000, 1795179100, "gone"],
     [1795179100, 1795179400, "not_received"],
     [1795179800, 1795180000, "not_connected"]
+   ]
+  }
+ ],
+ "flag_parts": [
+  {"flag": null, "queue": 0, "out": [[], [], [], [], []]},
+  {
+   "flag": null,
+   "queue": 2,
+   "out": [
+    [["◻", "resource"], ["2 waiting", "primary"]],
+    [["◻", "resource"], ["2", "primary"]],
+    [["◻", "resource"], ["2", "primary"]],
+    [["◻", "resource"], ["2", "primary"]],
+    [["◻", "resource"], ["2", "primary"]]
+   ]
+  },
+  {
+   "flag": null,
+   "queue": 12,
+   "out": [
+    [["◻", "resource"], ["12", "primary"]],
+    [["◻", "resource"], ["12", "primary"]],
+    [["◻", "resource"], ["12", "primary"]],
+    [["◻", "resource"], ["12", "primary"]],
+    [["◻", "resource"], ["12", "primary"]]
+   ]
+  },
+  {
+   "flag": "busy",
+   "queue": 0,
+   "out": [
+    [["busy", "secondary"]],
+    [["busy", "secondary"]],
+    [["busy", "secondary"]],
+    [["busy", "secondary"]],
+    [["busy", "secondary"]]
+   ]
+  },
+  {
+   "flag": "busy",
+   "queue": 2,
+   "out": [
+    [["◻", "resource"], ["2 waiting", "primary"]],
+    [["◻", "resource"], ["2", "primary"]],
+    [["◻", "resource"], ["2", "primary"]],
+    [["◻", "resource"], ["2", "primary"]],
+    [["◻", "resource"], ["2", "primary"]]
+   ]
+  },
+  {
+   "flag": "busy",
+   "queue": 12,
+   "out": [
+    [["◻", "resource"], ["12", "primary"]],
+    [["◻", "resource"], ["12", "primary"]],
+    [["◻", "resource"], ["12", "primary"]],
+    [["◻", "resource"], ["12", "primary"]],
+    [["◻", "resource"], ["12", "primary"]]
+   ]
+  },
+  {
+   "flag": "critical",
+   "queue": 0,
+   "out": [
+    [["●", "red"], ["critical", "primary"]],
+    [["●", "red"], ["critical", "primary"]],
+    [["●", "red"], ["critical", "primary"]],
+    [["●", "red"], ["critical", "primary"]],
+    [["●", "red"], ["critical", "primary"]]
+   ]
+  },
+  {
+   "flag": "critical",
+   "queue": 2,
+   "out": [
+    [["●", "red"], ["critical", "primary"], ["◻2", "resource"]],
+    [["●", "red"], ["critical", "primary"], ["◻2", "resource"]],
+    [["●", "red"], ["critical", "primary"], ["◻2", "resource"]],
+    [["●", "red"], ["critical", "primary"], ["◻2", "resource"]],
+    [["●", "red"], ["critical", "primary"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "critical",
+   "queue": 12,
+   "out": [
+    [["●", "red"], ["critical", "primary"], ["◻12", "resource"]],
+    [["●", "red"], ["critical", "primary"], ["◻12", "resource"]],
+    [["●", "red"], ["critical", "primary"], ["◻12", "resource"]],
+    [["●", "red"], ["critical", "primary"], ["◻12", "resource"]],
+    [["●", "red"], ["critical", "primary"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "+1 critical",
+   "queue": 0,
+   "out": [
+    [["●", "red"], ["+1 critical", "primary"]],
+    [["●", "red"], ["+1 critical", "primary"]],
+    [["●", "red"], ["+1 critical", "primary"]],
+    [["●", "red"], ["+1 critical", "primary"]],
+    [["●", "red"], ["+1 critical", "primary"]]
+   ]
+  },
+  {
+   "flag": "+1 critical",
+   "queue": 2,
+   "out": [
+    [["●", "red"], ["+1 critical", "primary"], ["◻2", "resource"]],
+    [["●", "red"], ["+1 critical", "primary"], ["◻2", "resource"]],
+    [["●", "red"], ["+1 critical", "primary"], ["◻2", "resource"]],
+    [["●", "red"], ["+1 critical", "primary"], ["◻2", "resource"]],
+    [["●", "red"], ["+1 critical", "primary"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "+1 critical",
+   "queue": 12,
+   "out": [
+    [["●", "red"], ["+1 critical", "primary"], ["◻12", "resource"]],
+    [["●", "red"], ["+1 critical", "primary"], ["◻12", "resource"]],
+    [["●", "red"], ["+1 critical", "primary"], ["◻12", "resource"]],
+    [["●", "red"], ["+1 critical", "primary"], ["◻12", "resource"]],
+    [["●", "red"], ["+1 critical", "primary"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "tight",
+   "queue": 0,
+   "out": [
+    [["▲", "orange"], ["tight", "primary"]],
+    [["▲", "orange"], ["tight", "primary"]],
+    [["▲", "orange"], ["tight", "primary"]],
+    [["▲", "orange"], ["tight", "primary"]],
+    [["▲", "orange"], ["tight", "primary"]]
+   ]
+  },
+  {
+   "flag": "tight",
+   "queue": 2,
+   "out": [
+    [["▲", "orange"], ["tight", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["tight", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["tight", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["tight", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["tight", "primary"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "tight",
+   "queue": 12,
+   "out": [
+    [["▲", "orange"], ["tight", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["tight", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["tight", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["tight", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["tight", "primary"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "low",
+   "queue": 0,
+   "out": [
+    [["▲", "orange"], ["low", "primary"]],
+    [["▲", "orange"], ["low", "primary"]],
+    [["▲", "orange"], ["low", "primary"]],
+    [["▲", "orange"], ["low", "primary"]],
+    [["▲", "orange"], ["low", "primary"]]
+   ]
+  },
+  {
+   "flag": "low",
+   "queue": 2,
+   "out": [
+    [["▲", "orange"], ["low", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["low", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["low", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["low", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["low", "primary"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "low",
+   "queue": 12,
+   "out": [
+    [["▲", "orange"], ["low", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["low", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["low", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["low", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["low", "primary"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "+1 low",
+   "queue": 0,
+   "out": [
+    [["▲", "orange"], ["+1 low", "primary"]],
+    [["▲", "orange"], ["+1 low", "primary"]],
+    [["▲", "orange"], ["+1 low", "primary"]],
+    [["▲", "orange"], ["+1 low", "primary"]],
+    [["▲", "orange"], ["+1 low", "primary"]]
+   ]
+  },
+  {
+   "flag": "+1 low",
+   "queue": 2,
+   "out": [
+    [["▲", "orange"], ["+1 low", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["+1 low", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["+1 low", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["+1 low", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["+1 low", "primary"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "+1 low",
+   "queue": 12,
+   "out": [
+    [["▲", "orange"], ["+1 low", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["+1 low", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["+1 low", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["+1 low", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["+1 low", "primary"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "throttled",
+   "queue": 0,
+   "out": [
+    [["△", "primary"], ["throttled", "primary"]],
+    [["△", "primary"], ["throttled", "primary"]],
+    [["△", "primary"], ["throttled", "primary"]],
+    [["△", "primary"], ["throttled", "primary"]],
+    [["△", "primary"], ["throttled", "primary"]]
+   ]
+  },
+  {
+   "flag": "throttled",
+   "queue": 2,
+   "out": [
+    [["△", "primary"], ["throttled", "primary"], ["◻2", "resource"]],
+    [["△", "primary"], ["throttled", "primary"], ["◻2", "resource"]],
+    [["△", "primary"], ["throttled", "primary"], ["◻2", "resource"]],
+    [["△", "primary"], ["throttled", "primary"], ["◻2", "resource"]],
+    [["△", "primary"], ["throttled", "primary"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "throttled",
+   "queue": 12,
+   "out": [
+    [["△", "primary"], ["throttled", "primary"], ["◻12", "resource"]],
+    [["△", "primary"], ["throttled", "primary"], ["◻12", "resource"]],
+    [["△", "primary"], ["throttled", "primary"], ["◻12", "resource"]],
+    [["△", "primary"], ["throttled", "primary"], ["◻12", "resource"]],
+    [["△", "primary"], ["throttled", "primary"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "1.8 GB left",
+   "queue": 0,
+   "out": [
+    [["▲", "orange"], ["1.8 GB left", "primary"]],
+    [["▲", "orange"], ["1.8 GB", "primary"]],
+    [["▲", "orange"], ["1.8 GB", "primary"]],
+    [["▲", "orange"], ["1.8", "primary"]],
+    [["▲", "orange"]]
+   ]
+  },
+  {
+   "flag": "1.8 GB left",
+   "queue": 2,
+   "out": [
+    [["▲", "orange"], ["1.8 GB left", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["1.8 GB", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["1.8 GB", "primary"]],
+    [["▲", "orange"], ["1.8", "primary"]],
+    [["▲", "orange"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "1.8 GB left",
+   "queue": 12,
+   "out": [
+    [["▲", "orange"], ["1.8 GB left", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["1.8 GB", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["1.8 GB", "primary"]],
+    [["▲", "orange"], ["1.8", "primary"]],
+    [["▲", "orange"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "0.0 GB left",
+   "queue": 0,
+   "out": [
+    [["▲", "orange"], ["0.0 GB left", "primary"]],
+    [["▲", "orange"], ["0.0 GB", "primary"]],
+    [["▲", "orange"], ["0.0 GB", "primary"]],
+    [["▲", "orange"], ["0.0", "primary"]],
+    [["▲", "orange"]]
+   ]
+  },
+  {
+   "flag": "0.0 GB left",
+   "queue": 2,
+   "out": [
+    [["▲", "orange"], ["0.0 GB left", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["0.0 GB", "primary"], ["◻2", "resource"]],
+    [["▲", "orange"], ["0.0 GB", "primary"]],
+    [["▲", "orange"], ["0.0", "primary"]],
+    [["▲", "orange"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "0.0 GB left",
+   "queue": 12,
+   "out": [
+    [["▲", "orange"], ["0.0 GB left", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["0.0 GB", "primary"], ["◻12", "resource"]],
+    [["▲", "orange"], ["0.0 GB", "primary"]],
+    [["▲", "orange"], ["0.0", "primary"]],
+    [["▲", "orange"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "metered · 12/20 GB",
+   "queue": 0,
+   "out": [
+    [["metered · 12/20 GB", "secondary"]],
+    [["12/20 GB", "secondary"]],
+    [["12/20", "secondary"]],
+    [["12/20", "secondary"]],
+    [["12/20", "secondary"]]
+   ]
+  },
+  {
+   "flag": "metered · 12/20 GB",
+   "queue": 2,
+   "out": [
+    [["metered · 12/20 GB", "secondary"], ["◻2", "resource"]],
+    [["12/20 GB", "secondary"], ["◻2", "resource"]],
+    [["12/20", "secondary"], ["◻2", "resource"]],
+    [["12/20", "secondary"], ["◻2", "resource"]],
+    [["12/20", "secondary"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "metered · 12/20 GB",
+   "queue": 12,
+   "out": [
+    [["metered · 12/20 GB", "secondary"], ["◻12", "resource"]],
+    [["12/20 GB", "secondary"], ["◻12", "resource"]],
+    [["12/20", "secondary"], ["◻12", "resource"]],
+    [["12/20", "secondary"], ["◻12", "resource"]],
+    [["12/20", "secondary"], ["◻12", "resource"]]
+   ]
+  },
+  {
+   "flag": "metered · 18/20 GB",
+   "queue": 0,
+   "out": [
+    [["metered · 18/20 GB", "secondary"]],
+    [["18/20 GB", "secondary"]],
+    [["18/20", "secondary"]],
+    [["18/20", "secondary"]],
+    [["18/20", "secondary"]]
+   ]
+  },
+  {
+   "flag": "metered · 18/20 GB",
+   "queue": 2,
+   "out": [
+    [["metered · 18/20 GB", "secondary"], ["◻2", "resource"]],
+    [["18/20 GB", "secondary"], ["◻2", "resource"]],
+    [["18/20", "secondary"], ["◻2", "resource"]],
+    [["18/20", "secondary"], ["◻2", "resource"]],
+    [["18/20", "secondary"], ["◻2", "resource"]]
+   ]
+  },
+  {
+   "flag": "metered · 18/20 GB",
+   "queue": 12,
+   "out": [
+    [["metered · 18/20 GB", "secondary"], ["◻12", "resource"]],
+    [["18/20 GB", "secondary"], ["◻12", "resource"]],
+    [["18/20", "secondary"], ["◻12", "resource"]],
+    [["18/20", "secondary"], ["◻12", "resource"]],
+    [["18/20", "secondary"], ["◻12", "resource"]]
    ]
   }
  ]
