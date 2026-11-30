@@ -151,7 +151,9 @@ enum ConnectInput {
         }
     }
 
-    /// The popover's words for what `oomph remote add --json` answered (roadmap 01 §3.7's table). No
+    /// The popover's words for what `oomph remote add --json` answered (roadmap 01 §3.7's table): the copy of
+    /// oomph_machines.connect_message's "app" texts for a CLI that sends no `message` and for the codes the app decides
+    /// itself (bad_address, local_network_denied); tools/vectors/connect.json holds the two to each other (PARITY-3). No
     /// message names a release: too old or too new is what the two ends negotiated.
     /// The host, the short name and a detail that is shown are words from elsewhere (typed, pasted, or a server's
     /// own error message), escaped like a note's (md): they read as they came, never as emphasis or code (1.14.1).
@@ -273,6 +275,9 @@ struct AddReply: Decodable {
     var ok: Soft<Bool>?; var new: Soft<Bool>?; var machine: Soft<Machine>?
     var error: Soft<String>?; var detail: Soft<String>?; var side: Soft<String>?; var fast: Soft<Bool>?
     var fp: Soft<String>?; var fp_short: Soft<String>?; var revoked: Soft<Bool>?
+    /// The CLI's words for the error, as the popover shows them (PARITY-3, 1.16: oomph_machines.connect_message,
+    /// Markdown with the words from elsewhere escaped); without it (an older CLI) ConnectInput.message says it.
+    var message: Soft<String>?
 }
 
 /// `oomph share status --json`, read as this user (public files; roadmap 01 §5.9).
@@ -460,9 +465,10 @@ extension Store {
         }
     }
 
-    private func fail(_ code: String, detail: String = "", side: String? = nil) {
+    private func fail(_ code: String, detail: String = "", side: String? = nil, shown: String? = nil) {
         draft.errorCode = code
-        draft.error = ConnectInput.message(code, target: draft.target.isEmpty ? draft.text : draft.target, detail: detail, side: side)
+        draft.error = shown.flatMap { $0.isEmpty ? nil : $0 }
+            ?? ConnectInput.message(code, target: draft.target.isEmpty ? draft.text : draft.target, detail: detail, side: side)
     }
 
     /// A remembered machine always becomes a tab, reachable or not (§3.7); a tab is just selected.
@@ -596,10 +602,10 @@ extension Store {
             // Pair met another key than the one shown: the key it presented now is shown, and the
             // next Pair binds to that one (not again to the stale one)
             showKey()
-            fail(code, detail: detail)
+            fail(code, detail: detail, shown: o.message?.v)
         default:
             draft.step = draft.from
-            fail(code, detail: detail, side: o.side?.v)
+            fail(code, detail: detail, side: o.side?.v, shown: o.message?.v)
             if o.fast?.v == true, ConnectInput.kind(draft.target) != "ssh" { probeLocalNetwork() }
         }
     }

@@ -35,6 +35,7 @@ from oomph_ports import (  # noqa: E402,F401  (VIEW-1: the ports, the parity sur
     res_agg, res_color, res_color_index, res_vector, rv_split, selection_apply, selection_shown, series_words,
     short_duration, stack_reservations, stall_pct, status_text, strip_top, tile_pool, tiles, time_at, use_figure,
     view_block, waited_resource, worst)
+import oomph_machines as _machines  # noqa: E402  (the connect dialog's words, PARITY-3)
 from oomph_records import QUEUE_STALE_S, MERGE_KEEP, merge_history, key as _key  # noqa: F401  (VIEW-7: oomph's own)
 
 LEVELS = (604800, 86400, 21600, 3600, 900, 300, 60)   # grid levels, coarse first (TimeAxis.levels)
@@ -2075,54 +2076,10 @@ def dialog(fr, g, caps, title, bw, bh, lines, hints):
 
 
 # ------------------------------------------------------------------ dialogs of the machines (04 §3.8)
-CONNECT_WORDS = {
-    "refused": "{h} answered, but sharing is off there. On {n}: sudo oomph share on (or the app's + › Share this Mac).",
-    "turned_away": "{h} closed the connection right away. Sharing there is limited to the networks it was turned on "
-                   "for: if {n} moved, run sudo oomph share on there.",
-    "local_network_denied": "This terminal may not reach the local network: allow it in System Settings › Privacy & "
-                            "Security › Local Network.",
-    "timeout": "No answer from {h}. Is it awake and on this network?",
-    "dns": "Can't find “{h}”.",
-    "pair_failed": "That code wasn't accepted. Codes work once, for 10 minutes, and five wrong tries void them. Get a "
-                   "new one there.",
-    "too_many": "Twelve machines are connected. Disconnect one to add another.",
-    "busy": "{n} has as many viewers as it serves at once. Try again in a minute.",
-    "ssh": "ssh could not sign in to {h} without asking for something, and {b} never types a password. Try it in a "
-           "terminal: ssh {t}",
-    "identity_changed": "{h} answered with another key than the one shown: nothing was sent. Try again, and compare "
-                        "the key with oomph share status there.",
-    "revoked": "{n} no longer knows this computer: its access was revoked, or sharing was reset there. Pair again with "
-               "a new code.",
-    "bad_address": "That isn't an address. Type a host name, host:port or user@host, or paste a pairing link.",
-    "ask": "Nothing was added. The pairing made just now was given back there and its code is used up: get a new one "
-           "there to try again.",
-}
-
-
 def connect_message(code, target, detail="", side=None):
-    """The connect dialog's words for what `oomph remote add --json` answered: the app's (01 §3.7's
-    table), with "this Mac" read as "this computer"."""
-    host = target[6:] if target.startswith("ssh://") else target
-    host = host.rpartition("@")[2]
-    # the app's ConnectInput.host and shortName (PARITY-3): brackets and port off, and only ".local" dropped, so
-    # 10.0.4.23 stays itself and atlas.example.com is not cut to "atlas"
-    v6 = re.match(r"^\[([^\]]+)\](?::\d{1,5})?$", host)
-    h = v6.group(1) if v6 else host.split(":", 1)[0] if host.count(":") == 1 else host
-    n = h[:-6] if h.endswith(".local") and len(h) > 6 else h
-    b = BRAND or "?"
-    if code == "not_oomph":
-        if "@" in target or target.startswith("ssh://"):
-            return ("{b} is not installed on {h}. Install it there, then try again." if "not installed" in detail
-                    else "The {b} on {h} is too old for remote access. Update it there.").format(b=b, h=h)
-        return "Something answers there, but it isn't %s." % b
-    if code == "incompatible":
-        return {"old": "{n}'s {b} is too old for remote access. Update it there.",
-                "new": "{n}'s {b} is newer than this dashboard understands. Upgrade {b} here."}.get(
-            side, "{n}'s {b} and this one can't talk to each other. Update the older one.").format(n=n, b=b)
-    w = CONNECT_WORDS.get(code)
-    if w:
-        return w.format(h=h, n=n, t=target, b=b)
-    return detail or "Connecting to %s failed." % h
+    """oomph top's connect dialog's words for what `oomph remote add --json` answered: the terminal texts of the app's
+    table (oomph_machines.connect_message, PARITY-3), plain, with this brand."""
+    return _machines.connect_message(code, target, detail, side, surface="terminal", brand=BRAND or "?")
 
 
 def is_address(text):

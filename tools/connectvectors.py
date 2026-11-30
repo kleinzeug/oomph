@@ -8,7 +8,9 @@ command the SSH step shows, the host a target names, completion over known machi
 a machine was connected, and the popover's message for each answer of `oomph remote add --json`.
 The expected answers are the app's: `oomph --connect-vectors FILE` runs its own functions over the
 inputs. The link, code and kind answers must be the CLI's as well (oomph_sync.parse_link,
-oomph_net.norm_code, oomph_sync.parse_target), so the popover never offers what the CLI refuses.
+oomph_net.norm_code, oomph_sync.parse_target), so the popover never offers what the CLI refuses; and the host
+and message answers (oomph_machines.target_host, connect_message's app texts, PARITY-3), so the popover's own copy
+of the words is the one table's.
 
     tools/connectvectors.py                  the CLI against the file (the self-test runs this)
     tools/connectvectors.py --app BINARY     the app against the file (CI runs this after the build)
@@ -31,7 +33,7 @@ import oomph_net as net  # noqa: E402
 import oomph_sync as sync  # noqa: E402
 
 GROUPS = ("link", "code", "kind", "ssh_command", "host", "matches", "ago", "message", "message_shown", "note", "add_reply")
-CLI_GROUPS = ("link", "code", "kind", "add_reply")
+CLI_GROUPS = ("link", "code", "kind", "host", "message", "add_reply")   # message, host: PARITY-3 (one table)
 # the lines of `oomph remote add --json --ask` the app reads (APP-B-6: AddReply), and fields of another shape
 FP = "sha256:" + "ab" * 32
 ADD_REPLIES = [
@@ -41,7 +43,8 @@ ADD_REPLIES = [
     {"ok": True, "new": False, "machine": {"mid": "m-0123456789abcdef", "os": "linux", "ram_gb": "lots"}},
     {"ok": 1, "machine": {"mid": "m-0123456789abcdef"}}, {"ok": True, "machine": "x"},
     {"ok": False, "error": "needs_code", "fp": FP, "fp_short": "ABAB ABAB ABAB ABAB", "revoked": True},
-    {"ok": False, "error": "incompatible", "detail": "1.15.7", "side": "old", "fast": False},
+    {"ok": False, "error": "incompatible", "detail": "1.15.7", "side": "old", "fast": False,
+     "message": "studio's oomph is too old for remote access. Update it there."},
     {"ok": False, "error": ["x"], "detail": None, "fast": "yes", "fp": 7}, {}]
 
 
@@ -130,7 +133,7 @@ def add_reply_answer(r):
             typed(r, "new", bool), typed(m, "mid", str), typed(m, "os", str), typed(m, "name", str),
             typed(m, "os_version", str), typed(m, "ram_gb", float), typed(m, "version", str), typed(r, "error", str),
             typed(r, "detail", str), typed(r, "side", str), typed(r, "fast", bool), typed(r, "fp", str),
-            typed(r, "fp_short", str), typed(r, "revoked", bool)]
+            typed(r, "fp_short", str), typed(r, "revoked", bool), typed(r, "message", str)]
 
 
 def cli_answers(v):
@@ -146,7 +149,9 @@ def cli_answers(v):
         s = s.strip()
         return "link" if s.startswith("oomph://") else sync.parse_target(s)["transport"]
     return {"link": [link(c["s"]) for c in v["link"]], "code": [net.norm_code(c["s"]) for c in v["code"]],
-            "kind": [kind(c["s"]) for c in v["kind"]],
+            "kind": [kind(c["s"]) for c in v["kind"]], "host": [sync.target_host(c["s"]) for c in v["host"]],
+            "message": [sync.connect_message(c["code"], c["target"], c["detail"], c["side"], brand=sync.oomph.BRAND)
+                        for c in v["message"]],
             "add_reply": [add_reply_answer(c["line"]) for c in v.get("add_reply") or []]}
 
 

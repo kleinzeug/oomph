@@ -50,7 +50,7 @@ func connectVectors(_ path: String) -> Int32 {
         func n(_ x: Any?) -> Any { x ?? NSNull() }
         return [n(o.ev?.v), n(k?.mid?.v), n(k?.label?.v), n(o.ok?.v), n(o.new?.v), n(m?.mid?.v), n(m?.os?.v), n(m?.name?.v),
                 n(m?.os_version?.v), n(m?.ram_gb?.v), n(m?.version?.v), n(o.error?.v), n(o.detail?.v), n(o.side?.v),
-                n(o.fast?.v), n(o.fp?.v), n(o.fp_short?.v), n(o.revoked?.v)]
+                n(o.fast?.v), n(o.fp?.v), n(o.fp_short?.v), n(o.revoked?.v), n(o.message?.v)]
     }
     out["ago"] = cases("ago").map { c in
         ConnectInput.ago((c["t"] as? NSNumber)?.doubleValue ?? 0, now: (c["now"] as? NSNumber)?.doubleValue ?? 0)

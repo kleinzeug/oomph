@@ -46,8 +46,8 @@ import zlib
 import oomph
 import oomph_net as net
 from oomph_machines import (  # noqa: F401  (MACHINES-5: the pure helpers, shared with oomph top; re-exported here)
-    BACKOFF, ENTRY_KEYS, FP, HOST, LINK, MID, USER, is_ip, label, machines_dir, parse_link, parse_target, show_target,
-    span, valid_entry)
+    BACKOFF, ENTRY_KEYS, FP, HOST, LINK, MID, USER, connect_message, is_ip, label, machines_dir, parse_link, parse_target,
+    show_target, span, target_host, valid_entry)
 _span, _is_ip = span, is_ip
 
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -2379,6 +2379,7 @@ def cmd_remote(args):
             raise oomph.UsageError("--ask goes with --json")
     except oomph.UsageError as e:
         return oomph._usage_error("remote " + sub, e, REMOTE_USAGE)
+    target = pos[0] if sub == "add" else ""
     try:
         if sub == "add":
             target, linked = pos[0], None
@@ -2441,7 +2442,11 @@ def cmd_remote(args):
         return 0
     except SyncError as err:
         if "--json" in o:
-            print(json.dumps(dict(getattr(err, "extra", None) or {}, ok=False, error=err.code, detail=err.detail)))
+            # `message`: the popover's words for it (PARITY-3: Markdown, the app's texts of the one table)
+            print(json.dumps(dict(getattr(err, "extra", None) or {}, ok=False, error=err.code, detail=err.detail,
+                                  message=connect_message(err.code, target, err.detail or "",
+                                                          (getattr(err, "extra", None) or {}).get("side"),
+                                                          brand=oomph.BRAND))))
         else:
             sys.stderr.write(oomph.wrap("oomph: remote %s: %s" % (sub, err.detail)) + "\n")
         return 1

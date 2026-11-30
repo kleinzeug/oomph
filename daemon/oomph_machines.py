@@ -150,3 +150,115 @@ def span(s):
 
 def label(e):
     return e.get("label") or e.get("name") or e.get("host") or e.get("mid")
+
+
+# ------------------------------------------------------------------ the connect dialog's words (PARITY-3, 1.16)
+# One table for what `oomph remote add --json` answered, for both surfaces: the app's popover ("app": Markdown, the
+# words from elsewhere escaped as ConnectInput.md does; remote add --json sends it as `message`) and oomph top's dialog
+# ("terminal": plain text). A code with two texts differs by design (the terminal's "this computer", its own Local
+# Network words, no code spans). ConnectInput.message is the app's copy for a CLI without `message` and for the codes it
+# decides itself; tools/vectors/connect.json holds the two "app" texts to each other.
+_V6_TARGET = re.compile(r"^\[([^\]]+)\](?::(\d{1,5}))?$")
+CONNECT_WORDS = {
+    "refused": ("{h} answered, but sharing is off there. On {n}: + › Share this Mac, or `sudo oomph share on`. This step "
+                "is kept while you do that.",
+                "{h} answered, but sharing is off there. On {n}: sudo oomph share on (or the app's + › Share this Mac)."),
+    "turned_away": ("{h} closed the connection right away. Sharing there is limited to the networks it was turned on for: "
+                    "if {n} moved, run `sudo oomph share on` there. (It also does this when too many machines knock at "
+                    "once.)",
+                    "{h} closed the connection right away. Sharing there is limited to the networks it was turned on for: "
+                    "if {n} moved, run sudo oomph share on there."),
+    "local_network_denied": ("macOS is not letting {b} reach your local network. Turn {b} on in System Settings › Privacy "
+                             "& Security › Local Network, then try again.",
+                             "This terminal may not reach the local network: allow it in System Settings › Privacy & "
+                             "Security › Local Network."),
+    "timeout": "No answer from {h}. Is it awake and on this network?",
+    "dns": "Can't find “{h}”.",
+    "pair_failed": "That code wasn't accepted. Codes work once, for 10 minutes, and five wrong tries void them. Get a new "
+                   "one there.",
+    "too_many": "Twelve machines are connected. Disconnect one to add another.",
+    "busy": "{n} has as many viewers as it serves at once. Try again in a minute.",
+    "ssh": "ssh could not sign in to {h} without asking for something, and {b} never types a password. Try it in a "
+           "terminal: ssh {t}",
+    "identity_changed": ("{h} answered with another key than the one shown: nothing was sent. Try again, and compare the "
+                         "key with `oomph share status` there.",
+                         "{h} answered with another key than the one shown: nothing was sent. Try again, and compare the "
+                         "key with oomph share status there."),
+    "revoked": ("{n} no longer knows this Mac: its access was revoked, or sharing was reset there. Pair again with a new "
+                "code.",
+                "{n} no longer knows this computer: its access was revoked, or sharing was reset there. Pair again with a "
+                "new code."),
+    "bad_address": "That isn't an address. Type a host name, host:port or user@host, or paste a pairing link.",
+    "ask": "Nothing was added. The pairing made just now was given back there and its code is used up: get a new one "
+           "there to try again.",
+    # not_oomph and incompatible depend on the target's kind and the side: connect_message
+    "not_oomph_ssh_missing": "{b} is not installed on {h}. Install it there, then try again.",
+    "not_oomph_ssh_old": "The {b} on {h} is too old for remote access. Update it there.",
+    "not_oomph": "Something answers on port {p} there, but it isn't {b}.",
+    "incompatible_old": "{n}'s {b} is too old for remote access. Update it there.",
+    "incompatible_new": ("{n}'s {b} is newer than this app understands. Upgrade {b} on this Mac.",
+                         "{n}'s {b} is newer than this dashboard understands. Upgrade {b} here."),
+    "incompatible": ("{n}'s {b} and this app can't talk to each other. Update the older one.",
+                     "{n}'s {b} and this one can't talk to each other. Update the older one."),
+}
+
+
+def md(s):
+    """ConnectInput.md: every ASCII punctuation mark (CommonMark's: ! to /, : to @, [ to `, { to ~) behind a
+    backslash, so that words from elsewhere read as they came inside the app's Markdown."""
+    return "".join("\\" + c if 33 <= ord(c) <= 47 or 58 <= ord(c) <= 64 or 91 <= ord(c) <= 96 or 123 <= ord(c) <= 126
+                   else c for c in s)
+
+
+def target_kind(raw):
+    """ConnectInput.kind: "link", "ssh" (user@host, ssh://…), "tcp" (a shared Mac), "" (nothing)."""
+    s = raw.strip()
+    return "" if not s else "link" if s.startswith("oomph://") else "ssh" if s.startswith("ssh://") or "@" in s else "tcp"
+
+
+def target_host(target):
+    """ConnectInput.host: the host a target names, without user, port or brackets."""
+    if target_kind(target) == "ssh":
+        s = target.strip()
+        if s.startswith("ssh://"):
+            s = s[6:].rstrip("/")
+        s = s.rpartition("@")[2]
+    else:
+        s = target
+    m = _V6_TARGET.match(s)
+    if m:
+        return m.group(1)
+    return s.split(":", 1)[0] if s.count(":") == 1 else s
+
+
+def target_port(target):
+    """ConnectInput.port: the port a shared Mac's target names, PORT without one (or with one that isn't a number)."""
+    m = _V6_TARGET.match(target)
+    p = m.group(2) if m else target.split(":", 1)[1] if target.count(":") == 1 else None
+    return int(p) if p and re.fullmatch(r"[+-]?[0-9]{1,18}", p) else PORT
+
+
+def short_name(host):
+    """ConnectInput.shortName: a host name without .local, an address as it is."""
+    return host[:-6] if host.endswith(".local") else host
+
+
+def connect_message(code, target, detail="", side=None, surface="app", *, brand):
+    """The connect dialog's words for what `oomph remote add --json` answered (roadmap 01 §3.7's table) on `surface`,
+    "app" (Markdown: the host, the short name, the target and a detail shown are escaped) or "terminal" (plain). No
+    message names a release: too old or too new is what the two ends negotiated."""
+    app = surface == "app"
+    esc = md if app else (lambda s: s)
+    host = target_host(target)
+    if code == "not_oomph":
+        key = ("not_oomph_ssh_missing" if "not installed" in detail else "not_oomph_ssh_old") \
+            if target_kind(target) == "ssh" else "not_oomph"
+    elif code == "incompatible":
+        key = {"old": "incompatible_old", "new": "incompatible_new"}.get(side, "incompatible")
+    else:
+        key = code
+    w = CONNECT_WORDS.get(key)
+    if w is None:
+        return esc(detail) if detail else "Connecting to %s failed." % esc(host)
+    w = w if isinstance(w, str) else w[0 if app else 1]
+    return w.format(h=esc(host), n=esc(short_name(host)), t=esc(target), b=brand, p=target_port(target))

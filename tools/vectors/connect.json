@@ -19,10 +19,12 @@
     null,
     null,
     null,
+    null,
     null
    ],
    [
     "ask",
+    null,
     null,
     null,
     null,
@@ -59,6 +61,7 @@
     null,
     null,
     null,
+    null,
     null
    ],
    [
@@ -79,6 +82,7 @@
     null,
     null,
     null,
+    null,
     null
    ],
    [
@@ -99,6 +103,7 @@
     null,
     null,
     null,
+    null,
     null
    ],
    [
@@ -106,6 +111,7 @@
     null,
     null,
     true,
+    null,
     null,
     null,
     null,
@@ -139,7 +145,8 @@
     null,
     "sha256:abababababababababababababababababababababababababababababababab",
     "ABAB ABAB ABAB ABAB",
-    true
+    true,
+    null
    ],
    [
     null,
@@ -159,7 +166,8 @@
     false,
     null,
     null,
-    null
+    null,
+    "studio's oomph is too old for remote access. Update it there."
    ],
    [
     null,
@@ -179,9 +187,11 @@
     null,
     null,
     null,
+    null,
     null
    ],
    [
+    null,
     null,
     null,
     null,
@@ -519,6 +529,7 @@
      "detail": "1.15.7",
      "error": "incompatible",
      "fast": false,
+     "message": "studio's oomph is too old for remote access. Update it there.",
      "ok": false,
      "side": "old"
     }
