@@ -100,10 +100,20 @@ class Logs:
         return self.os
 
     def samples(self, a, b):
+        """The samples from `a` to `b` (inclusive). The report's window is read once and a sub-window inside it is a
+        slice of it, sharing its dicts (no tool changes one); a window reaching outside is read from the files, the
+        last one kept (AI-UPGRADE-8: each tool call's own window was read and kept again, 8 copies in one report)."""
+        if "window" not in self._cache:
+            w = oomph.load_samples(self.since, self.until)
+            self._cache["window"] = (w, [x["t"] for x in w])
+        if self.since <= a and b <= self.until:
+            import bisect
+            w, ts = self._cache["window"]
+            return w[bisect.bisect_left(ts, a):bisect.bisect_right(ts, b)]
         key = ("s", int(a), int(b))
-        if key not in self._cache:
-            self._cache[key] = oomph.load_samples(a, b)
-        return self._cache[key]
+        if self._cache.get("outside", (None,))[0] != key:
+            self._cache["outside"] = (key, oomph.load_samples(a, b))
+        return self._cache["outside"][1]
 
     def window(self, args):
         a = _parse_t(args.get("since"), self.since, self.now)
