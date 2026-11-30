@@ -262,25 +262,23 @@ def res_vector(o):
         flags = {}
         for k in ("cpu", "disk"):
             part = res.get(k) if isinstance(res.get(k), dict) else {}
-            amt = (_amt(part.get("got")) if granted else None)
-            amt = amt if amt is not None else _amt(part.get("ask"))
+            amt = _part_amount(part, granted)
             if amt is None:
                 continue
             out[k] = amt
-            if granted and part.get("flag") in ("over", "idle"):
-                flags[k] = [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
+            if _part_flag(part, granted):
+                flags[k] = _part_flag(part, granted)
         # the GPU (1.15.4): a card's memory, unless it is a Mac's unified memory (charged as memory: its ram part), and
         # the percentage of the GPU's time
         v = res.get("vram") if isinstance(res.get("vram"), dict) else {}
         g = res.get("gpu") if isinstance(res.get("gpu"), dict) else {}
         for k, part in (("vram", v if v.get("unified") is not True else {}), ("gpu", g)):
-            amt = (_amt(part.get("got")) if granted else None)
-            amt = amt if amt is not None else _amt(part.get("ask"))
+            amt = _part_amount(part, granted)
             if amt is None:
                 continue
             out[k] = amt
-            if granted and part.get("flag") in ("over", "idle") and "gpu" not in flags:
-                flags["gpu"] = [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
+            if _part_flag(part, granted) and "gpu" not in flags:   # the first part's flag wins
+                flags["gpu"] = _part_flag(part, granted)
         if "vram" in out:
             dev = v.get("dev")
             dev = _s(dev) if isinstance(dev, str) else ("gpu%d" % dev if isinstance(dev, int) and not isinstance(dev, bool) else None)
@@ -304,8 +302,7 @@ def res_vector(o):
             if part is None:
                 continue
             unmanaged = part.get("unmanaged") is True     # no rate: its `ask` is kept for a later network's figure
-            rate = _amt(part.get("got")) if granted and not unmanaged else None
-            rate = rate if rate is not None or unmanaged else _amt(part.get("ask"))
+            rate = _part_amount(part, granted, unmanaged)
             for f, x in ((k, rate), (k + "_gb", _amt(part.get("gb"))), (k + "_moved", _amt(part.get("moved")))):
                 if x is not None:
                     out[f] = x
@@ -315,8 +312,8 @@ def res_vector(o):
                 out["net_eta"] = _since(part["eta"])
             if unmanaged:
                 out["net_unmanaged"] = True
-            if granted and part.get("flag") in ("over", "idle") and "net" not in flags:
-                flags["net"] = [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
+            if _part_flag(part, granted) and "net" not in flags:   # the first direction's flag wins
+                flags["net"] = _part_flag(part, granted)
         if flags:
             out["flags"] = flags
     else:
@@ -358,6 +355,23 @@ def res_vector(o):
         if w:
             out["waiting"] = w
     return out
+
+
+def _part_amount(part, granted, unmanaged=False):
+    """What a lease's part holds (VIEW-8: three near-copies in res_vector): granted, its `got`, else (or without one)
+    what it asks; an unmanaged network part holds no rate."""
+    if unmanaged:
+        return None
+    amt = _amt(part.get("got")) if granted else None
+    return amt if amt is not None else _amt(part.get("ask"))
+
+
+def _part_flag(part, granted):
+    """A granted part's advice, [over|idle, since], or None (`elsewhere` is advice for the holder only, not a flag
+    of the row; 02 §6.5.1)."""
+    if not granted or part.get("flag") not in ("over", "idle"):
+        return None
+    return [part["flag"], _since(part.get("over_t" if part["flag"] == "over" else "low_t"))]
 
 
 def _waiting_ids(o, default):
