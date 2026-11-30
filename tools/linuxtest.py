@@ -72,7 +72,8 @@ def env(**kw):
     no claude on the PATH (setup-claude must not touch the real ~/.claude.json)."""
     e = {k: v for k, v in os.environ.items() if not k.startswith(("OOMPH_", "XDG_"))}
     e.update(OOMPH_DIR=os.path.join(TMP, "logs"), OOMPH_LEDGER_DIR=os.path.join(TMP, "ledger"),
-             OOMPH_STATE_DIR=os.path.join(TMP, "state"), PATH="/usr/bin:/bin", COLUMNS="80")
+             OOMPH_STATE_DIR=os.path.join(TMP, "state"), PATH="/usr/bin:/bin", COLUMNS="80",
+             OOMPH_CONFIG=os.path.join(TMP, "no-config.json"))   # never this machine's /etc/oomph/config.json
     e.update(kw)
     return {k: v for k, v in e.items() if v is not None}
 

@@ -20,7 +20,8 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="oomph-gputest-")
-os.environ.update(OOMPH_DIR=TMP, OOMPH_LEDGER_DIR=os.path.join(TMP, "ledger"), OOMPH_STATE_DIR=os.path.join(TMP, "state"))
+os.environ.update(OOMPH_DIR=TMP, OOMPH_LEDGER_DIR=os.path.join(TMP, "ledger"), OOMPH_STATE_DIR=os.path.join(TMP, "state"),
+                  OOMPH_CONFIG=os.path.join(TMP, "no-config.json"))   # off by default: never this machine's switches
 for k in ("OOMPH_GPU_RESERVATIONS", "CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER"):
     os.environ.pop(k, None)
 sys.path.insert(0, os.path.join(ROOT, "daemon"))
