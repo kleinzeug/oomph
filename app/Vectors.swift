@@ -8,13 +8,33 @@ import SwiftUI
 /// `oomph --connect-vectors FILE`: the popover's pure functions (ConnectInput) over the inputs of FILE
 /// (tools/vectors/connect.json), answered as JSON. tools/connectvectors.py compares them with the file,
 /// whose link, code and kind answers the CLI must give too (oomph_sync.parse_link, parse_target).
-func connectVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --connect-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
+/// A vector file as the harnesses read it (APP-B-9: each of the three wrote this out): its groups' cases, and the
+/// answers written as one JSON object on stdout.
+struct VectorFile {
+    let v: [String: Any]
+
+    init?(_ path: String, flag: String) {
+        guard let data = FileManager.default.contents(atPath: path),
+              let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            FileHandle.standardError.write("oomph: \(flag): can't read \(path)\n".data(using: .utf8)!)
+            return nil
+        }
+        self.v = v
     }
+
     func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
+
+    static func emit(_ out: [String: Any]) -> Int32 {
+        guard let j = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
+        FileHandle.standardOutput.write(j)
+        FileHandle.standardOutput.write("\n".data(using: .utf8)!)
+        return 0
+    }
+}
+
+func connectVectors(_ path: String) -> Int32 {
+    guard let file = VectorFile(path, flag: "--connect-vectors") else { return 2 }
+    let cases = file.cases
     func str(_ c: [String: Any], _ k: String = "s") -> String { (c[k] as? String) ?? "" }
     var out: [String: Any] = [:]
     out["link"] = cases("link").map { c -> Any in ConnectInput.link(str(c)).map { [$0.target, $0.code] as Any } ?? NSNull() }
@@ -53,10 +73,7 @@ func connectVectors(_ path: String) -> Int32 {
         let a = ConnectInput.noteText(str(c).replacingOccurrences(of: "{}", with: ConnectInput.md(str(c, "v"))))
         return [String(a.characters), a.runs.filter { $0.link != nil }.count]
     }
-    guard let json = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(json)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
+    return VectorFile.emit(out)
 }
 
 /// `oomph --linux-vectors FILE`: runs a Linux tab's words (LinuxTab, 03 §3.9; 1.13.3) over the inputs of FILE
@@ -64,12 +81,8 @@ func connectVectors(_ path: String) -> Int32 {
 /// file's expected values and holds those to the CLI and to the gate's rules (no Wired, no "Idle 0 s" …).
 @MainActor
 func linuxVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --linux-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
-    }
-    func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
+    guard let file = VectorFile(path, flag: "--linux-vectors") else { return 2 }
+    let cases = file.cases
     func json<T: Decodable>(_ x: Any?, _ t: T.Type) -> T? {
         guard let x, JSONSerialization.isValidJSONObject(x), let d = try? JSONSerialization.data(withJSONObject: x) else { return nil }
         return try? JSONDecoder().decode(t, from: d)
@@ -137,10 +150,7 @@ func linuxVectors(_ path: String) -> Int32 {
     }
     out["words"] = [LinuxTab.calloutTitle, LinuxTab.calloutFoot] + LinuxTab.tourNotes
     out["labeled"] = cases("labeled").map { c -> Bool in (c["os"] as? String).map { MachineEntry.labeled.contains($0) } ?? true }
-    guard let j = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(j)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
+    return VectorFile.emit(out)
 }
 
 /// `oomph --chart-vectors FILE`: runs the chart's pure functions over the inputs of FILE (the shared
@@ -148,13 +158,9 @@ func linuxVectors(_ path: String) -> Int32 {
 /// them with the file's expected values, which are this output; `oomph top` must reproduce them too.
 @MainActor
 func chartVectors(_ path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let v = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        FileHandle.standardError.write("oomph: --chart-vectors: can't read \(path)\n".data(using: .utf8)!)
-        return 2
-    }
+    guard let file = VectorFile(path, flag: "--chart-vectors") else { return 2 }
     func num(_ x: Any?) -> Double { (x as? NSNumber)?.doubleValue ?? 0 }
-    func cases(_ k: String) -> [[String: Any]] { (v[k] as? [[String: Any]]) ?? [] }
+    let cases = file.cases
     var out: [String: Any] = [:]
     // every kind ChartEvent reads, with its words, whether it is alarming and the kills it adds up (PARITY-4)
     out["event"] = cases("event").map { c -> Any in
@@ -355,8 +361,5 @@ func chartVectors(_ path: String) -> Int32 {
         Reservation.bandTop(num(c["tallest"]), Resource(rawValue: (c["kind"] as? String) ?? "") ?? .memory,
                             line: (c["line"] as? NSNumber)?.doubleValue)
     }
-    guard let json = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return 1 }
-    FileHandle.standardOutput.write(json)
-    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
-    return 0
+    return VectorFile.emit(out)
 }

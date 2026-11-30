@@ -464,7 +464,7 @@ struct PopoverView: View {
     var tilesRow: some View {
         let sel = store.selection(for: m)
         let live = m.current != nil && (m.isLocal ? m.daemonRunning : true)
-        var facts: [Resource: Tile] = live ? Tile.facts(m.current!, Verdict.capsule(m.current!), waiting: m.waiting,
+        let facts: [Resource: Tile] = live ? Tile.facts(m.current!, Verdict.capsule(m.current!), waiting: m.waiting,
                                                         hint: m.isLocal && store.netMetered) : [:]
         let avail = Resource.available(m.current)
         // equal tiles (02 §3.4.1; at 576 pt since 1.15.2: five of 104.8 pt, four of 132.5, three of 178.7): the panel's content width shared out
@@ -734,7 +734,6 @@ struct PopoverView: View {
     /// The fifth line when there are more: "+3 more · 5.0 GB reserved · 1 waiting" (of the ones
     /// not listed); a click lists them all.
     func moreLine(_ rest: [Reservation]) -> some View {
-        let gb = rest.filter { $0.granted != nil }.reduce(0) { $0 + $1.gb }
         let waiting = rest.filter { $0.granted == nil }.count
         var text = "+\(rest.count) more"
         // amounts of several kinds do not add up: how many are granted, how many wait (02 §3.4.6)
@@ -1292,7 +1291,6 @@ struct PopoverView: View {
         // with one machine the lit zone is the hairline's band plus a disc around the +
         let disc = machines && store.machines.count <= 1 ? rects["plus"].map { $0.insetBy(dx: -5, dy: -5) } : nil
         let spot = TourSpotlight(hole: hole, disc: disc)
-        let header = rects["header"] ?? CGRect(x: 0, y: 0, width: size.width, height: 54)
         return ZStack(alignment: .topLeading) {
             // the dim catches clicks; the lit zone stays live (hover the chart, click an incident)
             spot.fill(Color.black.opacity(0.42), style: FillStyle(eoFill: true))
