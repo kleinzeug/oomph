@@ -1599,8 +1599,8 @@ struct PopoverView: View {
             .buttonStyle(.plain)
             .focusable(false)
             .foregroundStyle(running ? .secondary : .primary)
-            .help(running ? store.aiTooltip
-                  : lit ? "AI report of the last 24 h\(of) with \(store.aiSummary)" : "Open an HTML report of the last 24 h\(of)")
+            .modifier(AIRunHelp(run: store.aiRun, running: running, store: store,
+                                idle: lit ? "AI report of the last 24 h\(of) with \(store.aiSummary)" : "Open an HTML report of the last 24 h\(of)"))
 
             Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 14)
 
@@ -2205,6 +2205,15 @@ struct AIConnectCallout: View {
 }
 
 /// The build drawer's step and log (APP-A-6): it observes the build's own BuildLog, so a line redraws this alone.
+/// The Report button's tooltip (APP-A-6): while a report runs, its progress line, observed here alone.
+struct AIRunHelp: ViewModifier {
+    @ObservedObject var run: AIRun
+    let running: Bool
+    let store: Store
+    let idle: String
+    func body(content: Content) -> some View { content.help(running ? store.aiTooltip(run.progress) : idle) }
+}
+
 struct BuildOutput: View {
     @ObservedObject var log: BuildLog
     let failed: Bool

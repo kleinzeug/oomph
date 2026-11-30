@@ -11,6 +11,12 @@ final class BuildLog: ObservableObject {
     @Published var lines: [String] = []
 }
 
+/// The AI report's progress line while one runs (APP-A-6, the second controller): it changes with every step of the
+/// report, and only the Report button's tooltip shows it, so it redraws that, not the popup.
+final class AIRun: ObservableObject {
+    @Published var progress = ""
+}
+
 final class Store: ObservableObject {
     /// The chart's range in seconds; .infinity = all history on a log time axis.
     /// Remembered across launches and upgrades (1.15.5): "1h", "6h", "24h" or "all"; a render keeps 24 h.
@@ -478,7 +484,7 @@ final class Store: ObservableObject {
     @Published var aiRunning = false
     @Published var aiConnecting = false     // `oomph ai-check` confirming a new connection
     @Published var aiConnectError: String?
-    @Published var aiProgress = ""
+    let aiRun = AIRun()
     @Published var aiError: String?
     private var aiProcess: Process?
     /// Tokens read or pasted in this session: the keychain is asked at most once per launch.
@@ -1101,7 +1107,7 @@ final class Store: ObservableObject {
                 guard let j = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    if let m = j["progress"] as? String { self.aiProgress = m }
+                    if let m = j["progress"] as? String { self.aiRun.progress = m }
                     if let e = j["error"] as? String, !self.aiAborted { self.aiError = "AI report failed: " + e }
                 }
             }
@@ -1121,7 +1127,7 @@ final class Store: ObservableObject {
             aiAborted = false
             aiError = nil
             aiStarted = Date()
-            aiProgress = "Starting"
+            aiRun.progress = "Starting"
             try p.run()
             aiProcess = p
             aiRunning = true
@@ -1135,9 +1141,9 @@ final class Store: ObservableObject {
         aiProcess?.terminate()
     }
 
-    var aiTooltip: String {
+    func aiTooltip(_ progress: String) -> String {
         let s = Int(Date().timeIntervalSince(aiStarted))
-        return "\(aiProgress) · \(s / 60):" + String(format: "%02d", s % 60) + " · \(aiSummary)"
+        return "\(progress) · \(s / 60):" + String(format: "%02d", s % 60) + " · \(aiSummary)"
     }
 }
 

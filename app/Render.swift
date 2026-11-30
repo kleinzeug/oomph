@@ -36,7 +36,7 @@ func renderPopup(to path: String, dark: Bool, ai: String = "", mirror: String? =
     if ai == "connecting" { store.aiConnecting = true }
     if ai == "dialog-connected" { store.aiOn = true; store.aiProvider = .claude }
     if ai == "dialog-error" { store.aiConnectError = "api.anthropic.com returned 401: invalid x-api-key" }
-    if ai == "running" { store.aiRunning = true; store.aiProgress = "Tracing WebKit.GPU" }
+    if ai == "running" { store.aiRunning = true; store.aiRun.progress = "Tracing WebKit.GPU" }
     // `--ai upgrade|changelog|build` draws the upgrade states (render only)
     if ai == "upgrade" { store.upgradeButton = .upgrade }
     if ai == "check" { store.upgradeButton = .check }
