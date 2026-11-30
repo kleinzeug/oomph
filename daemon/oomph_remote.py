@@ -12,6 +12,7 @@ does not compile it (its memory budget). Standard library only; Python 3.9.
 """
 import base64
 import collections
+import contextlib
 import json
 import math
 import os
@@ -794,12 +795,34 @@ def _machine_error(code, detail, rc, name, rest):
     return rc
 
 
-def _machine_run(cmd, rest, book, e, mirror, connect):
-    """cmd_machine once the machine is known: catch up, point this process at its mirror, run `cmd`."""
-    # this process's directories only: the environment stays as it was for what it starts (ssh, a server)
+POINTED = ("LOG_DIR", "LEDGER_DIR", "DAY_PAD", "REMOTE", "CLOCK_S", "FULL_DIR", "FULL_SPANS")
+
+
+@contextlib.contextmanager
+def pointed_at(mirror, e):
+    """This process pointed at another machine's mirror for one command (MACHINES-10: seven of oomph's globals set
+    here and there and never put back): its log and ledger folders, the day pad, REMOTE; CLOCK_S, FULL_DIR and
+    FULL_SPANS are set by the run as it learns them. All seven are restored on the way out. The environment stays as it
+    was for what the command starts (ssh, a server)."""
+    saved = {k: getattr(oomph, k) for k in POINTED}
     oomph.LOG_DIR, oomph.LEDGER_DIR = os.path.join(mirror.path, "log"), os.path.join(mirror.path, "ledger")
     oomph.DAY_PAD = 1
     oomph.REMOTE = {"label": net.clean(str(S.label(e)), 64), "mid": e["mid"], "plain": plain_name(e)}
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            setattr(oomph, k, v)
+
+
+def _machine_run(cmd, rest, book, e, mirror, connect):
+    """cmd_machine once the machine is known: catch up, point this process at its mirror, run `cmd`."""
+    with pointed_at(mirror, e):
+        return _machine_run_at(cmd, rest, book, e, mirror, connect)
+
+
+def _machine_run_at(cmd, rest, book, e, mirror, connect):
+    """_machine_run with the process pointed at the mirror."""
     try:  # full/ is kept a day also where no engine runs to prune it (terminal-only use; R2)
         if "full" in mirror.names(""):
             with mirror.full_locked():
