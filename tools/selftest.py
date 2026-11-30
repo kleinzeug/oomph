@@ -1394,8 +1394,8 @@ def _top_defs(path):
 
 
 _host_defs = _top_defs(os.path.join(ROOT, "daemon", "oomph.py"))
-for _part, _facades in (("oomph_traffic.py", {"_when", "network_info", "public_sample", "quota_low", "run_argv", "run_env"}),
-                        ("oomph_gpu.py", {"_gpu_parts"})):
+for _part, _facades in (("oomph_traffic.py", {"network_info", "public_sample", "quota_low"}),
+                        ("oomph_netres.py", {"run_argv", "run_env"}), ("oomph_gpu.py", {"_gpu_parts"})):
     _shadow = (_top_defs(os.path.join(ROOT, "daemon", _part)) & _host_defs) - _facades - {"_H"}
     check(not _shadow, "%s defines none of oomph's names again beyond its known facades (new: %s)"
           % (_part, sorted(_shadow) or "none"))

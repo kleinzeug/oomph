@@ -959,6 +959,7 @@ daemon/oomph_ports.py             what `oomph top` shares with the app, held by 
 daemon/oomph_records.py           the reservation history's merge rules, shared by the CLI and `oomph top` (no imports)
 daemon/oomph_traffic.py           internet traffic (1.15): parsing nettop and ss, the deltas, the network's identity,
                                   networks.json and `oomph net`; loaded only where a network is shown
+daemon/oomph_netres.py            network reservations (1.15): the line's part of a lease, the logger's pools
 daemon/oomph_net.py               the wire protocol and `oomph serve --stdio` (read only)
 daemon/oomph_sync.py              `oomph remote sync`: the client, coverage and the mirror writer
 daemon/oomph_machines.py          another machine's address, machines.json entry and name (what `oomph top` reads them by)
