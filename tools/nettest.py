@@ -449,6 +449,16 @@ try:
 except sync.SyncError as e:
     check(e.code == "not_oomph" and "Permission denied" in e.detail, "a command that fails: its last line of stderr "
           "is quoted (%s)" % e.detail)
+lk = sync.Link(["/bin/sh", "-c", "echo 'sam@studio: Permission denied (publickey).' >&2; exit 255"])
+lk.p.wait()                                       # ended before hello is written: the write itself fails (EPIPE)
+try:
+    lk.hello_raw()
+    check(False, "a command that ended before hello")
+except sync.SyncError as e:
+    check(e.code == "not_oomph" and "Permission denied" in e.detail, "a command that ended before hello was "
+          "written: not_oomph with its last line of stderr, not a dropped connection (%s %s)" % (e.code, e.detail))
+finally:
+    lk.close()
 
 # ------------------------------------------------------------------ the live stream
 live = os.path.join(TMP, "live")

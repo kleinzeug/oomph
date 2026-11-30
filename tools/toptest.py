@@ -1763,17 +1763,20 @@ def test_pty_machines(base):
         p.send("2", "R", "m", "i", "n", "i", "enter", wait=0.4)
         check(any(c == {"cmd": "rename", "id": mini, "label": "mini"} for c in cmds()),
               "machines: R asks for the tab's name (typing replaces the name shown) and renames it")
+        # each step waits for its own answer: a slow runner draws the card, or logs the command, after the settle
         p.send("4", "r", wait=0.5)
-        no_retry = "r can't help: enter says why" in screen(p) and not any(c == {"cmd": "retry", "id": gpu} for c in cmds())
+        no_retry = wait_until(lambda: "r can't help: enter says why" in screen(p), 3, p) and \
+            not any(c == {"cmd": "retry", "id": gpu} for c in cmds())
         p.send("enter", wait=0.6)
-        card = screen(p)
+        card = wait_until(lambda: all(t in screen(p) for t in ("gpu-box needs attention", "Its key changed.",
+                                                                "p pair again")), 3, p)
         p.send("esc", "X", wait=0.5)
-        forget_q = screen(p)
+        forget_q = wait_until(lambda: "Forget gpu-box?" in screen(p), 3, p)
         p.send("y", wait=0.5)
-        check("gpu-box needs attention" in card and "Its key changed." in card and "p pair again" in card and
-              "Forget gpu-box?" in forget_q and any(c == {"cmd": "forget", "id": gpu} for c in cmds()) and no_retry,
+        forgot = wait_until(lambda: any(c == {"cmd": "forget", "id": gpu} for c in cmds()), 3, p)
+        check(no_retry and card and forget_q and forgot,
               "machines: r where retrying can't help says so (no retry); enter on a tab that needs attention shows "
-              "what happened; X asks, y forgets (%s)" % no_retry)
+              "what happened; X asks, y forgets (%s)" % [no_retry, card, forget_q, forgot])
         def watched_now():
             w = cmds("watch")
             return w[-1] if w else {}
