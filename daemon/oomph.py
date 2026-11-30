@@ -5571,10 +5571,17 @@ def ledger_view(since=None):
     if dfd is None:
         return {"ledger": None, "records": []}
     try:
-        L = _valid_ledger(loads_untrusted(read_bounded("ledger.json", LIMITS["ledger"], dfd, shared=True)))
-        return {"ledger": L, "records": _view_records(read_history(dfd=dfd), since)}
+        return read_view_at(dfd, since)
     finally:
         os.close(dfd)
+
+
+def read_view_at(dfd, since):
+    """{"ledger": the ledger as it is (None if refused), "records": the history's reservations ending at or after
+    `since`} of the ledger folder `dfd`: what ledger_view reads for this machine and oomph top for another machine's
+    mirror (TOP-5: the same two lines in both). Raises what the reads raise."""
+    L = _valid_ledger(loads_untrusted(read_bounded("ledger.json", LIMITS["ledger"], dfd, shared=True)))
+    return {"ledger": L, "records": _view_records(read_history(dfd=dfd), since)}
 
 
 @_unprivileged()

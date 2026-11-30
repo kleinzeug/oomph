@@ -1084,9 +1084,8 @@ def mirror_reservations(ledger_dir, now):
     except OSError:
         return [], None, {}
     try:
-        L = oomph._valid_ledger(oomph.loads_untrusted(oomph.read_bounded("ledger.json", oomph.LIMITS["ledger"], fd,
-                                                                          shared=True)))
-        recs = oomph._view_records(oomph.read_history(dfd=fd), now - view.KEEP_DAYS * 86400)
+        v = oomph.read_view_at(fd, now - view.KEEP_DAYS * 86400)
+        L, recs = v["ledger"], v["records"]
     except (oomph.LedgerError, OSError, ValueError):
         return [], None, {}
     finally:
