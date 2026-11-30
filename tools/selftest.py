@@ -61,20 +61,64 @@ check(s["ram_gb"] > 0, "system_memory: RAM %.0f GB, pressure %s, swap %.1f/%.1f 
 a = P.away_state()
 check("idle_s" in a, "away_state: idle %ss, display_on=%s" % (a["idle_s"], a["display_on"]))
 if MAC:  # LOGGER-1: pmset and the Root plist at most once a minute, and at once when someone is back
-    real_slow, real_run, reads, idles = P._away_slow_read, P.run, [], iter([500, 510, 3, 4])
+    real_slow, real_idle, reads, idles = P._away_slow_read, P._idle_ns, [], iter([500, 510, 3, 4])
     P._away_slow_read = lambda: reads.append(1) or dict(real_slow())
-    P.run = lambda cmd, timeout=10: '"HIDIdleTime" = %d' % (next(idles) * 10 ** 9) if "IOHIDSystem" in cmd \
-        else real_run(cmd, timeout)
+    P._idle_ns = lambda: next(idles) * 10 ** 9
     P._away_slow.clear()
     try:
         got = [P.away_state(now=1000.0)["idle_s"], P.away_state(now=1030.0)["idle_s"], P.away_state(now=1040.0)["idle_s"],
                P.away_state(now=1101.0)["idle_s"]]
     finally:
-        P._away_slow_read, P.run = real_slow, real_run
+        P._away_slow_read, P._idle_ns = real_slow, real_idle
         P._away_slow.clear()
     check(got == [500, 510, 3, 4] and len(reads) == 3,
           "away_state: the idle time every sample, the display, lock and preventers once a minute and at once when "
           "the idle time drops (%s, %d reads)" % (got, len(reads)))
+    # LOGGER-1 (b): IOKit in-process reads what ioreg and pmset print (both read twice: an assertion may come or go)
+    check(P._iokit() is not None, "away_state: IOKit and CoreFoundation load for the in-process reads")
+    real_iokit = P._iokit
+
+    def _idle_agree(a, b):   # both None on a machine without HIDIdleTime (a VM may lack it)
+        return a is None and b is None or None not in (a, b) and abs(a - b) < 5 * 10 ** 9
+    for _try in range(3):
+        mine = (P._idle_ns(), P._away_slow_read())
+        P._iokit = lambda: None
+        try:
+            theirs = (P._idle_ns(), P._away_slow_read())
+        finally:
+            P._iokit = real_iokit
+        if mine[1] == theirs[1] and _idle_agree(mine[0], theirs[0]):
+            break
+    check(mine[1] == theirs[1] and _idle_agree(mine[0], theirs[0]),
+          "away_state: IOKit reads what the children print (idle %s/%s s, %s)" % (
+              mine[0] and mine[0] // 10 ** 9, theirs[0] and theirs[0] // 10 ** 9,
+              "same" if mine[1] == theirs[1] else "%s vs %s" % (mine[1], theirs[1])))
+
+    def _gpu_shape(reg):   # what may not change between two reads: the devices and their clients' pids
+        return reg and [(d["name"], d["usage"], {k: v[0] for k, v in d["clients"].items()}) for d in reg]
+    for _try in range(3):
+        mine = _gpu_shape(P.gpu_registry())
+        P._iokit = lambda: None
+        try:
+            theirs = _gpu_shape(P.gpu_registry())
+        finally:
+            P._iokit = real_iokit
+        if mine == theirs:
+            break
+    check(mine is not None and mine == theirs, "gpu_registry: IOKit reads the devices and clients ioreg prints (%s)" % (
+        "%d devices, %d clients" % (len(mine), sum(len(d[2]) for d in mine)) if mine and mine == theirs
+        else "%s vs %s" % (mine, theirs)))
+    # a missed CFRelease or IOObjectRelease would leak on every sample, in the root logger: the footprint stays put
+    # over a few thousand reads (the away parts are read once a minute, the registry every sample while the GPU works)
+    for _ in range(200):
+        P._idle_ns(), P._away_slow_read(), P.gpu_registry()
+    fp0 = P.proc_rusage(os.getpid())[0]
+    for _ in range(2000):
+        P._idle_ns(), P._away_slow_read()
+    for _ in range(500):
+        P.gpu_registry()
+    grew = P.proc_rusage(os.getpid())[0] - fp0
+    check(grew < 1 << 20, "away_state, gpu_registry: IOKit reads leak nothing (%+d KB over 2000 + 500 reads)" % (grew >> 10))
 procs = P.collect_procs()
 top, groups, sessions = oomphd.summarize_procs(procs)
 # a Mac runs hundreds; a container (CI's Debian and Rocky jobs, as an unprivileged user) only a handful
@@ -160,14 +204,14 @@ if MAC:
     finally:
         subprocess.Popen.__init__ = real_popen
         _dw._away_slow_read = real_slow
-    # the away state's slow parts (pmset and the console's ioreg) are read every AWAY_SLOW_S and at once when someone
-    # is back at the keyboard: when that happened in the counted sample (a busy machine's samples took long, or a
-    # person typed), their two children are its, not the steady sample's
+    # the away state's slow parts are read every AWAY_SLOW_S and at once when someone is back at the keyboard, in-process
+    # (LOGGER-1 b); when IOKit failed and they were read in the counted sample through pmset and the console's ioreg,
+    # those two children are theirs, not the steady sample's
     if slow_reads:
         for _x in ("pmset", "ioreg"):
             if _x in steady:
                 steady.remove(_x)
-    FORK_BUDGET = 5   # vm_stat, ioreg (idle time), ioreg (GPU registry, while it works), route, nice (nettop)
+    FORK_BUDGET = 3   # vm_stat, route, nice (nettop); the idle time and the GPU registry are IOKit's (LOGGER-1 b, 11)
     check(len(steady) <= FORK_BUDGET, "a steady sample forks at most %d children (%s%s)" % (
         FORK_BUDGET, steady, "; the away state's slow parts were read too" if slow_reads else ""))
 

@@ -64,9 +64,10 @@ Two practical lessons that shaped the implementation:
 │ launchd ─ local.oomph.daemon                              │
 │   /usr/bin/python3 -I -B /usr/local/libexec/oomph/oomphd.py│
 │     ├─ sampler loop (30 s, 5 s when hot)                  │
-│     │    libproc · sysctl · vm_stat · ioreg · pmset        │
-│     │    host_processor_info · notify (thermal) · getfsstat│
-│     │    · ioreg -c IOAccelerator (1.9.1)                  │
+│     │    libproc · sysctl · vm_stat · IOKit (1.16: idle,   │
+│     │    console, power assertions, the GPU registry; ioreg│
+│     │    and pmset only if it fails) · host_processor_info │
+│     │    · notify (thermal) · getfsstat                    │
 │     │    (oomph_darwin.py, the backend: oomph.plat())     │
 │     ├─ volumes thread (1.9.1): diskutil info, once per    │
 │     │    newly seen mount, off the sampling path          │
