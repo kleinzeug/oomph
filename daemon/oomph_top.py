@@ -2938,124 +2938,159 @@ class App:
                     ov["sel"] = None
             ov["error"] = None
             return
-        if kind == "connect":
-            rows, start = view.connect_rows(ov.get("text", ""), m.get("book") or [])
-            sel = ov.get("sel") if ov.get("sel") is not None else start
-            if sel is not None and not 0 <= sel < len(rows):     # the Recents shrank meanwhile (the app forgot one)
-                sel = ov["sel"] = None if not rows else len(rows) - 1
-            if k == "esc":
-                ui.pop("overlay")
-            elif k in ("up", "down") and rows:
-                ov["sel"] = max(0, min(len(rows) - 1, (sel if sel is not None else -1) + (1 if k == "down" else -1)))
-            elif k == "tab" and sel is not None and rows[sel][0] == "known":
-                ov["text"], ov["sel"], ov["fresh"] = rows[sel][2], None, False
-            elif k == "ctrl-d" and sel is not None and rows[sel][0] == "known":
-                e = rows[sel][1]
-                ui["overlay"] = {"kind": "forget", "mid": e["mid"], "label": view.label_of(e), "connected": False,
-                                 "ssh": e.get("transport") == "ssh", "back": dict(ov)}
-            elif k == "enter" and sel is not None:
-                row = rows[sel]
-                if row[0] == "known":
-                    self.use_known(row[1])
-                else:
-                    self.connect_typed(row[1], ov)
-            return
-        if kind == "pair":
-            if k == "esc":
-                ui["overlay"] = {"kind": "connect", "text": ov.get("target", ""), "sel": None}
-            elif k == "ctrl-y":
-                self.clip("sudo %s share pair" % oomph.CMD)
-            elif k == "enter":
-                if len(ov.get("code", "")) != 12:
-                    ov["error"] = "A code has twelve characters, as `sudo oomph share pair` shows them there."
-                else:
-                    c = ov["code"]
-                    self.run_add(ov["target"], "-".join((c[:4], c[4:8], c[8:])), ov.get("fp"))
-            return
-        if kind == "ssh":
-            if k in ("esc", "q"):
-                ui["overlay"] = {"kind": "connect", "text": ov.get("target", ""), "sel": None}
-            elif k == "enter":
-                self.run_add(ov["target"], None)
-            return
-        if kind == "ask":
-            if k in ("up", "down"):
-                ov["sel"] = 1 - ov.get("sel", 0)
-            elif k == "enter" and self.add is not None:
+        handler = {"connect": self._dlg_connect, "pair": self._dlg_pair, "ssh": self._dlg_ssh, "ask": self._dlg_ask, "name": self._dlg_name_rename, "rename": self._dlg_name_rename, "forget": self._dlg_forget, "attention": self._dlg_attention, "list": self._dlg_list}.get(kind)
+        if handler is not None:   # (TOP-8: one method per dialog; one function of eight blocks before)
+            handler(k, ov, m)
+
+
+    def _dlg_connect(self, k, ov, m):
+        """key_machine_dialog's connect dialog."""
+        ui = self.ui
+        kind = ov["kind"]
+        rows, start = view.connect_rows(ov.get("text", ""), m.get("book") or [])
+        sel = ov.get("sel") if ov.get("sel") is not None else start
+        if sel is not None and not 0 <= sel < len(rows):     # the Recents shrank meanwhile (the app forgot one)
+            sel = ov["sel"] = None if not rows else len(rows) - 1
+        if k == "esc":
+            ui.pop("overlay")
+        elif k in ("up", "down") and rows:
+            ov["sel"] = max(0, min(len(rows) - 1, (sel if sel is not None else -1) + (1 if k == "down" else -1)))
+        elif k == "tab" and sel is not None and rows[sel][0] == "known":
+            ov["text"], ov["sel"], ov["fresh"] = rows[sel][2], None, False
+        elif k == "ctrl-d" and sel is not None and rows[sel][0] == "known":
+            e = rows[sel][1]
+            ui["overlay"] = {"kind": "forget", "mid": e["mid"], "label": view.label_of(e), "connected": False,
+                             "ssh": e.get("transport") == "ssh", "back": dict(ov)}
+        elif k == "enter" and sel is not None:
+            row = rows[sel]
+            if row[0] == "known":
+                self.use_known(row[1])
+            else:
+                self.connect_typed(row[1], ov)
+        return
+
+    def _dlg_pair(self, k, ov, m):
+        """key_machine_dialog's pair dialog."""
+        ui = self.ui
+        kind = ov["kind"]
+        if k == "esc":
+            ui["overlay"] = {"kind": "connect", "text": ov.get("target", ""), "sel": None}
+        elif k == "ctrl-y":
+            self.clip("sudo %s share pair" % oomph.CMD)
+        elif k == "enter":
+            if len(ov.get("code", "")) != 12:
+                ov["error"] = "A code has twelve characters, as `sudo oomph share pair` shows them there."
+            else:
+                c = ov["code"]
+                self.run_add(ov["target"], "-".join((c[:4], c[4:8], c[8:])), ov.get("fp"))
+        return
+
+    def _dlg_ssh(self, k, ov, m):
+        """key_machine_dialog's ssh dialog."""
+        ui = self.ui
+        kind = ov["kind"]
+        if k in ("esc", "q"):
+            ui["overlay"] = {"kind": "connect", "text": ov.get("target", ""), "sel": None}
+        elif k == "enter":
+            self.run_add(ov["target"], None)
+        return
+
+    def _dlg_ask(self, k, ov, m):
+        """key_machine_dialog's ask dialog."""
+        ui = self.ui
+        kind = ov["kind"]
+        if k in ("up", "down"):
+            ov["sel"] = 1 - ov.get("sel", 0)
+        elif k == "enter" and self.add is not None:
+            back = ov.get("back") or {"kind": "connect", "text": ""}
+            self.add.answer("new" if ov.get("sel", 0) == 0 else "replace:" + ov["mid"])
+            ui["overlay"] = dict(back, busy="Adding %s…" % view.fit(ov.get("label") or "it", 24), error=None)
+            self.add.ask = None
+        elif k in ("esc", "q"):
+            if self.add is not None:
+                self.add.answer("")
                 back = ov.get("back") or {"kind": "connect", "text": ""}
-                self.add.answer("new" if ov.get("sel", 0) == 0 else "replace:" + ov["mid"])
-                ui["overlay"] = dict(back, busy="Adding %s…" % view.fit(ov.get("label") or "it", 24), error=None)
+                ui["overlay"] = dict(back, busy="Giving the pairing back…", error=None)
                 self.add.ask = None
-            elif k in ("esc", "q"):
-                if self.add is not None:
-                    self.add.answer("")
-                    back = ov.get("back") or {"kind": "connect", "text": ""}
-                    ui["overlay"] = dict(back, busy="Giving the pairing back…", error=None)
-                    self.add.ask = None
-                else:
-                    ui.pop("overlay")
-            return
-        if kind in ("name", "rename"):
-            if k == "esc":
+            else:
                 ui.pop("overlay")
-            elif k == "enter":
-                label = ov.get("text", "").strip()
-                if kind == "rename" or (label and label != ov.get("text0")):
-                    self.command({"cmd": "rename", "id": ov["mid"], "label": label})
+        return
+
+    def _dlg_name_rename(self, k, ov, m):
+        """key_machine_dialog's name and rename dialog."""
+        ui = self.ui
+        kind = ov["kind"]
+        if k == "esc":
+            ui.pop("overlay")
+        elif k == "enter":
+            label = ov.get("text", "").strip()
+            if kind == "rename" or (label and label != ov.get("text0")):
+                self.command({"cmd": "rename", "id": ov["mid"], "label": label})
+            ui.pop("overlay")
+        return
+
+    def _dlg_forget(self, k, ov, m):
+        """key_machine_dialog's forget dialog."""
+        ui = self.ui
+        if k in ("esc", "q", "n"):
+            if ov.get("back"):
+                ui["overlay"] = ov["back"]
+            else:
                 ui.pop("overlay")
-            return
-        if kind == "forget":
-            if k in ("esc", "q", "n"):
-                if ov.get("back"):
-                    ui["overlay"] = ov["back"]
-                else:
-                    ui.pop("overlay")
-            elif k == "y":
-                if not self.command({"cmd": "forget", "id": ov["mid"]}):
-                    self.note("not syncing (--no-connect): nothing is forgotten", "dim", 6.0)
-                    ui.pop("overlay")
-                    return
-                if self.M is not None:
-                    self.M.hide(ov["mid"])
-                    self.src.wake.set()
-                if self.mid == ov["mid"]:
-                    i, _ = self.sel_tab()
-                    tabs = self.tabs()
-                    self.select_mid(tabs[i - 1]["mid"] if i > 0 else "local")
-                self.note("forgetting %s" % view.fit(ov.get("label") or "it", 24), "dim")
-                ui.pop("overlay")
-            return
-        if kind == "attention":
-            _, t = self.sel_tab()
-            if k in ("esc", "q") or t is None or t["mid"] != ov.get("mid"):
+        elif k == "y":
+            if not self.command({"cmd": "forget", "id": ov["mid"]}):
+                self.note("not syncing (--no-connect): nothing is forgotten", "dim", 6.0)
                 ui.pop("overlay")
                 return
-            keys = [x[0] for x in view.attention_keys(view.tab_views(m)[self.sel_tab()[0]]["cause"],
-                                                      t.get("transport") == "ssh")]
-            if k == "p" and "p" in keys:
-                e = self.entry(t["mid"])
-                target = self.S.show_target(e) if e else t.get("addr")
-                ui["overlay"] = {"kind": "pair", "target": target, "code": "", "fp": None, "fp_short": ""}
-                self.run_add(target, None)
-            elif k == "r" and "r" in keys:
-                self.command({"cmd": "retry", "id": t["mid"]})
-                self.note("trying %s now" % view.fit(t["label"], 24), "dim")
-                ui.pop("overlay")
-            elif k == "X":
-                ui["overlay"] = {"kind": "forget", "mid": t["mid"], "label": t["label"], "connected": False,
-                                 "ssh": t.get("transport") == "ssh"}
+            if self.M is not None:
+                self.M.hide(ov["mid"])
+                self.src.wake.set()
+            if self.mid == ov["mid"]:
+                i, _ = self.sel_tab()
+                tabs = self.tabs()
+                self.select_mid(tabs[i - 1]["mid"] if i > 0 else "local")
+            self.note("forgetting %s" % view.fit(ov.get("label") or "it", 24), "dim")
+            ui.pop("overlay")
+        return
+
+    def _dlg_attention(self, k, ov, m):
+        """key_machine_dialog's attention dialog."""
+        ui = self.ui
+        kind = ov["kind"]
+        _, t = self.sel_tab()
+        if k in ("esc", "q") or t is None or t["mid"] != ov.get("mid"):
+            ui.pop("overlay")
             return
-        if kind == "list":
-            rows = view.list_rows_machines(m, ov.get("filter", ""))
-            if k == "esc":
-                ui.pop("overlay")
-            elif k in NAV and rows:
-                n = len(rows)
-                ov["sel"] = max(0, min(n - 1, ov.get("sel", 0) + {"up": -1, "down": 1, "pgup": -10, "pgdn": 10,
-                                                                   "home": -n, "end": n}[k]))
-            elif k == "enter" and rows:
-                self.select_mid(rows[max(0, min(ov.get("sel", 0), len(rows) - 1))][1]["mid"])
-                ui.pop("overlay")
+        keys = [x[0] for x in view.attention_keys(view.tab_views(m)[self.sel_tab()[0]]["cause"],
+                                                  t.get("transport") == "ssh")]
+        if k == "p" and "p" in keys:
+            e = self.entry(t["mid"])
+            target = self.S.show_target(e) if e else t.get("addr")
+            ui["overlay"] = {"kind": "pair", "target": target, "code": "", "fp": None, "fp_short": ""}
+            self.run_add(target, None)
+        elif k == "r" and "r" in keys:
+            self.command({"cmd": "retry", "id": t["mid"]})
+            self.note("trying %s now" % view.fit(t["label"], 24), "dim")
+            ui.pop("overlay")
+        elif k == "X":
+            ui["overlay"] = {"kind": "forget", "mid": t["mid"], "label": t["label"], "connected": False,
+                             "ssh": t.get("transport") == "ssh"}
+        return
+
+    def _dlg_list(self, k, ov, m):
+        """key_machine_dialog's list dialog."""
+        ui = self.ui
+        rows = view.list_rows_machines(m, ov.get("filter", ""))
+        if k == "esc":
+            ui.pop("overlay")
+        elif k in NAV and rows:
+            n = len(rows)
+            ov["sel"] = max(0, min(n - 1, ov.get("sel", 0) + {"up": -1, "down": 1, "pgup": -10, "pgdn": 10,
+                                                               "home": -n, "end": n}[k]))
+        elif k == "enter" and rows:
+            self.select_mid(rows[max(0, min(ov.get("sel", 0), len(rows) - 1))][1]["mid"])
+            ui.pop("overlay")
+
 
     def use_known(self, e):
         """A remembered machine always becomes a tab, reachable or not (01 §3.7); a tab is just shown."""
@@ -3443,6 +3478,61 @@ def probe_quick(fd, wait=0.15):
     return found
 
 
+def once_main(opts, span, now, w, h, styles, tty, env, ignored, out):
+    """oomph top --once (TOP-8: a branch of cmd_top before): one frame of this machine, or of --machine NAME, on
+    `out` as text, ANSI or the golden format."""
+    color, glyphs, theme = styles
+    caps = view.Caps(detect_color(color, tty, env), detect_glyphs(glyphs, env), detect_theme(theme, env))
+    fmt = opts.get("--format") or ("ansi" if caps.color != "none" else "text")
+    if fmt not in ("text", "ansi", "golden"):
+        print("oomph top: --format takes text, ansi or golden", file=sys.stderr)
+        return 2
+    if "--machine" in opts:
+        model = once_machine(opts["--machine"], span, now)
+        if isinstance(model, str):
+            sys.stderr.write("oomph top: %s\n" % model)
+            return 64 if model.startswith("no machine named") else 2   # 64 as every --machine command (R2)
+    else:
+        model = load_model(span, now)
+    if ignored:
+        model.update(status="ignored: %s" % " ".join(ignored)[:60], status_role="warntx")
+    fr = view.render(model, w, h, caps, {"span": span})
+    if fmt == "golden":
+        text = fr.golden("oomph top golden frame v2 · %dx%d · glyphs=%s theme=%s color=%s"
+                         % (w, h, caps.glyphs, caps.theme, caps.color))
+    elif fmt == "ansi":
+        text = fr.ansi(caps)
+    else:
+        text = fr.text()
+    out.write(text)
+    out.flush()
+    return 0
+
+
+def ssh_main(opts, span, styles, bell, mouse, env, remember):
+    """oomph top --ssh HOST (TOP-8: a branch of cmd_top before): the dashboard of another machine over ssh, drawn
+    there with this terminal's colours, theme and glyphs; `remember` keeps the settings once the target is good."""
+    color, glyphs, theme = styles
+    target = opts["--ssh"]
+    if os.geteuid() == 0:
+        sys.stderr.write("oomph top --ssh: run it without sudo\n")
+        return 2
+    port = opts.get("--ssh-port")
+    if not ssh_target_ok(target) or (port is not None and not re.fullmatch(r"[0-9]{1,5}", port)):
+        sys.stderr.write("oomph top --ssh: give a host, user@host or an address (and --ssh-port N)\n")
+        return 2
+    found = {} if "--no-probe" in opts else probe_quick(sys.stdin.fileno(),
+                                                         0.5 if env.get("SSH_CONNECTION") else 0.15)
+    remote = ["--span", span,
+              "--color", detect_color(color if color != "auto" else found.get("color", "auto"), True, env),
+              "--theme", detect_theme(theme if theme != "auto" else found.get("theme", "auto"), env),
+              "--glyphs", far_glyphs(glyphs, env, opts.get("--glyphs")), "--no-probe", "--from-ssh", "--bell" if bell else "--no-bell"]
+    if mouse:                                    # (a far side older than 1.9.5 names it as ignored)
+        remote.append("--mouse")
+    remember()
+    return run_ssh(target, port, [x if x != "none" else "never" for x in remote], sys.stdin.fileno())
+
+
 def cmd_top(args, out=None, env=None):
     """oomph top …: the full-screen dashboard; --once: one frame of it on stdout; --ssh: on another
     machine."""
@@ -3524,31 +3614,7 @@ def cmd_top(args, out=None, env=None):
         return v or "auto"
     color, theme, glyphs = chosen("--color", "color"), chosen("--theme", "theme"), chosen("--glyphs", "glyphs")
     if once:
-        caps = view.Caps(detect_color(color, tty, env), detect_glyphs(glyphs, env), detect_theme(theme, env))
-        fmt = opts.get("--format") or ("ansi" if caps.color != "none" else "text")
-        if fmt not in ("text", "ansi", "golden"):
-            print("oomph top: --format takes text, ansi or golden", file=sys.stderr)
-            return 2
-        if "--machine" in opts:
-            model = once_machine(opts["--machine"], span, now)
-            if isinstance(model, str):
-                sys.stderr.write("oomph top: %s\n" % model)
-                return 64 if model.startswith("no machine named") else 2   # 64 as every --machine command (R2)
-        else:
-            model = load_model(span, now)
-        if ignored:
-            model.update(status="ignored: %s" % " ".join(ignored)[:60], status_role="warntx")
-        fr = view.render(model, w, h, caps, {"span": span})
-        if fmt == "golden":
-            text = fr.golden("oomph top golden frame v2 · %dx%d · glyphs=%s theme=%s color=%s"
-                             % (w, h, caps.glyphs, caps.theme, caps.color))
-        elif fmt == "ansi":
-            text = fr.ansi(caps)
-        else:
-            text = fr.text()
-        out.write(text)
-        out.flush()
-        return 0
+        return once_main(opts, span, now, w, h, (color, glyphs, theme), tty, env, ignored, out)
     term_name = env.get("TERM", "")
     if term_name in ("", "dumb") or not (sys.stdin.isatty() and tty):
         sys.stderr.write("oomph top: %s; `oomph top --once` prints one frame, `oomph status` the readings\n"
@@ -3585,24 +3651,7 @@ def cmd_top(args, out=None, env=None):
             except OSError:
                 pass
     if "--ssh" in opts:
-        target = opts["--ssh"]
-        if os.geteuid() == 0:
-            sys.stderr.write("oomph top --ssh: run it without sudo\n")
-            return 2
-        port = opts.get("--ssh-port")
-        if not ssh_target_ok(target) or (port is not None and not re.fullmatch(r"[0-9]{1,5}", port)):
-            sys.stderr.write("oomph top --ssh: give a host, user@host or an address (and --ssh-port N)\n")
-            return 2
-        found = {} if "--no-probe" in opts else probe_quick(sys.stdin.fileno(),
-                                                             0.5 if env.get("SSH_CONNECTION") else 0.15)
-        remote = ["--span", span,
-                  "--color", detect_color(color if color != "auto" else found.get("color", "auto"), True, env),
-                  "--theme", detect_theme(theme if theme != "auto" else found.get("theme", "auto"), env),
-                  "--glyphs", far_glyphs(glyphs, env, opts.get("--glyphs")), "--no-probe", "--from-ssh", "--bell" if bell else "--no-bell"]
-        if mouse:                                    # (a far side older than 1.9.5 names it as ignored)
-            remote.append("--mouse")
-        remember()
-        return run_ssh(target, port, [x if x != "none" else "never" for x in remote], sys.stdin.fileno())
+        return ssh_main(opts, span, (color, glyphs, theme), bell, mouse, env, remember)
     probe = "--no-probe" not in opts and term_name not in ("linux", "vt100", "vt220", "ansi")
     caps = view.Caps(detect_color(color, True, env), detect_glyphs(glyphs, env), detect_theme(theme, env))
     auto = {"color": color == "auto", "theme": theme == "auto", "glyphs": glyphs == "auto"}
