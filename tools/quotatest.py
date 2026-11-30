@@ -195,7 +195,6 @@ try:
           % (b1.get("in_gb"), b2.get("in_gb")))
     fresh = T.NetDays()
     tr = T.Traffic(fresh)
-    tr.day["gw:192.168.178.1/24"] = [today, 1e9, 0.0, False]
     fresh.add("gw:192.168.178.1/24", today, 1e9, 0.0)
     fresh.add("gw:192.168.178.1/24", "2026-01-01", 7e9, 0.0)
     fresh.add(B, today, 2e9, 0.0)

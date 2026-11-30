@@ -310,8 +310,7 @@ class Traffic:
 
     def __init__(self, book=None):
         self.prev = None   # (mono, physical interface, (in, out) or None, {key: (in, out)}, complete, tunnel)
-        self.day = {}      # network -> [date, in bytes, out bytes, an interval of totals only (the LAN's included)]
-        self.book = book   # NetDays, or None (a live reading)
+        self.book = book if book is not None else NetDays(None)   # the logger's NetDays; a live reading's in memory
 
     def reset(self):
         self.prev = None
@@ -382,45 +381,24 @@ class Traffic:
             block.update(down_mbps=rate(down), up_mbps=rate(up), lan_mbps=rate(lan[0] + lan[1]))
             if network:
                 self._add(network, now, down, up, block["src"] == "if")
-        kept = self.book.get(network, _date(now)) if network and self.book is not None else None
+        kept = self.book.get(network, _date(now)) if network else None
         if kept:
             block.update(in_gb=round(kept[0] / 1e9, 3), out_gb=round(kept[1] / 1e9, 3))
-        elif network and network in self.day and self.day[network][0] == _date(now):
-            block.update(in_gb=round(self.day[network][1] / 1e9, 3), out_gb=round(self.day[network][2] / 1e9, 3))
-        if network and network in self.day and self.day[network][0] == _date(now):
-            if self.day[network][3]:
+            if self.book.lan(network, _date(now), _date(now)):
                 block["day_src"] = "if"   # the day's figures hold some of the LAN's traffic too
         self.prev = (mono, phys, w, cur if complete and flows is not None else {}, bool(complete and flows is not None),
                      eg.get("tun"))
         return block, (per if ok else {}), (dt if ok else None)
 
     def _add(self, network, now, down, up, totals=False):
-        d = _date(now)
-        for k in [k for k, v in self.day.items() if v[0] != d]:
-            del self.day[k]
-        if network not in self.day and len(self.day) >= NETWORKS_MAX:
-            return
-        a = self.day.setdefault(network, [d, 0.0, 0.0, False])
-        a[1] += down
-        a[2] += up
-        a[3] = a[3] or totals
-        if self.book is not None:
-            self.book.add(network, d, down, up, totals)
+        self.book.add(network, _date(now), down, up, totals)   # (NETGPU-10: the one day counter)
 
     def rename(self, old, new):
-        """The day's counters of `old` carried over to `new` (Identity.adopt: one network, its stored key)."""
-        if self.book is not None and old in self.day:
-            self.book.rename(old, new, self.day[old][0])
-        a = self.day.pop(old, None)
-        if a is None or old == new:
-            if a is not None:
-                self.day[old] = a
-            return
-        b = self.day.get(new)
-        if b is None or b[0] != a[0]:
-            self.day[new] = a
-        else:
-            b[1], b[2], b[3] = b[1] + a[1], b[2] + a[2], b[3] or a[3]
+        """The day's counters of `old` carried over to `new` (Identity.adopt: one network, its stored key): its newest
+        date's, the day being counted (an older gw: key's days may be another router's behind the same address)."""
+        days = self.book.days.get(old)
+        if days:
+            self.book.rename(old, new, max(days))
 
 
 def _date(t):

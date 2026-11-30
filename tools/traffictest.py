@@ -617,18 +617,18 @@ try:
           "are not counted whole (%s)" % pt1)
     # the day's counters: marked where an interval held the LAN's traffic, carried over when the identity is adopted
     sa = T.Sampler(fk)
-    sa.traffic.day["gw:192.168.178.1/24"] = [T._date(1795600000), 5e9, 1e9, True]
+    sa.traffic.book.add("gw:192.168.178.1/24", T._date(1795600000), 5e9, 1e9, True)
     sa.ident.tup, sa.ident.id, sa.ident.at = (EG["if"], EG["gw"], EG["subnet"]), "gw:192.168.178.1/24", 1795600000
     sa.adopt("rmac:00:00:5e:00:53:03", "gw:192.168.178.1/24", {"gw": "192.168.178.1", "subnet": "192.168.178.0/24"})
     sg = T.Sampler(fk)   # the identity itself moves from gw: to rmac: (the ARP entry found at a later re-read)
-    sg.traffic.day["gw:192.168.178.1/24"] = [T._date(1795600000), 4e9, 1e9, False]
+    sg.traffic.book.add("gw:192.168.178.1/24", T._date(1795600000), 4e9, 1e9)
     sg.ident.tup, sg.ident.id, sg.ident.at = (fk.eg["if"], fk.eg["gw"], fk.eg["subnet"]), "gw:192.168.178.1/24", \
         1795600000
     fk_mac, fk.mac = fk.mac, "0:0:5e:0:53:3"
     sg.read(tp, now=1795600000 + T.IDENT_S + 1)
     fk.mac = fk_mac
-    check(sg.ident.id == "rmac:00:00:5e:00:53:03" and "gw:192.168.178.1/24" not in sg.traffic.day and
-          sg.traffic.day.get("rmac:00:00:5e:00:53:03", [0, 0])[1] >= 4e9,
+    check(sg.ident.id == "rmac:00:00:5e:00:53:03" and "gw:192.168.178.1/24" not in sg.traffic.book.days and
+          (sg.traffic.book.get("rmac:00:00:5e:00:53:03", T._date(1795600000)) or [0])[0] >= 4e9,
           "the day's counters: carried along when the identity finds the router's MAC later (gw: to rmac:, same "
           "interface, gateway and subnet)")
     so = T.Sampler(fk)   # an answer that arrives after the network went offline changes nothing, raises nothing
@@ -643,8 +643,9 @@ try:
     td = T.Traffic()
     td.step(0, 1795600000, EG, (10 ** 9, 10 ** 8), None, False, tp, "rmac:00:00:5e:00:53:05")
     bd, _, _ = td.step(10, 1795600010, EG, (10 ** 9 + 10 ** 6, 10 ** 8), None, False, tp, "rmac:00:00:5e:00:53:05")
-    check(sa.ident.id == "rmac:00:00:5e:00:53:03" and sa.traffic.day.get("rmac:00:00:5e:00:53:03", [0, 0])[1] == 5e9
-          and "gw:192.168.178.1/24" not in sa.traffic.day and bd.get("day_src") == "if" and bd["in_gb"] > 0,
+    check(sa.ident.id == "rmac:00:00:5e:00:53:03"
+          and (sa.traffic.book.get("rmac:00:00:5e:00:53:03", T._date(1795600000)) or [0])[0] == 5e9
+          and "gw:192.168.178.1/24" not in sa.traffic.book.days and bd.get("day_src") == "if" and bd["in_gb"] > 0,
           "the day's counters: carried to the key networks.json keeps (a gw: identity adopting its rmac key); a day "
           "with intervals of totals only says so (day_src: if, the LAN's traffic in them)")
 
