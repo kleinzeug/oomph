@@ -2413,7 +2413,7 @@ def cmd_remote(args):
                                   "counts": counts, "new": new}))
             else:
                 print("Added %s (%s, %s): %d samples, %d incidents, %d live reservations mirrored. Follow it live: "
-                      "oomph remote sync (the app's tabs: defaults write local.oomph.menubar machinesUI -bool YES)"
+                      "oomph remote sync, or its tab in the app"
                       % (net.clean(str(label(e)), 64), e["transport"], show_target(e), counts["samples"],
                          counts["incidents"], counts["leases"]))
                 if e.get("os") not in (None, "macos", "linux"):  # the systems the app can label (1.13.3: Linux)
