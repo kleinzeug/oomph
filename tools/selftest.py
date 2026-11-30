@@ -147,17 +147,29 @@ if MAC:
         spawned.append(os.path.basename(str(args[0] if isinstance(args, (list, tuple)) else args)))
         return real_popen(self, args, *a, **k)
     db = oomphd.Daemon()
+    _dw, slow_reads = oomph.plat(), []
+    real_slow = _dw._away_slow_read
+    _dw._away_slow_read = lambda: (slow_reads.append(len(spawned)), real_slow())[1]
     subprocess.Popen.__init__ = _counting
     try:
         for _ in range(3):      # (the first ones also ask diskutil once per disk and read the slow away parts)
             db.sample()
-        del spawned[:]
+        del spawned[:], slow_reads[:]
         db.sample()
         steady = [x for x in spawned if x != "diskutil"]   # (asked once per disk, one a sample, until each answered)
     finally:
         subprocess.Popen.__init__ = real_popen
+        _dw._away_slow_read = real_slow
+    # the away state's slow parts (pmset and the console's ioreg) are read every AWAY_SLOW_S and at once when someone
+    # is back at the keyboard: when that happened in the counted sample (a busy machine's samples took long, or a
+    # person typed), their two children are its, not the steady sample's
+    if slow_reads:
+        for _x in ("pmset", "ioreg"):
+            if _x in steady:
+                steady.remove(_x)
     FORK_BUDGET = 5   # vm_stat, ioreg (idle time), ioreg (GPU registry, while it works), route, nice (nettop)
-    check(len(steady) <= FORK_BUDGET, "a steady sample forks at most %d children (%s)" % (FORK_BUDGET, steady))
+    check(len(steady) <= FORK_BUDGET, "a steady sample forks at most %d children (%s%s)" % (
+        FORK_BUDGET, steady, "; the away state's slow parts were read too" if slow_reads else ""))
 
 # --- jetsam exits via `log show` polling: parsed, deduplicated across overlapping windows
 real_run = oomphd.run
