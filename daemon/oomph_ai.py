@@ -705,7 +705,7 @@ class Claude:
         else:
             self.headers["x-api-key"] = token
         self.headers["anthropic-beta"] = ",".join(betas)
-        self.tools = [self.tool(*t) for t in tools_for(None)]
+        self.tools = []   # investigate gives them, in the words of the data's system
         self.messages = []
 
     @staticmethod
@@ -749,7 +749,7 @@ class OpenAI:
         self.model = model or DEFAULT_MODELS["openai"]
         self.url = (base_url.rstrip("/") + "/responses") if base_url else self.URL
         self.headers = {"authorization": "Bearer " + token}
-        self.tools = [self.tool(*t) for t in tools_for(None)]
+        self.tools = []   # investigate gives them, in the words of the data's system
         self.prev, self.pending = None, None
 
     @staticmethod
@@ -798,7 +798,7 @@ class Ollama:
                 raise AIError("Ollama at %s has no models — pull one first (ollama pull qwen3)" % self.base)
             model = names[0]
         self.model = model
-        self.tools = [self.tool(*t) for t in tools_for(None)]
+        self.tools = []   # investigate gives them, in the words of the data's system
         self.use_tools = True
 
     @staticmethod
@@ -824,6 +824,7 @@ class Ollama:
         self.messages.append(msg)
         calls = [(str(i), c["function"]["name"], c["function"].get("arguments") or {})
                  for i, c in enumerate(msg.get("tool_calls") or [])]
+        self._names = {cid: name for cid, name, _ in calls}   # its results name their tool (Ollama's wire wants it)
         return (msg.get("content") or "").strip(), calls
 
     def results(self, outs, nudge=None):
@@ -836,6 +837,13 @@ class Ollama:
 
 
 PROVIDERS = {"claude": Claude, "openai": OpenAI, "ollama": Ollama}
+
+
+def token_for(pk):
+    """The access token of provider `pk` from the environment: OOMPH_AI_TOKEN (what the app passes), else the
+    provider's own variable (ANTHROPIC_API_KEY, OPENAI_API_KEY, OLLAMA_API_KEY), for ai-report and ai-check alike."""
+    return os.environ.get("OOMPH_AI_TOKEN") or os.environ.get(
+        {"claude": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "ollama": "OLLAMA_API_KEY"}[pk]) or ""
 
 
 # ------------------------------------------------------------------ the loop
@@ -873,8 +881,6 @@ def investigate(provider, logs):
         if not calls:
             break
         outs = []
-        if isinstance(provider, Ollama):
-            provider._names = {cid: name for cid, name, _ in calls}
         for cid, name, args in calls:
             emit(progress=describe(name, args), step=rnd + 1, tool=name)
             out, err = run_tool(logs, name, args)
@@ -995,8 +1001,7 @@ linear-gradient(135deg,#8b5cf6,#3b82f6 55%,#06b6d4) border-box;border:1.5px soli
 SYSLOG_CAP = 16 << 20       # characters of an incident's syslog.txt the syslog tool reads
 
 
-def _opt(args, name, default=None):
-    return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else default
+_opt = oomph._opt   # (AI-UPGRADE-7: a copy before)
 
 
 def check_connection(pk, token, model=None, base_url=None):
@@ -1037,7 +1042,7 @@ def cmd_ai_check(args):
     if pk not in PROVIDERS:
         emit(error="unknown provider %s (claude, openai or ollama)" % pk)
         return 2
-    token = os.environ.get("OOMPH_AI_TOKEN") or ""
+    token = token_for(pk)
     try:
         m = check_connection(pk, token, _opt(args, "--model"), _opt(args, "--base-url"))
     except AIError as e:
@@ -1101,8 +1106,7 @@ def cmd_ai_report(args):
     if why:
         emit(error=why)
         return 3
-    token = os.environ.get("OOMPH_AI_TOKEN") or os.environ.get(
-        {"claude": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "ollama": "OLLAMA_API_KEY"}[pk]) or ""
+    token = token_for(pk)
     since, until = oomph.window(args, "24h")
     rm = oomph.REMOTE  # another machine's (--machine, R2): its name in the title, whose data it is above
     t0 = time.time()
