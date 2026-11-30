@@ -666,7 +666,7 @@ def valid_entry(e, now=None):
         if x:
             out["test"] = x
     m = e.get("metered")
-    if isinstance(m, dict) and m.get("period") in ("month", "week", "day") and _num(m.get("cap_gb"), 0.1, 100000):
+    if isinstance(m, dict) and m.get("period") in PERIOD_WORDS and _num(m.get("cap_gb"), 0.1, 100000):
         x = {"cap_gb": round(float(m["cap_gb"]), 2), "period": m["period"]}
         fd = m.get("from_day")
         if (m["period"] == "month" and _int(fd, 1, 31)) or (m["period"] == "week" and _int(fd, 1, 7)):
@@ -1361,7 +1361,7 @@ def stale_text(st, cmd=True):
 
 def _mb(x):
     """Mbit/s as people read them: 212, 8.1, 0.4."""
-    return "%.0f" % x if x >= 100 else "%.1f" % x if x < 10 else "%.0f" % x
+    return "%.0f" % x if x >= 10 else "%.1f" % x
 
 
 def current_network(s=None, P=None):
@@ -1612,16 +1612,12 @@ def shown(k, e=None):
     return term_text((e or {}).get("label") or "") or public_id(k) or "an unnamed network"
 
 
-def _when(t):
-    return datetime.datetime.fromtimestamp(t).strftime("%-d %b") if _num(t) else "?"
-
-
 def _figure_text(e):
     if not e or not (_num(e.get("down")) or _num(e.get("up"))):
         return None
     d = "%s ↓" % _mb(e["down"]) if _num(e.get("down")) else "? ↓"
     u = "%s ↑" % _mb(e["up"]) if _num(e.get("up")) else "? ↑"
-    return "%s / %s Mbit/s, %s %s by %s" % (d, u, "tested" if e.get("source") == "test" else "set", _when(e.get("set")),
+    return "%s / %s Mbit/s, %s %s by %s" % (d, u, "tested" if e.get("source") == "test" else "set", when_text(e.get("set")),
                                             term_text(e.get("set_by") or "?"))
 
 
@@ -1754,7 +1750,7 @@ def _net_list(nets_r, js):
         fig = _figure_text(e)
         print(wrap(fig or "line not tested", w, " " * 16, 16))
         if isinstance(e.get("metered"), dict):
-            print(wrap("metered: %s, set %s by %s" % (metered_rule(e["metered"]), _when(e["metered"].get("set")),
+            print(wrap("metered: %s, set %s by %s" % (metered_rule(e["metered"]), when_text(e["metered"].get("set")),
                                                        term_text(e["metered"].get("set_by") or "?")), w, " " * 16, 16))
     if nets_r["unreadable"]:
         print("%d entr%s unreadable" % (nets_r["unreadable"], "y" if nets_r["unreadable"] == 1 else "ies"))
@@ -3061,12 +3057,6 @@ def net_available(st, out):
 def net_refused(out, net):
     """amend's refusal: what was asked of the network (amend names the switch that refused, if one did)."""
     out.update(("requested_" + k, x) for k, x in net.items())
-
-
-def coord_net(leases, s, now):
-    """coordination's `net` (12.13): the sample's network (read before the lock, or a given sample's: check and the
-    hook read nothing more)."""
-    return net_coordination(s, leases, now)
 
 
 def resources_tail(r):

@@ -853,7 +853,7 @@ def _gpu_opts(o, zero=False):
     return gpu, vram, c1 or c2
 
 
-def _gpu_off(o, as_json):
+def _gpu_off(as_json):
     """A command with a GPU flag while gpu_reservations is off (02 §6.5.1): refused before anything is written, exit 75."""
     st = {"status": "refused", "advice": gpu_switch_text(), "switch": "gpu_reservations"}
     print(json.dumps(st) if as_json else gpu_switch_text("oomph: REFUSED — "))

@@ -5484,7 +5484,7 @@ def _coordination_answer(L, s, now, mine, given, net):
     disk = {k: {"name": d["name"], "free": d["free"], "margin": round(d["margin"], 1), "level": d["level"],
                 "reserved": round(d["reserved"], 1), "available": round(max(0.0, d["left"]), 1)}
             for k, d in disk_view(s, L["leases"])[0].items()} if disk_reservable() else {}
-    net = _T().coord_net(L["leases"], s, now) if any(_net_parts(r) for r in L["leases"]) or (
+    net = _T().net_coordination(s, L["leases"], now) if any(_net_parts(r) for r in L["leases"]) or (
         (not given or net) and net_reservations_on()) else None  # the line (NET 12.13); check and the hook: grants only
     return {
         "free_gb": st["free_gb"], "margin_gb": st["margin_gb"], "reserved_gb": st["reserved_gb"],
@@ -5928,7 +5928,7 @@ def cmd_reserve(args):
     except UsageError as e:
         return _usage_error("reserve", e, RESERVE_USAGE)
     if (gpu is not None or vram is not None) and not ticket and not gpu_reservations_on():
-        return _G()._gpu_off(o, "--json" in o)
+        return _G()._gpu_off("--json" in o)
     if net and not ticket and not net_reservations_on():
         return _T().net_off("--json" in o)
     holder = holder_for(int(pid) if pid is not None else None)
