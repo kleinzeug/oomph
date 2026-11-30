@@ -284,6 +284,7 @@ Each finding's commit names its id; `git log --grep <ID>` finds it.
 | main after LOGGER-1 (b) and LOGGER-11 step 3, unprivileged `Daemon.sample()` in-tree against the commit before, 9 samples | | 83 ms against 101-105 ms (median); 3 children a steady sample against 5 | | | |
 | 1.16.2 installed on this Mac (36 GB, internet traffic on), `tools/measure.py` | 34.6-36.3 ms | **100.5 ms median** of 10 (88-116; 106 the first after start): **over the 90 ms gate**. Unprivileged in-tree the same code takes 58 ms, 36 of them waiting for nettop | yes: in 70 s the logger started nettop, vm_stat and log, no ledger child | 0.1 ms | 8.2 MB |
 | 1.16.3 installed on this Mac (the same), `tools/measure.py` | 31.7 ms | **83.4 ms median** of 11 after the first (77.9-87.6; 141.6 the first after start): within the 90 ms gate | (unchanged from 1.16.2) | 0.1 ms | 8.2 MB |
+| 1.16.3 installed on the Mac Studio (128 GB, internet traffic off), `tools/measure.py` | 28.9 ms | 56.3 ms median of 8 (47.9-58.9 after the first, 95.4) | | 0.1 ms | 8.3 MB |
 
 ## The decisions this review works under
 
