@@ -3631,6 +3631,8 @@ b1_dir = os.path.join(LOG, "ledger-b1")
 saved_ld, saved_env_ld, saved_res = oomph.LEDGER_DIR, os.environ["OOMPH_LEDGER_DIR"], oomph.cpu_reservable
 oomph.LEDGER_DIR = os.environ["OOMPH_LEDGER_DIR"] = b1_dir  # the refresh child and `oomph run` too
 oomph.cpu_reservable = lambda: True  # a machine that measures its cores (a Mac; the stand-in backend elsewhere)
+saved_uc = oomph.usable_cores
+oomph.usable_cores = lambda: None    # nothing holds this process below the machine's cores
 b1 = dict(ram_gb=36.0, app_gb=20.0, wired_gb=4.0, compressed_gb=2.0, pressure=1, disk_free_gb=60.0,
           swap_used_gb=0.0, swap_total_gb=0.0, os="macos", t=time.time(), cpu={"n": 14, "busy": 0.0})
 oomph._sample_override = lambda: json.loads(json.dumps(b1))
@@ -3673,10 +3675,22 @@ try:
         k: getattr(oomph_linux, k) for k in ("RESERVES_CPU",) if hasattr(oomph_linux, k)})
     try:
         lin_res = saved_res()
+        os.environ["OOMPH_CPU_RESERVATIONS"] = "off"
+        lin_off = saved_res()
     finally:
+        os.environ.pop("OOMPH_CPU_RESERVATIONS", None)
         oomph._plat = real_plat
-    check(getattr(oomph_linux, "RESERVES_CPU", False) is not True and not lin_res,
-          "cores are not reservable on Linux, even once it reads the cores' ticks (L2): it opts in on purpose (G2)")
+    check(getattr(oomph_linux, "RESERVES_CPU", False) is True and lin_res and not lin_off,
+          "cores are reservable on Linux (1.16.6, G2: its backend opts in); cpu_reservations off switches them off")
+    oomph.usable_cores = lambda: 3  # taskset -c 0-2: no more than this process can run is asked
+    try:
+        u8 = oomph.reserve(0, "capped", H[0], cpu=8)
+    finally:
+        oomph.usable_cores = saved_uc
+    oomph.release(u8.get("id", "r0"))
+    check(u8["status"] == "granted" and u8["asked"]["cpu_cores"] == 3 and u8["run_with"]["cpu_cores"] == 3,
+          "cores: a request above what this process may use (affinity, a cgroup's quota) asks for that many (%s)"
+          % u8.get("asked"))
     check([r.get("res") for r in b1recs(d["id"]) if r.get("event") == "grant"] == [{"cpu": 4}],
           "history log: a grant record with the granted vector")
     oomph.release(d["id"])
@@ -3876,7 +3890,7 @@ finally:
     for x in sleepers:
         x.kill()
         x.wait()
-    oomph.LEDGER_DIR, oomph.cpu_reservable = saved_ld, saved_res
+    oomph.LEDGER_DIR, oomph.cpu_reservable, oomph.usable_cores = saved_ld, saved_res, saved_uc
     os.environ["OOMPH_LEDGER_DIR"] = saved_env_ld
     oomph._sample_override = None
 
@@ -3899,6 +3913,8 @@ B2_PATHS = {"/tmp/b2-data": B2_DATA, "/tmp/b2-scratch": B2_SCR}
 
 
 def b2_pool_of(path, s):  # the stand-in for the mount table: two pools, and a disk image the logger ignores
+    if path == "/tmp/b2-ram":
+        return None, oomph.RAM_DISK, None
     if path == "/tmp/b2-image":
         return None, "/tmp/b2-image is on b2-image, which oomph does not record (disk image)", None
     p = next((x for x in s.get("disks") or () if x["id"] == B2_PATHS.get(path, B2_DATA)["id"]), None)
@@ -3913,6 +3929,29 @@ H2 = [{"pid": x.pid, "start": None, "kind": "session", "project": "/tmp/b2-%d" %
 b2l = lambda rid: next((x for x in oomph.read_ledger()["leases"] if x["id"] == rid), {})  # noqa: E731
 b2recs = lambda rid: [json.loads(x) for x in open(os.path.join(b2_dir, "reservations.jsonl"))  # noqa: E731
                       if json.loads(x)["id"] == rid] if os.path.exists(os.path.join(b2_dir, "reservations.jsonl")) else []
+rram = oomph.reserve(1, "on a RAM disk", H2[0], disk=2, disk_path="/tmp/b2-ram")
+check(rram["status"] == "granted" and rram["gb"] == 3.0 and "disk" not in (rram.get("granted") or {}) and
+      not any("disk" in (x.get("res") or {}) for x in oomph.read_ledger()["leases"]),
+      "disk: a path on a RAM disk (tmpfs) is accepted, its space reserved as memory (1 + 2 GB), no disk part (%s)"
+      % {k: rram.get(k) for k in ("status", "gb", "granted")})
+oomph.release(rram["id"])
+mnt_pool = saved_b2[3]("/mnt/oomph-selftest-nosuch/x", b2)
+check(mnt_pool[0] is None and "No such file" in (mnt_pool[1] or ""),
+      "disk: a mistyped path under /mnt is not taken for the disk above it (%s)" % (mnt_pool[1],))
+plat_saved, saved_tmpdir = sys.platform, os.environ.get("TMPDIR")
+try:
+    os.environ["TMPDIR"], sys.platform = "/nonexistent-oomph-tmp", "linux"
+    lin_tmp = oomph.default_disk_path()
+    os.environ["TMPDIR"] = LOG
+    lin_tmp2 = oomph.default_disk_path()
+finally:
+    sys.platform = plat_saved
+    if saved_tmpdir is None:
+        os.environ.pop("TMPDIR", None)
+    else:
+        os.environ["TMPDIR"] = saved_tmpdir
+check(lin_tmp == ("/var/tmp" if os.path.isdir("/var/tmp") else "/tmp") and lin_tmp2 == LOG,
+      "disk: on Linux a request without a path goes to $TMPDIR, else /var/tmp, else /tmp (%s, %s)" % (lin_tmp, lin_tmp2))
 
 
 def b2_clear():

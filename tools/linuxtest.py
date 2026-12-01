@@ -387,6 +387,70 @@ def part_fixtures():
     check(d == os.path.join(TMP, "hooktmp", "oomph-%d" % os.getuid()) and future == {} and own == "tight" and loose is None,
           "the hook's state: in oomph-<uid> (0700) in $TMPDIR, a state from the future ignored, a folder others "
           "can read refused")
+    fixtures_g2()
+
+
+def fixtures_g2():
+    """Cores and disk space reservable on Linux (1.16.6, roadmap gap G2): the cores a process may use (a cgroup's CPU
+    quota on the way up, v2 and v1; none where nothing limits it), the switches that turn either off, and the CLI on
+    a recorded machine granting cores and refusing them once switched off."""
+    def tree(name, files):
+        root = os.path.join(TMP, "g2", name)
+        for path, text in files.items():
+            os.makedirs(os.path.dirname(root + path), exist_ok=True)
+            with open(root + path, "w") as f:
+                f.write(text)
+        os.makedirs(root + "/sys/fs/cgroup", exist_ok=True)
+        return root
+
+    v2 = "/sys/fs/cgroup/user.slice/job.scope"
+    cases = {
+        "v2 own quota 2.5": ({"/proc/self/cgroup": "0::/user.slice/job.scope\n", "/sys/fs/cgroup/cgroup.controllers": "cpu",
+                              v2 + "/cpu.max": "250000 100000\n", "/sys/fs/cgroup/user.slice/cpu.max": "max 100000\n"}, 3),
+        "v2 a parent's 1": ({"/proc/self/cgroup": "0::/user.slice/job.scope\n", "/sys/fs/cgroup/cgroup.controllers": "cpu",
+                             v2 + "/cpu.max": "400000 100000\n", "/sys/fs/cgroup/user.slice/cpu.max": "100000 100000\n"}, 1),
+        "v2 no quota": ({"/proc/self/cgroup": "0::/user.slice/job.scope\n", "/sys/fs/cgroup/cgroup.controllers": "cpu",
+                         v2 + "/cpu.max": "max 100000\n"}, None),
+        "v1 1.5": ({"/proc/self/cgroup": "4:cpu,cpuacct:/docker/abc\n3:memory:/docker/abc\n",
+                    "/sys/fs/cgroup/cpu,cpuacct/docker/abc/cpu.cfs_quota_us": "150000\n",
+                    "/sys/fs/cgroup/cpu,cpuacct/docker/abc/cpu.cfs_period_us": "100000\n"}, 2),
+        "v1 unlimited": ({"/proc/self/cgroup": "4:cpu,cpuacct:/docker/abc\n",
+                          "/sys/fs/cgroup/cpu,cpuacct/docker/abc/cpu.cfs_quota_us": "-1\n",
+                          "/sys/fs/cgroup/cpu,cpuacct/docker/abc/cpu.cfs_period_us": "100000\n"}, None),
+        "nothing to read": ({}, None),
+    }
+    import oomph_linux
+    got = {}
+    saved = os.environ.get("OOMPH_SYSROOT")
+    try:
+        for name, (files, want) in cases.items():
+            os.environ["OOMPH_SYSROOT"] = tree(name.replace(" ", "-"), files)
+            got[name] = (importlib.reload(oomph_linux).usable_cores(), want)
+    finally:
+        if saved is None:
+            os.environ.pop("OOMPH_SYSROOT", None)
+        else:
+            os.environ["OOMPH_SYSROOT"] = saved
+        importlib.reload(oomph_linux)
+    check(all(g == w for g, w in got.values()), "G2: the cores a process may use, from its cgroup's CPU quota and every "
+          "one above it, rounded up (2.5 → 3, 1.5 → 2), none where nothing limits it (%s)"
+          % ({k: g for k, (g, w) in got.items() if g != w} or "all as wanted"))
+    check(oomph_linux.RESERVES_CPU is True and oomph_linux.RESERVES_DISK is True,
+          "G2: the Linux backend opts in to reserving cores and disk space")
+    scen = "ubuntu-server-idle"
+    rc, out, err = fx_cli(scen, "reserve", "0", "--cpu", "2", "--for", "g2", "--json")
+    d = json.loads(out or "{}")
+    rc2, out2, _ = fx_cli(scen, "reserve", "0", "--cpu", "2", "--for", "g2 off", "--json", OOMPH_CPU_RESERVATIONS="0")
+    d2 = json.loads(out2 or "{}")
+    rc3, out3, _ = fx_cli(scen, "reserve", "0", "--disk", "1G", "--for", "g2 disk off", "--json",
+                          OOMPH_DISK_RESERVATIONS="0")
+    d3 = json.loads(out3 or "{}")
+    fx_cli(scen, "release", "all", "--json")
+    check(rc == 0 and d.get("status") == "granted" and (d.get("run_with") or {}).get("cpu_cores") == 2 and
+          rc2 == 75 and "switched off" in d2.get("advice", "") and "cpu_reservations" in d2.get("advice", "") and
+          rc3 == 75 and "disk_reservations" in d3.get("advice", ""),
+          "G2: a Linux CLI grants cores (run_with 2); cpu_reservations or disk_reservations off: refused, naming the "
+          "switch (%s %s / %s %s / %s)" % (rc, d.get("status"), rc2, d2.get("advice", "")[:60], rc3))
 
 
 # ======================================================================= logger

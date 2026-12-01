@@ -72,6 +72,8 @@ otherwise it is ignored.
 | `"no_ioreport": true` | never start the IOReport helper, also once it is on by default |
 | `"gpu_reservations": true` | GPU reservations, `--gpu` and `--gpu-mem` (off by default; read per request, no restart) |
 | `"net_reservations": true` | reservations of the internet line, `--net`, `--net-up` and `--net-rate` (off by default; read per request, no restart) |
+| `"cpu_reservations": false` | no reservations of cores, `--cpu` (on by default) |
+| `"disk_reservations": false` | no reservations of disk space, `--disk` (on by default) |
 
 The app has one switch of its own:
 `defaults write local.oomph.menubar connectSheet -bool YES` shows the connect popover as a

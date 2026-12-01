@@ -393,6 +393,13 @@ jobs:
           systemctl --version | head -1
           sudo OOMPH_LINUXTEST_STRICT=1 python3 -I -B tools/linuxtest.py service
 
+      - name: Root test (H0) on Linux
+        # As on the Mac: root opens nothing in the shared ledger, and its reservations of memory, cores
+        # (1.16.6), disk space and the line go through a child as the user. The dry run, then as real root.
+        run: |
+          python3 -I -B tools/roottest.py
+          sudo python3 -I -B tools/roottest.py
+
   linux-container:
     # The same on Debian 12 and Rocky 9 user space (Python 3.11 and 3.9), in containers on an Ubuntu
     # runner: the runner's kernel, no running systemd; the self-test as an unprivileged user (its logger

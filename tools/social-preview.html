@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- The social preview (docs/social-preview.png, 1280×640): the chip and the wordmark on the site's memory-map
+     background, everything that matters inside the centre 640×640, so a square crop (Slack, iMessage) shows the
+     logo and a wide card shows the same. Rendered with tools/render-card.swift (WebKit, no browser needed):
+       swift tools/render-card.swift tools/social-preview.html docs/social-preview.png 1280 640 -->
+<html><head><meta charset="utf-8"><title>oomph social preview</title>
+<style>
+  html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #04060b; }
+  canvas { position: absolute; inset: 0; }
+  .card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+          justify-content: center; color: #e2e9f2;
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; }
+  .chip { width: 360px; height: 231px; color: #e2e9f2; filter: drop-shadow(0 18px 40px rgba(0,0,0,.55)); }
+  .wm { font-style: italic; font-weight: 800; font-size: 150px; line-height: 1; letter-spacing: -.02em;
+        margin-top: 6px; text-shadow: 0 10px 40px rgba(0,0,0,.6); }
+  .tag { font-weight: 700; font-size: 38px; letter-spacing: -.01em; margin-top: 22px; color: #c9d3df; }
+  .tag b { color: #7fd894; }
+</style></head>
+<body>
+<canvas id="map" width="1280" height="640"></canvas>
+<div class="card">
+  <svg class="chip" viewBox="0 0 28 18" aria-hidden="true">
+    <defs>
+      <g id="feet" fill="currentColor">
+        <rect x="6.15" y="0.5" width="2.2" height="2"/><rect x="10.65" y="0.5" width="2.2" height="2"/>
+        <rect x="15.15" y="0.5" width="2.2" height="2"/><rect x="19.65" y="0.5" width="2.2" height="2"/>
+        <rect x="6.15" y="15.5" width="2.2" height="2"/><rect x="10.65" y="15.5" width="2.2" height="2"/>
+        <rect x="15.15" y="15.5" width="2.2" height="2"/><rect x="19.65" y="15.5" width="2.2" height="2"/>
+      </g>
+      <mask id="m"><rect width="28" height="18" fill="#fff"/>
+        <text x="14" y="12.15" text-anchor="middle" font-size="8.5" font-weight="900" letter-spacing="-.25"
+              font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif"
+              font-stretch="condensed" fill="#000">4.2G</text></mask>
+    </defs>
+    <use href="#feet"/>
+    <rect x="3.3" y="3.3" width="21.4" height="11.4" rx="1.2" fill="#7fd894" stroke="currentColor" stroke-width="1.6" mask="url(#m)"/>
+  </svg>
+  <div class="wm">oomph</div>
+  <div class="tag">Your agents share one machine<b>.</b></div>
+</div>
+<script>
+  // The site's memory map (docs/index.html), still: each cell a memory page, a few booked by agents in their
+  // colours; faded behind the centre so the logo reads, full strength towards the edges.
+  var c = document.getElementById("map"), x = c.getContext("2d");
+  var W = 1280, H = 640, CELL = 22, GAP = 5, cols = Math.ceil(W / CELL) + 1, rows = Math.ceil(H / CELL) + 1;
+  var seed = 4242;
+  function r() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  var C = { free: "120,140,170", wired: "150,150,160", app: "91,159,224", comp: "232,180,80", swap: "239,107,86" };
+  var AG = ["64,200,224", "191,90,242", "109,107,240", "255,194,26"];
+  var booked = new Uint8Array(cols * rows), wired = new Uint8Array(cols * rows);
+  for (var i = 0; i < wired.length; i++) wired[i] = r() < 0.07 ? 1 : 0;
+  var spots = [[3, 4], [44, 3], [6, 21], [48, 20], [52, 10], [1, 13]];
+  spots.forEach(function (p, a) {
+    var bw = 3 + Math.floor(r() * 4), bh = 2 + Math.floor(r() * 2);
+    for (var yy = p[1]; yy < p[1] + bh; yy++) for (var xx = p[0]; xx < p[0] + bw; xx++) booked[yy * cols + xx] = (a % 4) + 1;
+  });
+  function field(cx, cy) {
+    var t = 52000;
+    return 0.5 + 0.22 * Math.sin(cx * 0.13 + t * 0.00019) + 0.16 * Math.sin(cy * 0.09 - t * 0.00014 + cx * 0.031)
+               + 0.12 * Math.sin((cx + cy) * 0.057 + t * 0.00027);
+  }
+  var pressure = 0.62, thr = 1 - pressure, s = CELL - GAP;
+  for (var row = 0; row < rows; row++) for (var col = 0; col < cols; col++) {
+    var k = row * cols + col, px = col * CELL, py = row * CELL, o = field(col, row), cl, a;
+    if (wired[k]) { cl = C.wired; a = 0.22; }
+    else if (booked[k]) { cl = AG[booked[k] - 1]; a = 0.55; }
+    else if (o > thr) {
+      var depth = (o - thr) / pressure;
+      if (depth < 0.5) { cl = C.app; a = 0.22 + 0.14 * depth; }
+      else if (depth < 0.85) { cl = C.comp; a = 0.26; }
+      else { cl = C.swap; a = 0.3; }
+    } else { cl = C.free; a = 0.06; }
+    var dx = (px + s / 2 - W / 2) / (W / 2), dy = (py + s / 2 - H / 2) / (H / 2);
+    var d = Math.sqrt(dx * dx * 0.9 + dy * dy * 0.35);           // an ellipse wider than tall
+    var fade = Math.min(1, Math.max(0.12, (d - 0.25) / 0.55));
+    x.fillStyle = "rgba(" + cl + "," + (a * fade).toFixed(3) + ")";
+    x.fillRect(px + GAP / 2, py + GAP / 2, s, s);
+  }
+</script>
+</body></html>

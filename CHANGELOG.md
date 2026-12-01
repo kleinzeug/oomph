@@ -13,6 +13,20 @@ three commits later builds `1.5.0-3-g<sha>`, and uncommitted changes add `-dirty
 minors refuse loudly instead of guessing. Install the same minor on every machine you use
 together.
 
+## 1.16.6
+
+No format change.
+
+- **Linux reserves cores and disk space**, as a Mac does ([agents.md](guide/agents.md#reserving-more-than-memory)).
+  A request for cores never asks for more than the process may use: its CPU affinity
+  (`taskset`, a container's cpuset) and its cgroup's CPU quota. `"cpu_reservations": false`
+  or `"disk_reservations": false` in the settings file switches either off.
+- `--disk` without a path reserves on the temporary folder's disk: on Linux `$TMPDIR`, else
+  `/var/tmp`, then `/tmp`. A path on a RAM disk (tmpfs) is reserved as memory. A mistyped
+  path under `/mnt` or `/media` is refused instead of landing on the system disk.
+- `tools/roottest.py` runs on Linux too (CI runs it there, also as root).
+- A simpler social preview: the chip and the name, readable as a small square too.
+
 ## 1.16.5
 
 No format change.

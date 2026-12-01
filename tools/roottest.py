@@ -299,7 +299,8 @@ with Watch():
 granted = got.get("status") == "granted" and (got.get("asked") or {}).get("disk") == "data" and \
     [(x.get("disk"), x.get("disk_pool")) for x in s.get("leases", [])] == [(1.0, "data")]
 short = got.get("status") == "refused" and "can be reserved there" in got.get("advice", "")  # a runner's full disk
-check(rd_[0] in (0, 75) and (granted or short),
+ram = got.get("status") == "granted" and not (got.get("asked") or {}).get("disk") and got.get("gb") == 1.0  # tmpfs
+check(rd_[0] in (0, 75) and (granted or short or ram),
       "disk: `oomph reserve --disk 1G@PATH` as root names the system's pool, decided in a child; the sample carries it "
       "(%s)" % [rd_[0], got.get("status"), got.get("asked"), rd_[2][-200:]])
 no_hits("disk")
@@ -704,7 +705,11 @@ if sys.platform == "darwin":
 # 10. install.sh as root into a throwaway prefix: everything root's, the old layout migrated
 #     (the real one, with launchd, runs in CI's "Install over 1.8.4" step)
 #     As root, a prefix someone else could change is refused: root's install follows no one's directory.
-if REAL:
+#     A Mac's: on Linux install.sh hands over to linux/install.sh, whose own checks are tools/linuxtest.py's
+#     `system` and `root` parts.
+if sys.platform != "darwin":
+    print("SKIP  install.sh: a Mac's installer (Linux: tools/linuxtest.py system, root)")
+elif REAL:
     loose = os.path.join(base, "loose")
     os.mkdir(loose)
     os.chmod(loose, 0o777)
@@ -714,26 +719,27 @@ if REAL:
                         timeout=60, env=dict(os.environ, OOMPH_INSTALL_ROOT=loose))
     check(r.returncode == 1 and r2.returncode == 1 and os.listdir(loose) == [],
           "install.sh/uninstall.sh as root refuse a prefix others can write")
-# root's all the way up (TMPDIR may be the sudoer's): a fresh folder in /private/tmp
-pfx = tempfile.mkdtemp(prefix="oomph-prefix-", dir="/private/tmp") if REAL else os.path.join(base, "prefix")
-lx = os.path.join(pfx, "usr", "local", "libexec")
-os.makedirs(os.path.join(lx, "oomph"))
-shutil.copy(os.path.join(ROOT, "daemon", "oomph.py"), os.path.join(lx, "oomph"))
-r = subprocess.run(["/bin/bash", os.path.join(ROOT, "install.sh")], capture_output=True, text=True, timeout=120,
-                   env=dict(os.environ, OOMPH_INSTALL_ROOT=pfx))
-target = os.readlink(os.path.join(lx, "oomph")) if os.path.islink(os.path.join(lx, "oomph")) else ""
-paths = [os.path.join(dp, x) for dp, dn, fn in os.walk(os.path.join(lx, target)) for x in dn + fn] if target else []
-bad = [x for x in paths + [os.path.join(lx, "oomph"), os.path.join(lx, target)]
-       if os.lstat(x).st_uid != os.getuid() or stat.S_IMODE(os.lstat(x).st_mode) & 0o022]
-check(r.returncode == 0 and target.startswith("oomph-") and paths and not bad and
-      len([x for x in os.listdir(lx) if x.startswith("oomph-")]) == 2,
-      "install.sh: a complete version directory behind the link, owned by uid %d and writable by nobody else%s"
-      % (os.getuid(), " — " + (r.stderr.strip()[-200:] or str(bad[:3])) if r.returncode or bad else ""))
-r = subprocess.run(["/bin/bash", os.path.join(ROOT, "uninstall.sh")], capture_output=True, text=True, timeout=60,
-                   env=dict(os.environ, OOMPH_INSTALL_ROOT=pfx))
-check(r.returncode == 0 and os.listdir(lx) == [], "uninstall.sh: every version and the link removed")
-if REAL:
-    shutil.rmtree(pfx, ignore_errors=True)
+if sys.platform == "darwin":
+    # root's all the way up (TMPDIR may be the sudoer's): a fresh folder in /private/tmp
+    pfx = tempfile.mkdtemp(prefix="oomph-prefix-", dir="/private/tmp") if REAL else os.path.join(base, "prefix")
+    lx = os.path.join(pfx, "usr", "local", "libexec")
+    os.makedirs(os.path.join(lx, "oomph"))
+    shutil.copy(os.path.join(ROOT, "daemon", "oomph.py"), os.path.join(lx, "oomph"))
+    r = subprocess.run(["/bin/bash", os.path.join(ROOT, "install.sh")], capture_output=True, text=True, timeout=120,
+                       env=dict(os.environ, OOMPH_INSTALL_ROOT=pfx))
+    target = os.readlink(os.path.join(lx, "oomph")) if os.path.islink(os.path.join(lx, "oomph")) else ""
+    paths = [os.path.join(dp, x) for dp, dn, fn in os.walk(os.path.join(lx, target)) for x in dn + fn] if target else []
+    bad = [x for x in paths + [os.path.join(lx, "oomph"), os.path.join(lx, target)]
+           if os.lstat(x).st_uid != os.getuid() or stat.S_IMODE(os.lstat(x).st_mode) & 0o022]
+    check(r.returncode == 0 and target.startswith("oomph-") and paths and not bad and
+          len([x for x in os.listdir(lx) if x.startswith("oomph-")]) == 2,
+          "install.sh: a complete version directory behind the link, owned by uid %d and writable by nobody else%s"
+          % (os.getuid(), " — " + (r.stderr.strip()[-200:] or str(bad[:3])) if r.returncode or bad else ""))
+    r = subprocess.run(["/bin/bash", os.path.join(ROOT, "uninstall.sh")], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, OOMPH_INSTALL_ROOT=pfx))
+    check(r.returncode == 0 and os.listdir(lx) == [], "uninstall.sh: every version and the link removed")
+    if REAL:
+        shutil.rmtree(pfx, ignore_errors=True)
 
 if not REAL:
     print("dry run: real root, user switching and the file owners are checked only under sudo")

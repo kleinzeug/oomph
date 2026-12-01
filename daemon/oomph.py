@@ -2263,14 +2263,28 @@ def cpu_margin(n):
 
 def cpu_reservable():
     """Can cores be reserved here? Only where this machine measures them (roadmap §4.4: what a machine cannot
-    measure cannot be reserved there) and its backend says so on purpose (`RESERVES_CPU`): macOS. Linux opts in
-    with its own margins in a later step (roadmap gap G2), not as a side effect of reading the ticks (L2)."""
+    measure cannot be reserved there) and its backend says so on purpose (`RESERVES_CPU`): macOS, and Linux
+    from 1.16.6 (roadmap gap G2). "cpu_reservations": false in the configuration file (OOMPH_CPU_RESERVATIONS=0
+    for one command) switches it off."""
+    if switched_off(setting("cpu_reservations")):
+        return False
     if _plat is None:   # not loaded yet: the answer of the backend this system loads, without loading it (the hook,
-        return sys.platform == "darwin"     # CLI-B-1: reading logs imports no native code)
+        return sys.platform == "darwin" or sys.platform.startswith("linux")  # CLI-B-1: no native code for logs)
     try:
         return getattr(plat(), "RESERVES_CPU", False) is True and hasattr(plat(), "cpu_ticks")
     except Unsupported:
         return False
+
+
+def usable_cores():
+    """The cores this process may use where its platform says something holds it below the machine's (Linux: CPU
+    affinity, a cgroup's CPU quota), else None. A request for cores is capped at it; the machine's pool is not."""
+    try:
+        f = getattr(plat(), "usable_cores", None)
+        n = f() if f else None
+    except Exception:  # noqa: B902 — nothing known holds it: the machine's pool alone decides
+        return None
+    return n if _int(n, 1, CPU_MAX) else None
 
 
 def _cn(x):
@@ -2333,9 +2347,12 @@ ADVICE_STALE_S = 300         # and when the logger last rated them: advice older
 def disk_reservable():
     """Can disk space be reserved here? Only where this machine lists its volumes by pool id (`mounts`, the
     classes of 02 §4.4: roadmap §4.4, what a machine cannot measure cannot be reserved there) and its backend
-    says so on purpose (`RESERVES_DISK`): macOS. Linux lists its volumes (L2, 1.13.0) but does not opt in."""
+    says so on purpose (`RESERVES_DISK`): macOS, and Linux from 1.16.6 (roadmap gap G2). "disk_reservations":
+    false in the configuration file (OOMPH_DISK_RESERVATIONS=0 for one command) switches it off."""
+    if switched_off(setting("disk_reservations")):
+        return False
     if _plat is None:   # as cpu_reservable: without loading the backend
-        return sys.platform == "darwin"
+        return sys.platform == "darwin" or sys.platform.startswith("linux")
     try:
         return getattr(plat(), "RESERVES_DISK", False) is True and hasattr(plat(), "mounts")
     except Unsupported:
@@ -2380,8 +2397,15 @@ def parse_disk(x, zero=False):
 
 def default_disk_path():
     """Where `--disk` without a path reserves: the temporary folder (02 §7.1), which is the system's pool on a
-    stock Mac."""
-    return os.environ.get("TMPDIR") or "/tmp"
+    stock Mac. On Linux $TMPDIR, else /var/tmp (on disk where /tmp is a RAM disk), else /tmp."""
+    t = os.environ.get("TMPDIR")
+    if sys.platform == "darwin":
+        return t or "/tmp"
+    return next((p for p in (t, "/var/tmp") if p and os.path.isdir(p)), "/tmp")
+
+
+RAM_DISK = "a RAM disk"  # disk_pool_of's answer for a path on tmpfs or ramfs: its space is memory, reserved as such
+RAM_FS = ("tmpfs", "ramfs")
 
 
 _VOLS = []  # this process's oomph_measure.Volumes: diskutil is asked once per newly seen mount, however often a list is read
@@ -2430,11 +2454,13 @@ def disk_pool_of(path, s):
             break
         except OSError as e:
             up, err = os.path.dirname(at), err or e
-            if e.errno not in (errno.ENOENT, errno.ENOTDIR) or up in ("/", "/Volumes") or up == at:
+            if e.errno not in (errno.ENOENT, errno.ENOTDIR) or up in ("/", "/Volumes", "/mnt", "/media") or up == at:
                 return None, "%s: %s" % (path, err.strerror or err), None
             at = up
     recs = P.mounts()
     rec = next((r for r in recs or () if r["dev"] == dev), None)
+    if rec is not None and rec.get("fs") in RAM_FS:
+        return None, RAM_DISK, None
     if rec is None:
         return None, "%s is on no volume this machine lists" % path, None
     known = disk_pools_of(s) if isinstance(s.get("disks"), list) else None
@@ -2996,6 +3022,13 @@ def switched_on(v):
     """A switch's value as a yes: true in the file; 1, true, yes or on in the environment."""
     return v is True or (type(v) is int and v == 1) or \
         (isinstance(v, str) and v.strip().lower() in ("1", "true", "yes", "on"))
+
+
+def switched_off(v):
+    """A switch's value as a no (for the ones that ship on): false in the file; 0, false, no or off in the
+    environment. Anything else, missing included, leaves it on."""
+    return v is False or (type(v) is int and v == 0) or \
+        (isinstance(v, str) and v.strip().lower() in ("0", "false", "no", "off"))
 
 
 # The GPU at full speed (IOReport, in a helper that runs as nobody) for everybody, or only for whoever asks.
@@ -4696,6 +4729,9 @@ def _call_as_user(name, args, kw, inputs):
         d["gpu_reservations"] = True
     if net_reservations_on():  # and the network's (NET 12.11)
         d["net_reservations"] = True
+    for k in ("cpu_reservations", "disk_reservations"):  # these ship on: an off on root's command reaches the child
+        if switched_off(setting(k)):
+            d[k] = False
     if inputs:
         s, procs, _ = _decide_inputs()
         d["s"], d["procs"] = s, list(procs.values())
@@ -4743,6 +4779,9 @@ def _cmd_ledger_call(name):
         os.environ["OOMPH_GPU_RESERVATIONS"] = "1"
     if d.get("net_reservations") is True:  # OOMPH_NET_RESERVATIONS=1 likewise
         os.environ["OOMPH_NET_RESERVATIONS"] = "1"
+    for k in ("cpu_reservations", "disk_reservations"):
+        if d.get(k) is False:
+            os.environ["OOMPH_" + k.upper()] = "0"
     try:
         out = {"ok": fn(*[_dec(a) for a in d["args"]], **{k: _dec(v) for k, v in d["kw"].items()})}
     except LedgerBusy as e:
@@ -5002,6 +5041,9 @@ def _cpu_busy(s, now):
 
 def _refuse_cpu(s, cpu, cpu_min):
     """Why a request for cores cannot be made here, or None (02 §6.4: refusals; roadmap §4.4)."""
+    if switched_off(setting("cpu_reservations")):
+        return ("Cores can't be reserved on this machine: they are switched off (\"cpu_reservations\": false in %s). "
+                "Reserve memory alone, or run the work with fewer jobs." % CONFIG_FILE)
     if not cpu_reservable():
         return ("Cores can't be reserved on this machine: %s does not measure them here yet. Reserve memory alone, "
                 "or run the work with fewer jobs." % BRAND)
@@ -5045,6 +5087,9 @@ def _ticket_lease(ticket):
 def _refuse_disk(s, gb, pool, why):
     """Why a request for `gb` of disk space on `pool` (disk_pool_of's answer, or `why` it has none) cannot be made
     here, or None (02 §6.4: a volume the logger ignores, with the reason; more than free − margin)."""
+    if switched_off(setting("disk_reservations")):
+        return ("Disk space can't be reserved on this machine: it is switched off (\"disk_reservations\": false in "
+                "%s). Reserve memory alone, and check the free space with `oomph check`." % CONFIG_FILE)
     if not disk_reservable():
         return ("Disk space can't be reserved on this machine: %s does not list its volumes here yet. Reserve "
                 "memory alone, and check the free space with `oomph check`." % BRAND)
@@ -5089,6 +5134,9 @@ def reserve(gb, purpose, holder, ttl_s=DEFAULT_TTL_S, ticket=None, watch="holder
     if cpu is not None:
         cpu = _cn(round(float(cpu), 1))
         cpu_min = elastic_min(cpu) if cpu_min is None else _cn(min(round(float(cpu_min), 1), cpu))
+        u = usable_cores() if not ticket and cpu_reservable() else None
+        if u is not None and cpu > u:  # taskset, a container's --cpus: more than this process can run is not asked
+            cpu, cpu_min = _cn(u), _cn(min(cpu_min, u))
         if cpu_min < cpu and cpu_reservable() and _to_weigh(ticket):
             s = _cpu_busy(s, now)
     dpool = why_disk = None
@@ -5101,6 +5149,8 @@ def reserve(gb, purpose, holder, ttl_s=DEFAULT_TTL_S, ticket=None, watch="holder
         dpool, why_disk, pools = disk_pool_of(disk_path or default_disk_path(), s)
         if dpool:
             s = _with_disk(s, dpool, pools)
+        elif why_disk == RAM_DISK:  # tmpfs: what is written there takes memory, so it is reserved as memory
+            gb, disk, why_disk = round((gb or 0) + disk, 2), None, None
     gcard = why_gpu = gnote = None
     if gpu_new or (tl is not None and _gpu_parts(tl)):  # the cards' free memory, read now (02 §6.5.1)
         s = _G()._with_gpus(s)
@@ -5319,6 +5369,9 @@ def amend(rid, gb=None, ttl_s=None, purpose=None, cpu=None, cpu_min=None, disk=N
     if cpu is not None:
         cpu = _cn(round(float(cpu), 1))
         cpu_min = None if cpu_min is None else _cn(round(float(cpu_min), 1))
+        u = usable_cores() if cpu and cpu_reservable() else None
+        if u is not None and cpu > u:  # as reserve: no more than this process can run
+            cpu, cpu_min = _cn(u), None if cpu_min is None else _cn(min(cpu_min, u))
     tl = _ticket_lease(rid) if disk is not None or gpu is not None or vram is not None else None
     if disk is not None:
         disk = round(float(disk), 2) or float(disk)  # 0.004 stays itself: refused below, not taken for 0 (drop)
