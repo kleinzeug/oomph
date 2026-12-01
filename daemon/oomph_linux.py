@@ -42,6 +42,9 @@ import time
 import oomph_proc  # noqa: E402  (LOGGER-8: the bounded child reader both backends share)
 
 OS = "linux"
+RESERVES_CPU = True   # cores can be reserved here (1.16.6, roadmap gap G2): the Mac's margins, capped per request at
+RESERVES_DISK = True  # what usable_cores allows; disk space by the pool ids of disk_pools ("cpu_reservations" and
+                      # "disk_reservations": false in the configuration file switch either off)
 KB = 1024
 MB = 1024 * KB
 GB = 1024 * MB
@@ -1161,6 +1164,60 @@ def cpu_topology():
     """{"n", "p", "e", "e_ids"}: the logical cores /proc/stat counts (no performance and efficiency
     clusters on Linux in this version). Read once."""
     return {"n": len(cpu_ticks() or ()) or os.cpu_count() or 1, "p": None, "e": None, "e_ids": None}
+
+
+def _cpu_quota(d, v):
+    """Cores a cgroup directory's CPU quota allows (a fraction), or None: cpu.max "QUOTA PERIOD" (v2, "max": none)
+    or cpu.cfs_quota_us / cpu.cfs_period_us (v1, -1: none)."""
+    if v == "v2":
+        f = (read(d + "/cpu.max", 256) or "").split()
+        q, per = (_int(f[0]), _int(f[1])) if len(f) == 2 and f[0] != "max" else (None, None)
+    else:
+        q, per = _cg_num(d, "cpu.cfs_quota_us"), _cg_num(d, "cpu.cfs_period_us")
+    return q / float(per) if q and per and q > 0 and per > 0 else None
+
+
+def usable_cores():
+    """The cores this process may use where something holds it below the machine's: its CPU affinity (taskset,
+    a container's cpuset) and the CPU quota of its cgroup and every one above it (a container's --cpus, a
+    systemd slice's CPUQuota=), the smallest, rounded up to whole cores (a quota of 1.5 cores lets 2 run). None
+    where nothing does (roadmap gap G2: a request for cores is capped at this, the machine's pool is not)."""
+    best = None
+    if not ROOT and hasattr(os, "sched_getaffinity"):  # a fixture root describes another machine: not this process
+        try:
+            best = len(os.sched_getaffinity(0)) or None
+        except OSError:
+            pass
+    text = read("/proc/self/cgroup", 64 << 10) or ""
+    v, path = None, None
+    for line in text.splitlines():
+        f = line.split(":", 2)
+        if len(f) != 3:
+            continue
+        if f[0] == "0" and f[1] == "":
+            v, path = "v2", f[2].strip() or "/"
+            break
+        if "cpu" in f[1].split(","):
+            v, path = "v1", f[2].strip() or "/"
+    if v == "v2":
+        d = _cg_dir(path)
+        hops = [d]
+        while len(d) > len(CG_ROOT) and len(hops) < 64:
+            d = os.path.dirname(d)
+            hops.append(d)
+    elif v == "v1":
+        base = next((CG_ROOT + "/" + n for n in ("cpu,cpuacct", "cpu", "cpuacct,cpu")
+                     if os.path.isdir(_p(CG_ROOT + "/" + n))), None)
+        d = base + ("" if path in ("", "/") else path) if base else None
+        hops = [d if os.path.isdir(_p(d)) else base] if d else []
+    else:
+        hops = []
+    for d in hops:
+        q = _cpu_quota(d, v)
+        if q is not None:
+            n = max(1, int(q) + (1 if q > int(q) + 1e-9 else 0))
+            best = n if best is None else min(best, n)
+    return best
 
 
 def cpu_ticks():

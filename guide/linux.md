@@ -21,7 +21,9 @@ cgroup v2). There are two installs, and you can have both:
 
 Agents get the same commands, MCP tools, skill and exit codes as on a Mac: `check`,
 `reserve`, `run`, `mcp`, `hook`, `doctor` and `oomph top`. No root, nothing system-wide.
-Inside a container or a limited cgroup it speaks about that cgroup.
+Inside a container or a limited cgroup it speaks about that cgroup. Memory, cores and disk
+space can be reserved as on a Mac (cores and disk from 1.16.6; [agents.md](agents.md#reserving-more-than-memory)),
+an NVIDIA card's memory and time once GPU reservations are switched on.
 
 ```sh
 git clone https://github.com/kleinzeug/oomph.git

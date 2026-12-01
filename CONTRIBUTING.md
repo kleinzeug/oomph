@@ -143,6 +143,7 @@ tools/gputest.py, reporttest.py   GPU reservations; another machine's reports dr
 tools/connectvectors.py, linuxvectors.py   the connect popover's and a Linux tab's words, held to the app's
 tools/testkit.py, vectorkit.py, fixtureplat.py   what the tests share: checks, vector files, a stand-in Mac backend
 tools/version.sh                  the version, from `git describe`
+tools/social-preview.html         the website's social preview, rendered to docs/social-preview.jpg by render-card.swift
 DESIGN.md                         the investigation and the design decisions
 guide/                            the user guides the README links to; guide/images: renders of the popup
 docs/index.html                   the website (GitHub Pages, served from /docs)

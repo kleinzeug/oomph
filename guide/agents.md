@@ -156,8 +156,8 @@ sessions agree on through the skill.
 | Resource | Flag (MCP) | Where | Status |
 |---|---|---|---|
 | Memory | `6G` (`gb`) | everywhere | on |
-| Cores | `--cpu 8` (`cpu_cores`) | a Mac | on |
-| Disk space | `--disk 20G@PATH` (`disk_gb`, `disk_path`) | a Mac | on |
+| Cores | `--cpu 8` (`cpu_cores`) | everywhere | on |
+| Disk space | `--disk 20G@PATH` (`disk_gb`, `disk_path`) | everywhere | on |
 | GPU memory and time | `--gpu-mem 16G`, `--gpu 60` (`gpu_mem_gb`, `gpu_pct`) | a Mac, NVIDIA on Linux | switched off for now |
 | The internet line | `--net 40G`, `--net-up 5G`, `--net-rate 200M` (`net_gb`, `net_up_gb`, `net_mbps`) | everywhere | switched off for now |
 
@@ -167,17 +167,24 @@ pass it.
 ### Cores
 
 - `--cpu 8` asks for logical cores and is granted **between half and all of them**: all
-  while that many are idle, fewer while the Mac is busy with work nobody reserved, never
+  while that many are idle, fewer while the machine is busy with work nobody reserved, never
   fewer than half.
 - It waits only when other reservations leave less than its minimum; `--cpu 8..8` means
   exactly eight.
 - A grant names the number to run with (`run_with`).
-- A core or two (one in eight) always stays with the person at the Mac.
+- A core or two (one in eight) always stays with the person at the machine.
+- **On Linux** a request never asks for more cores than the process may use: its CPU affinity
+  (`taskset`, a container's cpuset) and its cgroup's CPU quota (a container's `--cpus`, a
+  systemd slice's `CPUQuota=`).
 
 ### Disk space
 
 - `--disk 20G@/Volumes/Scratch` asks for space on the volume that path is on; without a
-  path, the temporary folder's.
+  path, the temporary folder's: `$TMPDIR`, on Linux else `/var/tmp`, then `/tmp`.
+- A path that does not exist yet counts on the disk of the folder above it, but never on `/`,
+  `/Volumes`, `/mnt` or `/media`: a mistyped disk name is refused, not taken for the system disk.
+- A path on a RAM disk (tmpfs, such as `/dev/shm`) is reserved as memory: what is written
+  there takes RAM.
 - The reservation names the volume by its UUID (`oomph volumes --json` shows it), so it
   follows the disk through a remount at another mount point. It ends (`volume_gone`) when the
   disk has been gone for two minutes.
