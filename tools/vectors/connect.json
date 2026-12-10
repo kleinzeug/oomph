@@ -310,6 +310,36 @@
    ],
    null
   ],
+  "log_redact": [
+   "oomph://…@studio.local:6674",
+   "oomph://…@10.0.4.23/",
+   "oomph://…@mini",
+   "oomph://…",
+   "…",
+   "…",
+   "…",
+   "…",
+   "…",
+   "…",
+   "… expired",
+   "the pairing … expired",
+   "pair_failed: …@studio",
+   "bad code (…)",
+   "Ä…Ä",
+   "studio.local",
+   "sams-macbook-pro.local",
+   "192.168.1.20:6674",
+   "fe80::1%en0",
+   "no answer from studio.local",
+   "no answer from studio.… s",
+   "K7QF2M9XD4TU",
+   "K7QF2M9XD4T",
+   "XK7QF2M9XD4TR",
+   "…",
+   "…",
+   "{\"code\": \"…\", \"link\": \"oomph://…@studio.local\", \"expires\": 1796900600}",
+   ""
+  ],
   "matches": [
    [
     [
@@ -732,6 +762,159 @@
    },
    {
     "s": "oomph://K7QF-2M9X-D4TR@[nothex]:6674"
+   }
+  ],
+  "log_redact": [
+   {
+    "keep": [
+     "@studio.local:6674"
+    ],
+    "s": "oomph://K7QF-2M9X-D4TR@studio.local:6674"
+   },
+   {
+    "keep": [
+     "@10.0.4.23"
+    ],
+    "s": "OOMPH://k7qf2m9xd4tr@10.0.4.23/"
+   },
+   {
+    "keep": [
+     "@mini"
+    ],
+    "s": "oomph://K7QF 2M9X D4TR@mini"
+   },
+   {
+    "keep": [],
+    "s": "oomph://K7QF-2M9X-D4TR"
+   },
+   {
+    "keep": [],
+    "s": "K7QF2M9XD4TR"
+   },
+   {
+    "keep": [],
+    "s": "k7qf-2m9x-d4tr"
+   },
+   {
+    "keep": [],
+    "s": "K7QF 2M9X D4TR"
+   },
+   {
+    "keep": [],
+    "s": "O1IL-2M9X-D4TR"
+   },
+   {
+    "keep": [],
+    "s": "K7QF--2M9X  D4TR"
+   },
+   {
+    "keep": [],
+    "s": "K7 QF 2M 9X D4 TR"
+   },
+   {
+    "keep": [
+     " expired"
+    ],
+    "s": "code K7QF-2M9X-D4TR expired"
+   },
+   {
+    "keep": [
+     "the pairing "
+    ],
+    "s": "the pairing code K7QF-2M9X-D4TR expired"
+   },
+   {
+    "keep": [
+     "pair_failed: ",
+     "@studio"
+    ],
+    "s": "pair_failed: K7QF2M9XD4TR@studio"
+   },
+   {
+    "keep": [
+     "bad code ("
+    ],
+    "s": "bad code (K7QF-2M9X-D4TR)"
+   },
+   {
+    "keep": [
+     "Ä"
+    ],
+    "s": "ÄK7QF2M9XD4TRÄ"
+   },
+   {
+    "keep": [
+     "studio.local"
+    ],
+    "s": "studio.local"
+   },
+   {
+    "keep": [
+     "sams-macbook-pro.local"
+    ],
+    "s": "sams-macbook-pro.local"
+   },
+   {
+    "keep": [
+     "192.168.1.20:6674"
+    ],
+    "s": "192.168.1.20:6674"
+   },
+   {
+    "keep": [
+     "fe80::1%en0"
+    ],
+    "s": "fe80::1%en0"
+   },
+   {
+    "keep": [
+     "no answer from studio.local"
+    ],
+    "s": "no answer from studio.local"
+   },
+   {
+    "keep": [
+     "no answer from studio."
+    ],
+    "s": "no answer from studio.local within 8 s"
+   },
+   {
+    "keep": [
+     "K7QF2M9XD4TU"
+    ],
+    "s": "K7QF2M9XD4TU"
+   },
+   {
+    "keep": [
+     "K7QF2M9XD4T"
+    ],
+    "s": "K7QF2M9XD4T"
+   },
+   {
+    "keep": [
+     "XK7QF2M9XD4TR"
+    ],
+    "s": "XK7QF2M9XD4TR"
+   },
+   {
+    "keep": [],
+    "s": "K7QF2M 9XD4TR"
+   },
+   {
+    "keep": [],
+    "s": "K7QF2M9X D4TR"
+   },
+   {
+    "keep": [
+     "\"code\": \"",
+     "\"link\": \"oomph://…@studio.local\"",
+     "\"expires\": 1796900600"
+    ],
+    "s": "{\"code\": \"K7QF-2M9X-D4TR\", \"link\": \"oomph://K7QF-2M9X-D4TR@studio.local\", \"expires\": 1796900600}"
+   },
+   {
+    "keep": [],
+    "s": ""
    }
   ],
   "matches": [

@@ -172,6 +172,9 @@ final class Store: ObservableObject {
     @Published var shareWaiting = false
     @Published var sharePaired: String?
     @Published var shareError: String?
+    /// The share switch was flipped and its action runs (the administrator prompt, then the CLI): where it was
+    /// flipped to. The switch shows that, with a spinner beside it, and can't be flipped again until it ends.
+    @Published var shareSwitchPending: Bool?
     /// The tab to select once machines.json names it (a Recents row, a pairing just made).
     var pendingSelect: String?
     /// Where the + is, in the popup's coordinates (top left): the popover points at it, also when it

@@ -73,6 +73,8 @@ func connectVectors(_ path: String) -> Int32 {
         let a = ConnectInput.noteText(str(c).replacingOccurrences(of: "{}", with: ConnectInput.md(str(c, "v"))))
         return [String(a.characters), a.runs.filter { $0.link != nil }.count]
     }
+    // connect.log's redaction (ConnectLog.redact): no pairing code, no link's code, ever
+    out["log_redact"] = cases("log_redact").map { ConnectLog.redact(str($0)) }
     return VectorFile.emit(out)
 }
 

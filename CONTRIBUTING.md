@@ -113,6 +113,7 @@ app/Tiles.swift, TimeAxis.swift, MemoryChart.swift, Palette.swift   the tiles, t
 app/PopoverView.swift, Connect.swift, AppDelegate.swift   the popup, connecting and sharing, the menu-bar shell
 app/Discovery.swift               the Macs that share on this network (Bonjour), listed in the connect popover
 app/PopupFrame.swift              the popup panel's frame under the icon and its animation (pure)
+app/ConnectLog.swift              connect.log: connecting, pairing and sharing as they went, redacted (Foundation only)
 app/Upgrade.swift                 the upgrade's swap: signing kept, the watchdog and rollback, `oomph upgrade install`
 app/Render.swift, Vectors.swift   the renders and the vector harness the tools drive
 app/Info.plist

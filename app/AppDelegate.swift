@@ -205,10 +205,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
         // a draft outlives a close: the popover comes back at its step (roadmap 01 §3.8 rule 2)
         // (Share this Mac only while a code it made is still good: after Done it no longer comes back)
+        // (the + itself always opens on connecting; this reopening alone goes back to a code that waits)
         let d = store.draft
-        if (store.shareWaiting || d.step == .share && store.shareCodeValid ||
-                                d.alive && (d.step != .start && d.step != .share || !d.text.isEmpty)) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.store.openConnect() }
+        let sharing = store.shareWaiting || d.step == .share && store.shareCodeValid
+        if sharing || d.alive && (d.step != .start && d.step != .share || !d.text.isEmpty) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.store.openConnect(share: sharing) }
         }
     }
 

@@ -369,6 +369,7 @@ extension Store {
         guard t.count <= 400, t.count > n, t.prefix(n).lowercased() == ConnectInput.scheme else { return false }
         if busy || addProcess != nil { return false }  // an admin prompt or a pairing under way is not replaced
         let link = ConnectInput.scheme + String(t.dropFirst(n))
+        if draft.step == .share { shareDone() }  // a link is for connecting: Share this Mac steps back first
         let typed = draft.step == .start ? !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             : draft.step != .paired
         if draft.alive && typed && draft.text != link { return true }
@@ -378,11 +379,13 @@ extension Store {
         return true
     }
 
-    /// The + (and ⌘N): the popover, at the step the draft is at. `share` opens Share this Mac.
+    /// The + (and ⌘N): the popover, at the step the draft is at, but never at Share this Mac: that is the second
+    /// step, reached from the first (its row), so the + always opens on connecting another machine. `share` opens
+    /// Share this Mac (the popup reopening while a code it made is still good).
     func openConnect(share: Bool = false) {
         if !draft.alive { endAdd(); draft.reset() }
         known = MachineEntry.loadAll(machinesDir)
-        if share || draft.step == .share { showShare() }
+        if share { showShare() } else if draft.step == .share { shareDone() }
         connectShown = true
     }
 
@@ -415,6 +418,7 @@ extension Store {
     /// back there; anywhere else the attempt stops.
     func endAdd() {
         guard let p = addProcess else { return }
+        logConnect("add_cancel")
         if draft.step == .ask { try? addIn?.write(contentsOf: Data("\n".utf8)) } else { p.terminate() }
         try? addIn?.close()
         addProcess = nil; addIn = nil; addBuf = Data(); addResult = nil; addOpen = 0
@@ -528,7 +532,12 @@ extension Store {
         draft.error = nil; draft.errorCode = nil; draft.blocked = false
         draft.step = .connecting
         draft.started = Date()
-        do { try p.run() } catch { draft.step = draft.from; fail("", detail: "can't start the `oomph` command"); return }
+        logConnect("add_start", ["pairing": code != nil])
+        do { try p.run() } catch {
+            draft.step = draft.from; fail("", detail: "can't start the `oomph` command")
+            logConnect("add_end", ["ok": false, "error": "no_cli"])
+            return
+        }
         addProcess = p
         addIn = inp.fileHandleForWriting
         if let c = code { try? addIn?.write(contentsOf: Data((c + "\n").utf8)) }
@@ -537,6 +546,7 @@ extension Store {
 
     /// The identity question answered: "new", "replace:MID", or "" (cancel).
     func answerAsk(_ a: String) {
+        logConnect("answer", ["answer": a.isEmpty ? "cancel" : a.hasPrefix("replace:") ? "replace" : a])
         if a.isEmpty { closeConnect(discard: true); return }
         try? addIn?.write(contentsOf: Data((a + "\n").utf8))
         draft.step = .connecting
@@ -554,6 +564,7 @@ extension Store {
                 draft.askMid = mid
                 draft.askLabel = o.known?.v?.label?.v ?? mid
                 draft.step = .ask
+                logConnect("ask")
             } else {
                 addResult = o
             }
@@ -570,6 +581,12 @@ extension Store {
         let o = addResult ?? AddReply()
         addResult = nil
         guard draft.step == .connecting else { return }
+        var end: [String: Any] = ["ok": o.ok?.v == true, "error": o.error?.v ?? (o.ok?.v == true ? "" : "no_answer"),
+                                  "detail": o.detail?.v ?? "", "fast": o.fast?.v == true]
+        if let s = o.side?.v { end["side"] = s }
+        if let n = o.new?.v { end["new"] = n }
+        if let t = draft.started { end["elapsed_s"] = (Date().timeIntervalSince(t) * 10).rounded() / 10 }
+        logConnect("add_end", end)
         if o.ok?.v == true, let m = o.machine?.v, let mid = m.mid?.v {
             // a machine that is not a Mac (Linux over ssh) is watched from the terminal until 1.13: no tab yet
             let other = m.os?.v.map { $0 != "macos" } ?? false
@@ -622,24 +639,50 @@ extension Store {
         guard !renderMode, let port = NWEndpoint.Port(rawValue: UInt16(clamping: ConnectInput.port(draft.target))) else { return }
         let c = NWConnection(host: NWEndpoint.Host(draft.host), port: port, using: .tcp)
         let target = draft.target
+        // its verdict goes to connect.log once: denied, reachable, not denied (waiting or failed otherwise), none in 5 s
+        let verdict = ProbeVerdict()
+        func say(_ v: String) {
+            guard !verdict.said else { return }
+            verdict.said = true
+            ConnectLog.record(["ev": "probe", "host": ConnectInput.host(target), "port": Int(port.rawValue),
+                               "transport": "tls", "local_network": v])
+        }
         c.stateUpdateHandler = { [weak self] st in
             DispatchQueue.main.async {
                 guard let self else { c.cancel(); return }
                 switch st {
                 case .waiting, .failed:
-                    if c.currentPath?.unsatisfiedReason == .localNetworkDenied, self.draft.target == target {
+                    let denied = c.currentPath?.unsatisfiedReason == .localNetworkDenied
+                    say(denied ? "denied" : "not_denied")
+                    if denied, self.draft.target == target {
                         self.draft.blocked = true
                         self.fail("local_network_denied")
                     }
                     c.stateUpdateHandler = nil; c.cancel()
                 case .ready:
+                    say("reachable")
                     c.stateUpdateHandler = nil; c.cancel()
                 default: break
                 }
             }
         }
         c.start(queue: .main)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { c.cancel() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { say("no_verdict"); c.cancel() }
+    }
+
+    /// What the add flow did, in connect.log: the step, the other machine's host, port and transport (from the
+    /// target, never the text typed), and `more` (the outcome). Never in a render.
+    func logConnect(_ ev: String, _ more: [String: Any] = [:]) {
+        guard !renderMode else { return }
+        var f: [String: Any] = ["ev": ev, "step": draft.step.rawValue, "from": draft.from.rawValue]
+        let t = draft.target
+        if !t.isEmpty {
+            let ssh = ConnectInput.kind(t) == "ssh"
+            f["host"] = ConnectInput.host(t)
+            f["port"] = ssh ? Int(ConnectInput.sshParts(t).port) ?? 22 : ConnectInput.port(t)
+            f["transport"] = ssh ? "ssh" : "tls"
+        }
+        ConnectLog.record(f.merging(more) { $1 })
     }
 
     /// Pair (the code step): the code typed or from the link, bound to the key shown.
@@ -712,6 +755,9 @@ extension Store {
         shareError = nil
         sharePaired = nil
         busy = true
+        if case .on = a { shareSwitchPending = true } else if case .off = a { shareSwitchPending = false }
+        // connect.log: the action and how it ended, never what it printed (the code and its link)
+        if !renderMode { ConnectLog.record(["ev": "share_start", "action": a.name]) }
         // (a word of another shape is left out, as joining them into a command line did)
         let words = args.filter { w in w.range(of: #"^[a-z0-9-]+$"#, options: .regularExpression) != nil }
         DispatchQueue.global().async {
@@ -719,16 +765,27 @@ extension Store {
             let text = r.out ?? ""
             DispatchQueue.main.async {
                 self.busy = false
+                // the switch keeps the position it was flipped to until the status read after it says what is (at
+                // most 5 s): on success it would show the old one for a moment; at once when the action failed
+                if r.error != nil { self.shareSwitchPending = nil } else if self.shareSwitchPending != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if !self.busy { self.shareSwitchPending = nil } }
+                }
+                if !renderMode {
+                    ConnectLog.record(["ev": "share_end", "action": a.name, "ok": r.error == nil, "cancelled": r.cancelled,
+                                       "error": r.error ?? ""])
+                }
                 if let e = r.error {
                     if !r.cancelled { self.shareError = e }
                 } else if case .on = a, let c = Store.parseCode(text, before: before) {
-                    self.shareCode = c; self.shareWaiting = true; self.draft.touch()
+                    // (a code waits, and holds the panel, only while Share this Mac is still the step on screen;
+                    // left by Back or the + meanwhile, it is shown again when Share this Mac is)
+                    self.shareCode = c; self.shareWaiting = self.draft.step == .share; self.draft.touch()
                 } else if case .pair = a, let c = Store.parseCode(text, before: before) {
-                    self.shareCode = c; self.shareWaiting = true; self.draft.touch()
+                    self.shareCode = c; self.shareWaiting = self.draft.step == .share; self.draft.touch()
                 } else if case .off = a {
                     self.shareCode = nil; self.shareWaiting = false
                 }
-                self.refreshShare()
+                self.refreshShare { if !self.busy { self.shareSwitchPending = nil } }  // (not a newer flip's)
                 if self.popupOpen { self.connectShown = true }
                 self.pollShare()
             }
@@ -764,7 +821,14 @@ extension Store {
 
 extension ShareAction {
     var isRevoke: Bool { if case .revoke = self { return true } else { return false } }
+    /// The action's name in connect.log.
+    var name: String {
+        switch self { case .on: return "on"; case .off: return "off"; case .pair: return "pair"; case .revoke: return "revoke" }
+    }
 }
+
+/// The Local Network probe's verdict is logged once (its handler and its deadline both may say it).
+final class ProbeVerdict { var said = false }
 
 /// The + of roadmap 01 §3.1: on the hairline under the header (one machine) or at the end of the
 /// tab strip; it opens the connect popover, and Share this Mac is in it.
@@ -1158,11 +1222,20 @@ struct ShareView: View {
         let on = st?.shared == true
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Button { store.shareDone() } label: { Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold)) }
-                    .buttonStyle(.plain).help("Back")
+                // back to the first step (connecting another machine): Share this Mac is its second step
+                Button { store.shareDone() } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                        Text("Back").font(.system(size: 12))
+                    }
+                    .foregroundStyle(Color.accentColor).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("Back to connecting another machine")
                 Text("Share this Mac").font(.system(size: 13, weight: .semibold))
                 Spacer()
-                shareSwitch(on: on).disabled(gate != nil || store.busy)
+                // flipped: a spinner beside the switch until its action ends (the password prompt, then the CLI)
+                if store.shareSwitchPending != nil { ConnectSpinner().help("Waiting for the administrator prompt…") }
+                shareSwitch(on: store.shareSwitchPending ?? on).disabled(gate != nil || store.busy || store.shareSwitchPending != nil)
             }
             if gate == "activate" {
                 gateBox("Activate first. This Mac is not logging, so there is nothing to share yet.", "Activate") {
