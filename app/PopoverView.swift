@@ -990,7 +990,7 @@ struct PopoverView: View {
                                 ram: m.current?.ram_gb, axis: axis,
                                 reservations: m.reservations, stripHeight: sh,
                                 stripHead: sh > 0 ? MemoryChart.stripHeadHeight : 0,
-                                bands: bands, smallBand: smallBandHeight, highlight: rowHighlight,
+                                bands: bands, smallBand: smallBandHeight, highlight: rowHighlight, emptyBand: emptyBand,
                                 focus: sel.focus, rows: smallRows, rowHeight: smallRowHeight, cores: m.current?.cpu?.v?.n,
                                 floors: pool?.watch == true ? pool.flatMap { p in p.low_gb.map { (low: $0, crit: p.crit_gb ?? 0) } } : nil,
                                 netCap: nf.cap, netShare: nf.share, netLine: nf.line,
@@ -1000,8 +1000,11 @@ struct PopoverView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            // while the history loads, the room of the strip's first band is kept for a machine that has one, so the pane
+            // does not grow by it once loaded (a tab shown for the first time)
             .frame(height: chartHeight + smallRowsHeight + { (h: CGFloat) in h > 0 ? MemoryChart.stripGap + h
-                                                                + MemoryChart.stripHeadHeight : 0 }(stripHeight(stripBands)))
+                                                                + MemoryChart.stripHeadHeight : 0 }(
+                stripHeight(!m.historyLoaded && m.sharesLedger ? PopoverView.emptyStrip : stripBands)))
             .tourAnchor("plot")
             .zIndex(1)  // the hover tooltips may reach over what follows
         }
@@ -1015,8 +1018,8 @@ struct PopoverView: View {
                  lgRange: log10(store.allHistory ? 24 * 3600 : store.range), blend: renderBlend ?? (store.allHistory ? 1 : 0))
     }
 
-    /// The reservation strip under the chart: there once any agent reserved memory (14 days kept). With the
-    /// resources on, once any agent booked anything, a band per resource booked, whatever the focus.
+    /// The reservation strip under the chart: a band per resource booked in the 14 days kept, whatever the focus; on
+    /// a machine whose ledger is there to show (MachineStore.sharesLedger) one empty band when nothing was booked.
     func stripHeight(_ bands: [(kind: Resource, blocks: [ResBlock])]) -> CGFloat {
         // a band per resource booked (B3): the first 46 pt, each other one 12 (9 from level 2) and its gap
         bands.isEmpty ? 0 : 46 + CGFloat(bands.count - 1) * (smallBandHeight + MemoryChart.bandGap)
@@ -1025,10 +1028,18 @@ struct PopoverView: View {
     /// With the resources on: the strip's bands (02 §3.4.5, §3.7.6), each with its blocks: every resource booked in
     /// the 14 days, in tile order whatever the focus and the tiles shown (the owner's: the strip does not change as the
     /// charts do); the Disk band has every pool's. At the solo level only the first.
+    /// A ledger with nothing booked in the 14 days (another machine's that has never held a reservation, or this Mac's)
+    /// has the strip all the same, as one empty band at the first band's height that says "No reservations"
+    /// (`emptyBand`): a tab without a strip looked as if that machine did not share its ledger. A machine that does not
+    /// serve its ledger has none.
     var stripBands: [(kind: Resource, blocks: [ResBlock])] {
-        guard m.historyLoaded, !m.history.isEmpty || !m.isLocal, !m.reservations.isEmpty else { return [] }
+        guard m.historyLoaded, !m.history.isEmpty || !m.isLocal else { return [] }
+        guard !m.reservations.isEmpty else { return m.sharesLedger ? PopoverView.emptyStrip : [] }
         return store.compactLevel >= 4 ? m.stripSolo : m.stripAll    // (APP-B-2: made once a load, MachineStore.apply)
     }
+    static let emptyStrip: [(kind: Resource, blocks: [ResBlock])] = [(.memory, [])]
+    /// What the empty band says: nothing while another machine's ledger is still on its way (the list says "fetching…").
+    var emptyBand: String? { m.reservations.isEmpty ? (m.fetchingLedger ? "" : "No reservations") : nil }
 
     /// The big chart with its time labels: 140 pt and its axis, 118 at the tight level (§3.7.5).
     var chartHeight: CGFloat { store.compactLevel >= 3 ? 138 : 160 }
