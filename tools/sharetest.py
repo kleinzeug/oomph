@@ -1601,6 +1601,27 @@ def main():
         b.wait()
     check(quit_ok, "quit: the engine stops its links and leaves (%.1f s)" % (time.monotonic() - t0))
 
+    # order: the CLI, and the engine's command (what the app sends after a tab is dragged)
+    def tabs():
+        return [(e["mid"], e.get("order")) for e in sync.Book().pinned()]
+    before = tabs()
+    r = cli("remote", "order", "atlas")
+    after = tabs()
+    check(len(before) >= 2 and r.returncode == 0 and after[0][0] == atlas and
+          [m for m, _ in after[1:]] == [m for m, _ in before if m != atlas] and
+          [o for _, o in after] == list(range(1, len(after) + 1)),
+          "remote order atlas: atlas is the first tab, the others keep their order, numbered 1… again (%s)" % after)
+    bad = [cli("remote", "order", "atlas", "nowhere").returncode, cli("remote", "order", "atlas", "atlas").returncode,
+           cli("remote", "order").returncode]
+    check(bad == [1, 1, 2] and tabs() == after,
+          "remote order refuses an unknown name and a name twice, and wants one: nothing changes (%s)" % bad)
+    q = subprocess.Popen([PY, "-I", "-B", OOMPH, "remote", "sync", "--json"], stdin=subprocess.PIPE,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, **senv))
+    q.communicate((json.dumps({"cmd": "order", "ids": [m for m, _ in before]}) + "\n" + '{"cmd":"quit"}\n').encode(),
+                  timeout=30)
+    check(tabs() == [(m, i) for i, (m, _) in enumerate(before, 1)],
+          "the engine's order command puts the tabs back in the order it names (%s)" % tabs())
+
     # rename, remove
     r = cli("remote", "rename", "atlas", "Atlas box")
     row = [x for x in json.loads(cli("remote", "list", "--json").stdout)["machines"] if x["mid"] == atlas][0]

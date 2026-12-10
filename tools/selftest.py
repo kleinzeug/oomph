@@ -4586,6 +4586,12 @@ r = testkit.run_suite("connectvectors.py", "connect", timeout=60, forward=False)
 check(r.returncode == 0, "the popover reads links, codes and addresses as the CLI does (tools/connectvectors.py): %s"
       % ([x for x in r.stdout.splitlines() if "FAIL" in x] or r.stdout.strip().splitlines()[-1:] or [r.stderr[-300:]])[0])
 
+# a tab's link as `oomph top` judges it, and a link live when read never "Not connected" however long ago the read was;
+# the strip's drag (tools/vectors/tabs.json)
+r = testkit.run_suite("tabvectors.py", "tabs", timeout=60, forward=False)
+check(r.returncode == 0, "a tab's link and the strip's drag keep their rules and oomph top's verdict (tools/tabvectors.py): %s"
+      % ([x for x in r.stdout.splitlines() if "FAIL" in x] or r.stdout.strip().splitlines()[-1:] or [r.stderr[-300:]])[0])
+
 # a Linux tab (1.13.3, 03 §3.9): the app's words held to the gate and to the logger (tools/vectors/linux.json), and a
 # Linux machine mirrored through the real serve and sync as the app draws it: its os and measures, its quiet incidents
 # kept quiet, the account that asked on each lease (who · project)

@@ -69,6 +69,7 @@ oomph remote probe studio.local  # it doesn't connect? every address tried: TCP,
 oomph remote sync                 # follow them live in this terminal (the app does this while its popup is open)
 oomph remote sync --once          # catch every watched machine up once
 oomph remote rename studio Studio # the tab's name
+oomph remote order atlas studio   # the tabs' order (in the app: drag a tab; This Mac stays first)
 oomph remote remove studio        # stop watching (forget: also its history here and its pairing there)
 ```
 
@@ -102,6 +103,8 @@ The popup has a tab per machine added with `oomph remote add` or the **+**:
 
 - the header and everything below belong to the selected tab;
 - the menu-bar chip stays this Mac's;
+- drag a tab to move it (This Mac stays first); the order is kept in machines.json, so
+  `oomph top` shows it too;
 - the popup opens on the tab it was closed on, unless this Mac is critical, has an incident
   or its logger is silent.
 

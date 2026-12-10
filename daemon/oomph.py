@@ -70,6 +70,7 @@ other machines (read-only, Mac to Mac over TLS, or anything with `oomph` over ss
   oomph remote list [--json]        the machines this one watches, and how each link is
   oomph remote remove|forget NAME   stop watching (forget: also its history and pairing)
   oomph remote rename NAME LABEL    the tab's name
+  oomph remote order NAME …         the tabs' order (the app: drag a tab)
   oomph remote sync [--json]        keep the watched machines' mirrors live (what the app runs)
   oomph remote sync --once [NAME]   catch up once, then exit
   oomph serve --stdio               answer for this machine on stdin/stdout, read only (what ssh runs)

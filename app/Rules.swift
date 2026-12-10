@@ -1046,7 +1046,7 @@ enum LinuxTab {
 // MARK: - One machine
 
 /// A mirror's status.json: the state of the link to that machine (roadmap 01 §5.7).
-struct LinkStatus: Decodable {
+struct LinkStatus: Decodable, Equatable {
     var state: String?
     var was: String?
     var since: Double?
@@ -1062,6 +1062,84 @@ struct LinkStatus: Decodable {
     /// When the engine tries again after a failure (backoff, §6.2).
     var next_try: Double?
     var transport: String?
+
+    /// The same as `o` for everything a tab shows: a live link's heartbeat rewrites `updated` and `last_contact`
+    /// every 5 s and nothing else.
+    func shows(like o: LinkStatus?) -> Bool {
+        guard var o else { return false }
+        o.updated = updated; o.last_contact = last_contact
+        return o == self
+    }
+}
+
+/// A tab's link as the strip, the header and the chart judge it (roadmap 01 §3.2–§3.6, §4.4; `oomph top`'s is
+/// oomph_view.link_view): pure, held by tools/vectors/tabs.json. Live is what status.json said when it was read:
+/// live or catching up, rewritten (by the link's heartbeat, every 5 s) less than 10 s before that read, by a process
+/// that exists. How long ago the app read it never counts: while the popup is open every tab's status.json is read
+/// again every 2 s (MachineStore.pollLink). Up to 1.16.7 it was read only when the engine reported something, while
+/// the 10 s were measured to the moment of drawing, so a quiet machine (a sample every 30 s and nothing else to
+/// tell: a Linux server) turned "Not connected" between its samples on any redraw, and green again on a click.
+/// Not connected is said only after an attempt failed (offline), when a followed link went silent (the file older
+/// than 10 s when read, or its process gone), or when nothing follows it after an opening's grace and Connecting….
+enum LinkRule {
+    static let freshS = 10.0
+    enum Opening: String { case none, grace, connecting }
+    /// The tab's glyph: a dot (live; dimmed in the grace), a dotted circle, the orange triangle, the hand, a slashed circle.
+    enum Mark: String { case live, grace, connecting, attention, blocked, notConnected = "not_connected" }
+
+    struct Facts {
+        var status: LinkStatus?
+        /// When status.json was read (this Mac's clock).
+        var readAt: Double
+        /// Its pid exists (asked when drawn).
+        var pidAlive: Bool
+        var ssh: Bool
+        /// When the popup opened, and whether the link was live when it last closed (01 §3.6).
+        var openedAt: Double?
+        var openedLive: Bool
+        /// The app's own probe found macOS blocking it.
+        var probeDenied: Bool
+        var now: Double
+    }
+
+    static func live(_ f: Facts) -> Bool {
+        guard let s = f.status, s.state == "live" || s.state == "catching_up", let u = s.updated, (s.pid ?? 0) > 0
+        else { return false }
+        return f.readAt - u < freshS && f.pidAlive
+    }
+
+    /// Twice what the last connection took, at least 0.8 s and at most 3 s (ssh 1.5 s and 6 s).
+    static func grace(_ f: Facts) -> Double {
+        let ms: Double = f.status?.connect_ms ?? 0
+        return min(f.ssh ? 6 : 3, max(f.ssh ? 1.5 : 0.8, 2 * ms / 1000))
+    }
+    static func timeout(ssh: Bool) -> Double { ssh ? 20 : 8 }
+
+    /// The step of an opening: none once live, for a machine that was not live at the last close, and after a
+    /// definite failure or the timeout (the verdict).
+    static func opening(_ f: Facts) -> Opening {
+        guard f.openedLive, let t = f.openedAt, !live(f) else { return .none }
+        let s = f.status
+        if s?.state == "offline" || s?.state == "needs_attention" || s?.error == "local_network_denied" || f.probeDenied {
+            return .none
+        }
+        let age = f.now - t
+        return age < grace(f) ? .grace : age < timeout(ssh: f.ssh) ? .connecting : .none
+    }
+
+    static func mark(_ f: Facts) -> Mark {
+        let s = f.status
+        let state = s?.state == "idle" ? s?.was : s?.state
+        if state == "needs_attention" { return .attention }
+        let up = live(f)
+        if !up && (s?.error == "local_network_denied" || f.probeDenied) { return .blocked }
+        let step = opening(f)
+        if step == .grace { return .grace }
+        if step == .connecting || !up && (state == "connecting" || state == "catching_up") && s?.state != "idle" {
+            return .connecting
+        }
+        return up ? .live : .notConnected
+    }
 }
 
 /// A mirror's sync.json: the coverage map (`have`: stretches of the remote's time received whole,
@@ -1112,16 +1190,20 @@ struct MachineEntry: Decodable {
     var ram_gb: Double?
     var addrs: [String]?
     var last_connected: Double?
+    var added: Double?
 
     /// The systems the app can label (01 §4.3: a machine of another os is not drawn). Linux from 1.13.3, the
     /// Linux-tab gate (03 §3.9, ROADMAP's LG row): Kernel, the tile matrix, its kills and quiet incidents.
     static let labeled: Set<String> = ["macos", "linux"]
 
-    /// The pinned machines (tabs), in the order they were added; entries whose mirror name is not of
-    /// the fixed pattern are skipped, since that name becomes a path. Only systems the app can label (or a
-    /// machine not yet reached).
+    /// The pinned machines (tabs), in their `order` (they are added at the end; a drag or `oomph remote order`
+    /// moves them), then by when they were added, as `oomph top` and the engine sort them; entries whose mirror
+    /// name is not of the fixed pattern are skipped, since that name becomes a path. Only systems the app can
+    /// label (or a machine not yet reached).
     static func load(_ dir: String) -> [MachineEntry] {
-        loadAll(dir).filter { $0.pinned == true }.sorted { ($0.order ?? 0) < ($1.order ?? 0) }
+        loadAll(dir).filter { $0.pinned == true }.sorted {
+            ($0.order ?? 0, $0.added ?? 0) < ($1.order ?? 0, $1.added ?? 0)
+        }
     }
 
     /// Every machine this Mac knows (tabs and Recents), under the same rules as `load`.

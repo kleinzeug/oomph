@@ -39,8 +39,11 @@ final class MachineStore: ObservableObject {
     /// A Linux machine's quiet incidents (containers at their own limit, 03 §5.6), newest first: one folded grey
     /// row, never unseen, never on the tab's badge.
     @Published var quiet: [Incident] = []
-    /// A mirror's link, coverage and machine (nil for this Mac).
-    @Published var link: LinkStatus?
+    /// A mirror's link, coverage and machine (nil for this Mac). `link` is not published: refreshCurrent and
+    /// pollLink announce a change of it, and pollLink only one a tab would show (not the heartbeat's `updated`).
+    var link: LinkStatus?
+    /// When status.json was read into `link` (LinkRule: its freshness is judged at the read).
+    var linkReadAt: Double = 0
     @Published var sync: SyncState?
     @Published var info: MachineInfo?
 
@@ -71,14 +74,19 @@ final class MachineStore: ObservableObject {
     /// at the handshake (roadmap 01 §4.6).
     var now: Double { wallNow() + (isLocal ? 0 : sync?.offset_s ?? 0) }
 
-    /// A mirror is live while its engine says so and has rewritten status.json within the last 10 s
-    /// from a process that still exists; in every other case it is drawn stale, so a crashed engine
-    /// can never leave a pane looking live (roadmap 01 §4.4).
-    var linkLive: Bool {
-        guard let l = link, l.state == "live" || l.state == "catching_up", let u = l.updated, let pid = l.pid, pid > 0
-        else { return false }
-        return wallNow() - u < 10 && (noLiveness || kill(pid, 0) == 0 || errno == EPERM)
+    /// A mirror is live while its engine says so and had rewritten status.json within 10 s of when it was
+    /// last read (every 2 s while the popup is open), from a process that still exists; in every other case it
+    /// is drawn stale, so a crashed engine can never leave a pane looking live (roadmap 01 §4.4). LinkRule.
+    var linkLive: Bool { !isLocal && LinkRule.live(linkFacts) }
+    /// What the tab's link is judged from: status.json as read, the pid asked now, the opening.
+    var linkFacts: LinkRule.Facts {
+        let pid = link?.pid ?? 0
+        return LinkRule.Facts(status: link, readAt: linkReadAt,
+                              pidAlive: pid > 0 && (noLiveness || kill(pid, 0) == 0 || errno == EPERM), ssh: isSSH,
+                              openedAt: openedAt, openedLive: openedLive, probeDenied: probeDenied, now: wallNow())
     }
+    /// The tab's glyph (LinkRule.mark).
+    var linkMark: LinkRule.Mark { isLocal ? .live : LinkRule.mark(linkFacts) }
     /// Another machine that is not live: what claims to be now is drawn grey (roadmap 01 §3.5),
     /// except during the grace of an opening.
     var stale: Bool { !isLocal && !linkLive && !inGrace }
@@ -88,7 +96,7 @@ final class MachineStore: ObservableObject {
     /// reconnect (D8), so a machine that was fine is not called "Not connected" while it reconnects.
     var openedAt: Double?
     var openedLive = false
-    enum Opening { case none, grace, connecting }
+    typealias Opening = LinkRule.Opening
 
     func markOpened(at t: Double = wallNow()) {
         openedAt = t
@@ -107,22 +115,11 @@ final class MachineStore: ObservableObject {
     }
     var isSSH: Bool { (link?.transport ?? entry?.transport) == "ssh" }
     /// Twice what the last connection took, at least 0.8 s and at most 3 s (ssh 1.5 s and 6 s).
-    var grace: Double {
-        let ms: Double = link?.connect_ms ?? 0
-        let lo: Double = isSSH ? 1.5 : 0.8, hi: Double = isSSH ? 6 : 3
-        return min(hi, max(lo, 2 * ms / 1000))
-    }
-    var openTimeout: Double { isSSH ? 20 : 8 }
+    var grace: Double { LinkRule.grace(linkFacts) }
+    var openTimeout: Double { LinkRule.timeout(ssh: isSSH) }
     /// The step of this opening: none once live, for a machine that was not live at the last close,
     /// and after a definite failure or the timeout (the verdict).
-    var opening: Opening {
-        guard !isLocal, openedLive, let t = openedAt, !linkLive else { return .none }
-        if link?.state == "offline" || link?.state == "needs_attention" || link?.error == "local_network_denied" || probeDenied {
-            return .none
-        }
-        let age: Double = wallNow() - t
-        return age < grace ? .grace : age < openTimeout ? .connecting : .none
-    }
+    var opening: Opening { isLocal ? .none : LinkRule.opening(linkFacts) }
     var inGrace: Bool { opening == .grace }
     var connecting: Bool { opening == .connecting }
     /// Where this dashboard's knowledge of the machine ends: the end of a mirror's coverage.
@@ -227,10 +224,41 @@ final class MachineStore: ObservableObject {
         probe = nil
     }
 
+    private func readLink() -> LinkStatus? {
+        mirror.flatMap { m in
+            FileManager.default.contents(atPath: m + "/status.json").flatMap { try? decoder.decode(LinkStatus.self, from: $0) }
+        }
+    }
+
+    /// `probe`: an engine report or a change of the file (refreshCurrent, pollLink on a change), not a heartbeat's read.
+    private func setLink(_ l: LinkStatus?, probe: Bool = true) {
+        link = l
+        linkReadAt = wallNow()
+        if linkLive {
+            if probeDenied { probeDenied = false }   // (published: assigned only when it changes)
+        } else if probe && link?.state == "offline" && link?.fast == true {
+            probeLocalNetwork()
+        }
+    }
+
+    /// status.json read again (Store's 2 s timer while the popup is open): the link's heartbeat rewrites it every
+    /// 5 s without a word to the app, and a link that went silent says nothing either. The tab is drawn again only
+    /// when it would show something else: a change of state, error, attempt …, or a verdict that moved with the
+    /// clock or the pid (APP-A-3: a heartbeat redraws nothing).
+    func pollLink() {
+        guard mirror != nil else { return }
+        let was = (linkMark, linkLive)
+        let l = readLink()
+        let shown = l.map { $0.shows(like: link) } ?? (link == nil)
+        if !shown { objectWillChange.send() }
+        setLink(l, probe: !shown)
+        if shown && (linkMark, linkLive) != was { objectWillChange.send() }
+    }
+
     func refreshCurrent() {
         if let m = mirror {
-            link = FileManager.default.contents(atPath: m + "/status.json").flatMap { try? decoder.decode(LinkStatus.self, from: $0) }
-            if linkLive { probeDenied = false } else if link?.state == "offline" && link?.fast == true { probeLocalNetwork() }
+            objectWillChange.send()   // (`link` is not published)
+            setLink(readLink())
             info = FileManager.default.contents(atPath: m + "/machine.json").flatMap { try? decoder.decode(MachineInfo.self, from: $0) }
             sync = FileManager.default.contents(atPath: m + "/sync.json").flatMap { try? decoder.decode(SyncState.self, from: $0) }
         }

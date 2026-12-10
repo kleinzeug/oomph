@@ -229,6 +229,9 @@ struct Main {
         if let i = args.firstIndex(of: "--linux-vectors"), i + 1 < args.count {
             exit(MainActor.assumeIsolated { linuxVectors(args[i + 1]) })
         }
+        if let i = args.firstIndex(of: "--tab-vectors"), i + 1 < args.count {
+            exit(MainActor.assumeIsolated { tabVectors(args[i + 1]) })
+        }
         if let i = args.firstIndex(of: "--render-chip"), i + 1 < args.count {
             MainActor.assumeIsolated { renderChip(to: args[i + 1], dark: args.contains("--dark")) }
             return
