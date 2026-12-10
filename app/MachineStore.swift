@@ -226,10 +226,15 @@ final class MachineStore: ObservableObject {
         }
     }
 
-    private func setLink(_ l: LinkStatus?) {
+    /// `probe`: an engine report or a change of the file (refreshCurrent, pollLink on a change), not a heartbeat's read.
+    private func setLink(_ l: LinkStatus?, probe: Bool = true) {
         link = l
         linkReadAt = wallNow()
-        if linkLive { probeDenied = false } else if link?.state == "offline" && link?.fast == true { probeLocalNetwork() }
+        if linkLive {
+            if probeDenied { probeDenied = false }   // (published: assigned only when it changes)
+        } else if probe && link?.state == "offline" && link?.fast == true {
+            probeLocalNetwork()
+        }
     }
 
     /// status.json read again (Store's 2 s timer while the popup is open): the link's heartbeat rewrites it every
@@ -242,7 +247,7 @@ final class MachineStore: ObservableObject {
         let l = readLink()
         let shown = l.map { $0.shows(like: link) } ?? (link == nil)
         if !shown { objectWillChange.send() }
-        setLink(l)
+        setLink(l, probe: !shown)
         if shown && (linkMark, linkLive) != was { objectWillChange.send() }
     }
 
