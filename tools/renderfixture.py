@@ -68,7 +68,7 @@ ALL = ([("fx", ai, []) for ai in (
     "hoverlog:120", "hoverlog:300", "hoverlog:440", "rhover:420:30", "rhover:200:20:6h", "rhover:100:40:1h",
     "tour:1", "tour:2", "tour:3", "tour:4")]
     + [("fx", ai, ON) for ai in (
-        "", "tour:4", "add", "addhover", "addtype", "addssh", "pair", "pair:link", "addconnecting", "adderr:refused",
+        "", "tour:4", "add", "addhover", "nearby", "addtype", "addssh", "pair", "pair:link", "addconnecting", "adderr:refused",
         "adderr:local_network_denied", "ask", "paired", "paired:other", "share", "share:off", "share:update",
         "share:activate", "sharecode")]
     + [("remote", "", SEEN), ("remote", "log", SEEN), ("remote", "", ON + ["-selectedMachine", STUDIO])]

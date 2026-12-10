@@ -25,6 +25,10 @@ struct MemoryChart: View, Animatable {
     var bands: [(kind: Resource, blocks: [ResBlock])] = []
     var smallBand: CGFloat = 12
     var highlight: String? = nil
+    /// The strip is the one empty band of a ledger with nothing booked in the 14 days kept (PopoverView.stripBands),
+    /// and what it says: "No reservations", or nothing while another machine's ledger is on its way (its list says
+    /// "fetching…"). Nil: the bands are of bookings.
+    var emptyBand: String? = nil
     // With the resources on (roadmap 02 §3.7): the resource with the big chart, the small charts under it (in
     // tile order) and their height, and the scales the charts need from the current sample.
     var focus: Resource = .memory
@@ -562,7 +566,7 @@ struct MemoryChart: View, Animatable {
                     ctx.fill(Path(CGRect(x: l.x * W - 0.25, y: 0, width: 0.5, height: H)), with: .color(.primary.opacity(l.alpha)))
                 }
                 ctx.fill(Path(CGRect(x: 0, y: H - 0.5, width: W, height: 0.5)), with: .color(.primary.opacity(0.25)))
-                if tall {
+                if tall && emptyBand == nil {
                     var topLine = Path()
                     topLine.move(to: CGPoint(x: 0, y: H - usable)); topLine.addLine(to: CGPoint(x: W, y: H - usable))
                     ctx.stroke(topLine, with: .color(.primary.opacity(0.12)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 2]))
@@ -608,6 +612,11 @@ struct MemoryChart: View, Animatable {
                         }
                         n = n > 24 ? 24 : n - 3
                     }
+                }
+                if let empty = emptyBand {  // nothing booked at all: no scale, a quiet word
+                    ctx.draw(Text(empty).font(.system(size: 9)).foregroundColor(.secondary.opacity(0.7)),
+                             at: CGPoint(x: W / 2, y: H / 2), anchor: .center)
+                    return
                 }
                 guard tall else {  // a small band: its name in the gutter, nothing else
                     ctx.draw(Text(kind == .net ? "Net" : kind.name).font(.system(size: 8.5)).foregroundColor(.secondary),

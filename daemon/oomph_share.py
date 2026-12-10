@@ -1240,9 +1240,15 @@ def ensure_dirs(sh, uid, gid):
         os.close(dfd)
 
 
+BONJOUR = oomph.CMD  # the share's Bonjour service type, `_oomph._tcp` (the app's Discovery.swift browses for it)
+
+
 def share_plist(port):
     """The share service's LaunchDaemon: the installed launcher (ARCH-1) with the bytecode prefix of the install
-    (CLI-A-1), through the link every install swaps; oomph.py itself with no launcher (an install before 1.15.11)."""
+    (CLI-A-1), through the link every install swaps; oomph.py itself with no launcher (an install before 1.15.11).
+    launchd also advertises the listener over Bonjour as `_oomph._tcp` (launchd.plist(5): `Bonjour`, a string
+    is the service type without its `_` and `._tcp`), under the Mac's computer name and with no TXT record, so
+    a viewer's connect popover lists it; `share on`, `share reload` and install.sh rewrite this plist."""
     import plistlib
     lib = oomph.PATHS_HERE["libexec"]
     me = os.path.join(lib, oomph.CMD)
@@ -1252,7 +1258,7 @@ def share_plist(port):
         "Label": LABEL, "UserName": ROLE, "GroupName": ROLE,
         "ProgramArguments": [oomph.PY, "-I", "-B"] + flags +
                             [me if os.path.isfile(me) else os.path.join(lib, "oomph.py"), "serve", "--inetd"],
-        "Sockets": {"Listeners": {"SockServiceName": str(port)}},
+        "Sockets": {"Listeners": {"SockServiceName": str(port), "Bonjour": BONJOUR}},
         "inetdCompatibility": {"Wait": False, "Instances": 12},
         "StandardErrorPath": "/dev/null", "Nice": 5, "LowPriorityIO": True})
 
@@ -1354,7 +1360,7 @@ def share_status(sh):
             "ai": oomph.switched_on(cfg.get("ai")), "pairing": pairing, "clients": clients, "reading": reading,
             "more": s.get("more") if isinstance(s.get("more"), int) and 0 <= s["more"] <= 256 else 0,
             "unread": unread, "service": sh.test or sys.platform != "darwin" or os.path.exists(SHARE_PLIST),
-            "fp": _public_fp(sh), "host": local_name()}
+            "fp": _public_fp(sh), "host": local_name(), "hostname": clean(socket.gethostname(), 255)}
 
 
 def _too_wide(allow):
@@ -1424,8 +1430,9 @@ def print_status(st):
 
 
 def local_name():
-    """The name viewers on the same network reach this machine by: its host name's first label, .local."""
-    return socket.gethostname().split(".")[0] + ".local"
+    """The name viewers on the same network reach this machine by: its LocalHostName (oomph.host_label), .local.
+    Never the host name: a Mac without one set gets what DHCP hands out, which no viewer resolves (1.16.8)."""
+    return oomph.host_label() + ".local"
 
 
 def pair_link(code, port=PORT):

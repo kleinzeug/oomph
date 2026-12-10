@@ -1369,6 +1369,74 @@ def tls_wrap(sock):
     return tls, hashlib.sha256(der).digest()
 
 
+def probe(target):
+    """`oomph remote probe HOST[:PORT]` (1.16.8): every address a shared Mac's name resolves to, each tried on its
+    own: TCP, then the TLS handshake and the key it presents. Nothing of the protocol is sent, no code, no pairing
+    try is spent, nothing is kept; what a pairing that fails is debugged with, over ssh too."""
+    t = parse_target(target)
+    if t["transport"] != "tcp":
+        raise SyncError("bad_address", "probe takes HOST[:PORT] of a shared Mac (an ssh machine: ssh HOST oomph status)")
+    out = {"host": t["host"], "port": t["port"], "dns": None, "addresses": [], "viewer": oomph.host_label()}
+    try:
+        infos = socket.getaddrinfo(t["host"], t["port"], type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError) as e:
+        out["dns"] = "%s: no such host (%s)" % (net.clean(t["host"], 64), getattr(e, "strerror", None) or e)
+        return out
+    seen = set()
+    for fam, typ, proto, _, sa in infos:
+        if sa in seen or len(seen) >= 16:
+            continue
+        seen.add(sa)
+        row = {"addr": net.clean(sa[0], 64), "family": 6 if fam == socket.AF_INET6 else 4, "tcp": None, "tcp_ms": None,
+               "tls": None, "fp": None, "detail": None}
+        if fam == socket.AF_INET6 and len(sa) > 3 and sa[3]:
+            try:
+                row["scope"] = socket.if_indextoname(sa[3])
+            except OSError:
+                row["scope"] = sa[3]
+        s = socket.socket(fam, typ, proto)
+        s.settimeout(TCP_ADDR_S)
+        t0 = time.monotonic()
+        try:
+            s.connect(sa)
+        except ConnectionRefusedError:
+            row["tcp"] = "refused"
+        except socket.timeout:
+            row["tcp"] = "timeout"
+        except OSError as e:
+            row["tcp"], row["detail"] = "error", net.clean(str(e.strerror or e), 120)
+        else:
+            row["tcp"] = "ok"
+        row["tcp_ms"] = int((time.monotonic() - t0) * 1000)
+        if row["tcp"] != "ok":
+            s.close()
+        else:
+            try:
+                tls, fp = tls_wrap(s)
+                tls.close()
+                row["tls"], row["fp"] = "ok", "sha256:" + fp.hex()
+            except SyncError as err:
+                row["tls"], row["detail"] = err.code, net.clean(str(err.detail), 200)
+        out["addresses"].append(row)
+    return out
+
+
+def print_probe(r):
+    print("%s port %d, from %s" % (r["host"], r["port"], r["viewer"]))
+    if r["dns"]:
+        print("  name: %s" % r["dns"])
+        if r["host"].endswith(".local"):
+            print("  the name in a link is the other Mac's LocalHostName (System Settings › General › Sharing › "
+                  "Local hostname); oomph share status there shows the one it hands out")
+        return
+    for a in r["addresses"]:
+        where = "IPv%d %s%s" % (a["family"], a["addr"], "%" + str(a["scope"]) if a.get("scope") else "")
+        print("  %-48s tcp %-8s %5s ms   tls %s%s" % (where, a["tcp"], a["tcp_ms"], a["tls"] or "-",
+                                                   "  " + short_fp(a["fp"]) if a["fp"] else ""))
+        if a["detail"]:
+            print("  %48s %s" % ("", a["detail"]))
+
+
 def tls_auth(link, client, token, fp):
     """Authenticate on an open TLS link with a token issued at pairing, without sending it:
     HMAC(SHA-256("oomph-token-v1" ‖ token), "auth" ‖ cn ‖ sn ‖ the pinned certificate)."""
@@ -1867,6 +1935,11 @@ class Engine:
             self.idle_since = time.monotonic()
         elif cmd == "quit":
             self.quit = True
+        elif cmd == "order":   # the app's strip after a drag: its tabs, in their new places
+            try:
+                reorder(mids)
+            except SyncError as e:
+                self.emit({"ev": "failed", "cmd": cmd, "reason": e.code, "detail": e.detail})
         elif cmd in ("pin", "unpin", "rename", "forget"):
             mid = c.get("id")
             if not (isinstance(mid, str) and MID.fullmatch(mid)):
@@ -2146,6 +2219,28 @@ def edit(cmd, mid, new_label=None, unpair=True):
             shutil.rmtree(path, ignore_errors=True)
 
 
+def reorder(mids):
+    """The tabs' order (machines.json's `order`, under its lock): the machines named first, in that order, then
+    the other tabs as they were; the tabs numbered 1, 2, 3 … again, so no two share a place (a recent one keeps
+    its number). A name twice, or one that is not a tab, is refused. Returns the tabs in their new order."""
+    book = Book()
+    with book.locked():
+        tabs = book.pinned()
+        by = {e["mid"]: e for e in tabs}
+        if len(set(mids)) != len(mids):
+            raise SyncError("bad_address", "a machine is named twice")
+        for mid in mids:
+            if mid not in by:
+                e = book.get(mid)
+                raise SyncError("bad_address", "%s is not a tab: oomph remote add %s watches it again"
+                                % (net.clean(str(label(e)), 64), show_target(e)) if e else "no such machine")
+        seq = [by[m] for m in mids] + [e for e in tabs if e["mid"] not in mids]
+        for i, e in enumerate(seq, 1):
+            e["order"] = i
+        book.save()
+    return seq
+
+
 # ------------------------------------------------------------------ oomph remote …
 REMOTE_USAGE = """usage: oomph remote add HOST[:PORT] [--code CODE] [--name LABEL] [--as new|replace:MID] [--json]
                                   a shared Mac (the first time with the code `sudo oomph share pair` showed
@@ -2154,10 +2249,13 @@ REMOTE_USAGE = """usage: oomph remote add HOST[:PORT] [--code CODE] [--name LABE
                                   sync to the app; --ask with --json: a question as a line out, its answer in)
        oomph remote add USER@HOST | ssh://[USER@]HOST[:PORT] [--name LABEL]
                                   any machine with `oomph` installed, over your ssh (keys or an agent)
+       oomph remote probe HOST[:PORT] [--json]   each address of a shared Mac tried: TCP, TLS and its key
+                                  (no code sent, no try spent; a link's code is dropped, never sent)
        oomph remote list [--json]       the machines this account watches, and their links
        oomph remote remove NAME         stop watching it (it stays in the list as a recent one)
        oomph remote forget NAME         give up its pairing there, its history here and its entry
        oomph remote rename NAME LABEL   the tab's name
+       oomph remote order NAME …        the tabs' order: these first, in this order (This Mac stays first)
        oomph remote sync [--json]       keep the watched machines live until stopped (what the app runs)
        oomph remote sync --once [NAME]  catch every watched machine (or NAME) up once
        oomph remote sync --once --into DIR [-- COMMAND …]   mirror the machine whose `serve --stdio`
@@ -2203,7 +2301,7 @@ def add_machine(target, code=None, name=None, as_=None, ask=None, expect_fp=None
                                     "oomph remote add %s in a terminal (it asks), or with --code - (the code on "
                                     "standard input)" % (show_target(t), show_target(t)),
                                     fp=fp_hex, fp_short=short_fp(fp_hex), revoked=bool(known))
-                machine, client, token = tls_pair(link, fp, code, socket.gethostname().split(".")[0])
+                machine, client, token = tls_pair(link, fp, code, oomph.host_label())
         except SyncError as err:
             link.close()
             err.extra.setdefault("fp", fp_hex)  # the key it presented: a code step shows it (revoked, needs_code)
@@ -2343,6 +2441,8 @@ def print_list(rows):
         return
     for tabs in (True, False):
         group = [r for r in rows if r["pinned"] == tabs]
+        if tabs:   # in the tabs' order
+            group.sort(key=lambda r: (r.get("order") or 0, r.get("added") or 0))
         if not tabs and group:
             print("Recent (not watched):")
         for r in group:
@@ -2372,13 +2472,16 @@ def cmd_remote(args):
     if sub == "sync":
         return cmd_sync(rest)
     takes = {"add": (("--code", "--name", "--as", "--fp"), ("--json", "--no-mirror", "--ask"), 1), "list": ((), ("--json",), 0),
-             "remove": ((), (), 1), "forget": ((), (), 1), "rename": ((), (), 2)}
+             "remove": ((), (), 1), "forget": ((), (), 1), "rename": ((), (), 2), "probe": ((), ("--json",), 1),
+             "order": ((), (), MAX_MACHINES)}
     if sub not in takes:
         sys.stderr.write(REMOTE_USAGE + "\n")
         return 0 if sub in ("", "-h", "--help", "help") else 2
     try:
         o, pos = oomph._strict(rest, *takes[sub][:2], npos=takes[sub][2])
-        if len(pos) != takes[sub][2]:
+        if sub == "order" and not pos:
+            raise oomph.UsageError("order takes the tabs' names, in the order they go")
+        if len(pos) != takes[sub][2] and sub != "order":
             raise oomph.UsageError("%s takes %d argument%s" % (sub, takes[sub][2], "s" if takes[sub][2] > 1 else ""))
         if "--as" in o and not (o["--as"] == "new" or re.fullmatch(r"replace:" + MID.pattern, o["--as"])):
             raise oomph.UsageError("--as takes new or replace:MID")
@@ -2390,6 +2493,10 @@ def cmd_remote(args):
         return oomph._usage_error("remote " + sub, e, REMOTE_USAGE)
     target = pos[0] if sub == "add" else ""
     try:
+        if sub == "probe":
+            r = probe(pos[0][len("oomph://"):].split("@")[-1] if pos[0].startswith("oomph://") else pos[0])
+            print(json.dumps(r)) if "--json" in o else print_probe(r)
+            return 0 if r["addresses"] and any(a["tls"] == "ok" for a in r["addresses"]) else 3
         if sub == "add":
             target, linked = pos[0], None
             try:
@@ -2433,6 +2540,16 @@ def cmd_remote(args):
         if sub == "list":
             rows = list_rows(book)
             print(json.dumps({"machines": rows})) if "--json" in o else print_list(rows)
+            return 0
+        if sub == "order":
+            named = []
+            for n in pos:
+                e = book.find(n)
+                if not e:
+                    raise SyncError("bad_address", "no machine named %s: oomph remote list" % net.clean(n, 64))
+                named.append(e["mid"])
+            seq = reorder(named)
+            print("The tabs: This Mac, %s." % ", ".join(net.clean(str(label(e)), 64) for e in seq))
             return 0
         e = book.find(pos[0])
         if not e:

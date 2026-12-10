@@ -337,13 +337,12 @@ struct PopoverView: View {
 
     /// The line under the header becomes a strip of tabs once another machine is watched (roadmap 01
     /// §3.2): This Mac first, then each machine added with `oomph remote add`; » holds what does not
-    /// fit. The header and everything below the strip belong to the selected tab.
+    /// fit. The header and everything below the strip belong to the selected tab. A tab is dragged to another
+    /// place (TabStrip); » lists the others in the same order.
     var machineTabs: some View {
         let fit = store.fitTabs()
         return HStack(alignment: .bottom, spacing: 2) {
-            ForEach(fit.visible, id: \.self) { i in
-                MachineTab(store: store, index: i, m: store.machines[i])
-            }
+            TabStrip(store: store, visible: fit.visible)
             if !fit.hidden.isEmpty && renderMode {
                 Text("» \(fit.hidden.count)").font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .frame(height: 24).padding(.horizontal, 6)
@@ -990,7 +989,7 @@ struct PopoverView: View {
                                 ram: m.current?.ram_gb, axis: axis,
                                 reservations: m.reservations, stripHeight: sh,
                                 stripHead: sh > 0 ? MemoryChart.stripHeadHeight : 0,
-                                bands: bands, smallBand: smallBandHeight, highlight: rowHighlight,
+                                bands: bands, smallBand: smallBandHeight, highlight: rowHighlight, emptyBand: emptyBand,
                                 focus: sel.focus, rows: smallRows, rowHeight: smallRowHeight, cores: m.current?.cpu?.v?.n,
                                 floors: pool?.watch == true ? pool.flatMap { p in p.low_gb.map { (low: $0, crit: p.crit_gb ?? 0) } } : nil,
                                 netCap: nf.cap, netShare: nf.share, netLine: nf.line,
@@ -1000,8 +999,11 @@ struct PopoverView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            // while the history loads, the room of the strip's first band is kept for a machine that has one, so the pane
+            // does not grow by it once loaded (a tab shown for the first time)
             .frame(height: chartHeight + smallRowsHeight + { (h: CGFloat) in h > 0 ? MemoryChart.stripGap + h
-                                                                + MemoryChart.stripHeadHeight : 0 }(stripHeight(stripBands)))
+                                                                + MemoryChart.stripHeadHeight : 0 }(
+                stripHeight(!m.historyLoaded && m.sharesLedger ? PopoverView.emptyStrip : stripBands)))
             .tourAnchor("plot")
             .zIndex(1)  // the hover tooltips may reach over what follows
         }
@@ -1015,8 +1017,8 @@ struct PopoverView: View {
                  lgRange: log10(store.allHistory ? 24 * 3600 : store.range), blend: renderBlend ?? (store.allHistory ? 1 : 0))
     }
 
-    /// The reservation strip under the chart: there once any agent reserved memory (14 days kept). With the
-    /// resources on, once any agent booked anything, a band per resource booked, whatever the focus.
+    /// The reservation strip under the chart: a band per resource booked in the 14 days kept, whatever the focus; on
+    /// a machine whose ledger is there to show (MachineStore.sharesLedger) one empty band when nothing was booked.
     func stripHeight(_ bands: [(kind: Resource, blocks: [ResBlock])]) -> CGFloat {
         // a band per resource booked (B3): the first 46 pt, each other one 12 (9 from level 2) and its gap
         bands.isEmpty ? 0 : 46 + CGFloat(bands.count - 1) * (smallBandHeight + MemoryChart.bandGap)
@@ -1025,9 +1027,22 @@ struct PopoverView: View {
     /// With the resources on: the strip's bands (02 §3.4.5, §3.7.6), each with its blocks: every resource booked in
     /// the 14 days, in tile order whatever the focus and the tiles shown (the owner's: the strip does not change as the
     /// charts do); the Disk band has every pool's. At the solo level only the first.
+    /// A ledger with nothing booked in the 14 days (another machine's that has never held a reservation, or this Mac's)
+    /// has the strip all the same, as one empty band at the first band's height that says "No reservations"
+    /// (`emptyBand`): a tab without a strip looked as if that machine did not share its ledger. A machine that does not
+    /// serve its ledger has none.
     var stripBands: [(kind: Resource, blocks: [ResBlock])] {
-        guard m.historyLoaded, !m.history.isEmpty || !m.isLocal, !m.reservations.isEmpty else { return [] }
-        return store.compactLevel >= 4 ? m.stripSolo : m.stripAll    // (APP-B-2: made once a load, MachineStore.apply)
+        guard m.historyLoaded, !m.history.isEmpty || !m.isLocal else { return [] }
+        // (APP-B-2: made once a load, MachineStore.apply); none drawn (only leases that hold nothing a band shows)
+        // is the empty band too
+        let bands = store.compactLevel >= 4 ? m.stripSolo : m.stripAll
+        return bands.isEmpty && m.sharesLedger ? PopoverView.emptyStrip : bands
+    }
+    static let emptyStrip: [(kind: Resource, blocks: [ResBlock])] = [(.memory, [])]
+    /// What the empty band says: nothing while another machine's ledger is still on its way (the list says "fetching…"),
+    /// nor when the list has a lease the bands cannot draw.
+    var emptyBand: String? {
+        m.stripAll.isEmpty ? (m.reservations.isEmpty && !m.fetchingLedger ? "No reservations" : "") : nil
     }
 
     /// The big chart with its time labels: 140 pt and its axis, 118 at the tight level (§3.7.5).
@@ -1720,6 +1735,114 @@ struct PopoverView: View {
     }
 }
 
+/// The strip's visible tabs, which a drag puts in another order: This Mac stays first and takes no drag; while a
+/// tab is dragged over them a line shows where it would go (nothing where it would stay), and the drop moves it
+/// (Store.moveTab: the strip at once, machines.json's `order` through the engine). The hidden tabs keep their
+/// places in the order, so » lists them as before.
+struct TabStrip: View {
+    @ObservedObject var store: Store
+    let visible: [Int]
+    @State private var frames: [Int: CGRect] = [:]
+    /// The slot of `visible` the dragged tab would go before (`visible.count`: after the last).
+    @State private var slot: Int?
+
+    var body: some View {
+        if renderMode { tabs } else {
+            tabs.onDrop(of: [.plainText], delegate: TabDrop(store: store, visible: visible, frames: frames, slot: $slot))
+        }
+    }
+
+    var tabs: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(visible, id: \.self) { i in
+                let tab = MachineTab(store: store, index: i, m: store.machines[i])
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: TabFramesKey.self, value: [i: g.frame(in: .named("tabStrip"))])
+                    })
+                if i == 0 || renderMode {   // (a render can't draw a drag source: ImageRenderer's yellow)
+                    tab
+                } else {
+                    tab.onDrag {
+                        let mid = store.machines.indices.contains(i) ? store.machines[i].mid : ""
+                        store.tabDrag = mid
+                        return NSItemProvider(object: mid as NSString)
+                    }
+                }
+            }
+        }
+        .coordinateSpace(name: "tabStrip")
+        .onPreferenceChange(TabFramesKey.self) { frames = $0 }
+        .overlay(alignment: .topLeading) {
+            if let x = slotX {
+                RoundedRectangle(cornerRadius: 1).fill(Color.accentColor).frame(width: 2, height: 18)
+                    .offset(x: x - 1, y: 4).allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// Where the line goes: in the 2 pt between two tabs, or just after the last.
+    var slotX: CGFloat? {
+        guard let k = slot else { return nil }
+        if k < visible.count, let f = frames[visible[k]] { return f.minX - 1 }
+        if let last = visible.last, let f = frames[last] { return f.maxX + 1 }
+        return nil
+    }
+}
+
+struct TabFramesKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// The strip as a drop target for its own tabs (Store.tabDrag): the slot under the pointer, then the move.
+struct TabDrop: DropDelegate {
+    let store: Store
+    let visible: [Int]
+    let frames: [Int: CGRect]
+    @Binding var slot: Int?
+
+    /// The slot nearest the pointer: before the first tab whose middle is right of it, else after the last; never
+    /// before This Mac, and none beside the dragged tab itself (it would stay where it is).
+    static func slot(x: CGFloat, dragged: Int, visible: [Int], frames: [Int: CGRect]) -> Int? {
+        guard dragged > 0, let at = visible.firstIndex(of: dragged) else { return nil }
+        let k = max(1, visible.firstIndex { i in frames[i].map { x < $0.midX } ?? false } ?? visible.count)
+        return k == at || k == at + 1 ? nil : k
+    }
+
+    func dragged() -> Int? { store.tabDrag.flatMap { mid in store.machines.firstIndex { $0.mid == mid } } }
+
+    func validateDrop(info: DropInfo) -> Bool { dragged() != nil && info.hasItemsConforming(to: [.plainText]) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard let d = dragged() else { return DropProposal(operation: .forbidden) }
+        let k = TabDrop.slot(x: info.location.x, dragged: d, visible: visible, frames: frames)
+        if k != slot { slot = k }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { slot = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { slot = nil }
+        guard let k = slot, let mid = store.tabDrag, let p = info.itemProviders(for: [.plainText]).first else {
+            store.tabDrag = nil
+            return false
+        }
+        store.tabDrag = nil
+        // before the tab at that slot, or right after the last visible one (a hidden tab after it stays after it)
+        let before = k < visible.count ? visible[k] : (visible.last ?? 0) + 1
+        let store = self.store
+        // only the tab's own drag moves it (a text dragged in from elsewhere while one was left over says another)
+        _ = p.loadObject(ofClass: NSString.self) { s, _ in
+            let said = s as? String
+            DispatchQueue.main.async { if said == mid { store.moveTab(mid, before: before) } }
+        }
+        return true
+    }
+}
+
 /// One tab of the strip (roadmap 01 §3.2): the link's state as a glyph whose colour is the
 /// machine's pressure, its name, and a 16 pt slot at the end that holds its badge (a red ! for an
 /// open incident, an orange ring for an unseen one) or, under the pointer, the × that stops
@@ -1790,17 +1913,18 @@ struct MachineTab: View {
     /// A filled dot: live, coloured by pressure (grey while that machine's logger is silent); a
     /// dotted circle while connecting; a slashed circle when not connected; an orange triangle
     /// when waiting will not help (its key changed, access revoked, ssh can't sign in, too old).
+    /// Which of them is LinkRule.mark's (tools/vectors/tabs.json).
     @ViewBuilder func glyph(_ m: MachineStore) -> some View {
-        let state = m.link?.state == "idle" ? m.link?.was : m.link?.state
-        if !m.isLocal && (state == "needs_attention") {
+        switch m.linkMark {
+        case .attention:
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(.orange)
-        } else if m.blocked {
+        case .blocked:
             Image(systemName: "hand.raised.fill").font(.system(size: 9)).foregroundStyle(.orange)
-        } else if !m.isLocal && (m.connecting || m.stale && (state == "connecting" || state == "catching_up") && m.link?.state != "idle") {
+        case .connecting:
             Image(systemName: "circle.dotted").font(.system(size: 9)).foregroundStyle(.secondary)
-        } else if !m.isLocal && m.stale {
+        case .notConnected:
             Image(systemName: "circle.slash").font(.system(size: 10)).foregroundStyle(.secondary)
-        } else {
+        case .live, .grace:
             let p = Pressure(rawValue: m.current?.pressure ?? 0) ?? .unknown
             let reporting = m.isLocal ? m.daemonRunning : m.inGrace || (m.current.map { m.now - $0.t < 3 * ($0.daemon?.interval ?? 30) + 15 } ?? false)
             Circle().fill(reporting ? p.color : Color.gray).frame(width: 7, height: 7).opacity(m.inGrace ? 0.6 : 1)

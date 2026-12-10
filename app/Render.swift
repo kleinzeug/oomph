@@ -133,8 +133,8 @@ func renderChip(to path: String, dark: Bool) {
 }
 
 /// The + and its popover in a render (roadmap 01 §3.13), with `-machinesUI YES`: `--ai add`, `addhover`,
-/// `addtype[:TEXT]`, `addssh[:TARGET]`, `pair[:link]`, `link[:URL]`, `addconnecting`, `adderr:CODE`, `ask`, `paired[:other]`,
-/// `share[:off|update|activate]`, `sharecode`. Recents come from OOMPH_MACHINES_DIR; everything else here
+/// `nearby`, `addtype[:TEXT]`, `addssh[:TARGET]`, `pair[:link]`, `link[:URL]`, `addconnecting`, `adderr:CODE`, `ask`, `paired[:other]`,
+/// `share[:off|update|activate]`, `sharepending`, `sharecode`. Recents come from OOMPH_MACHINES_DIR; everything else here
 /// is invented. `--ai tour:4` is the tour's Machines step.
 @MainActor
 func renderConnect(_ store: Store, _ ai: String) {
@@ -156,6 +156,10 @@ func renderConnect(_ store: Store, _ ai: String) {
     switch what {
     case "add", "addhover":
         renderRowHover = what == "addhover"
+    case "nearby":  // "On this network": Macs found through Bonjour (render-01 is a Recents entry of the fixture)
+        Discovery.rendered = [NearbyMac(name: "Mac Studio", host: "Mac-Studio-2.local", port: 7000),
+                              NearbyMac(name: "render-01", host: "render-01.local", port: 6674),
+                              NearbyMac(name: "Sam’s MacBook Pro", host: "Sams-MacBook-Pro.local", port: 6674)]
     case "addtype":
         d.text = arg.isEmpty ? "stu" : arg
     case "addssh":
@@ -181,6 +185,13 @@ func renderConnect(_ store: Store, _ ai: String) {
         if arg == "off" || arg == "update" || arg == "activate" { share.on = false; share.clients = []; share.reading = [] }
         store.share = share
         renderShareGate = arg == "update" || arg == "activate" ? arg : ""
+    case "sharepending":  // the switch just flipped on: its spinner while the administrator prompt comes
+        d.step = .share
+        share.on = false; share.clients = []; share.reading = []
+        store.share = share
+        store.shareSwitchPending = true
+        store.busy = true
+        renderShareGate = ""
     case "sharecode":
         d.step = .share
         share.pairing = .init(active: true, expires: now + 581, left: 5)

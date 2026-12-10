@@ -593,6 +593,11 @@ def main():
     check([sync.backoff(i, 1.0) for i in range(9)] == [1, 2, 4, 8, 15, 30, 60, 60, 60] and
           all(0.8 * 60 <= sync.backoff(9) <= 1.2 * 60 for _ in range(50)), "backoff: 1 2 4 8 15 30 60 s, ±20 %")
 
+    if sys.platform == "darwin":
+        lh = subprocess.run(["/usr/sbin/scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip()
+        check(lh and net.local_name() == lh + ".local",
+              "a link's host is the Mac's LocalHostName.local, never its host name (which DHCP may set to anything): "
+              "%s" % net.local_name())
     # ---------------------------------------------------------------- the peer gate (table-driven)
     import ipaddress
     I = net.Iface  # noqa: E741
@@ -682,6 +687,34 @@ def main():
     check(len(calls) == 2, "the network cache answers the same interface, address and prefix, and never another (%d lookups)" % len(calls))
     real = net.interfaces()
     check(real is not None and any(str(i.addr) == "127.0.0.1" for i in real), "the interface table reads (getifaddrs)")
+
+    # ---------------------------------------------------------------- the LaunchDaemon advertises itself (Bonjour)
+    # launchd's own `Bonjour` key (no child of ours, no TXT record): the type `_oomph._tcp`, the one the app browses
+    # for (app/Discovery.swift) and declares (Info.plist's NSBonjourServices). share on, share reload and install.sh
+    # write the plist through install_service, so an existing share gets the key on its next one of them.
+    import plistlib
+    sockets = plistlib.loads(share_mod.share_plist(7001))["Sockets"]
+    written, ran = [], []
+    saved = share_mod._write_root_file, share_mod._run, share_mod.warm_service
+    share_mod._write_root_file = lambda d, name, data, mode, owner: written.append((os.path.join(d, name), data, mode, owner))
+    share_mod._run = lambda argv, timeout=30: ran.append(argv) or subprocess.CompletedProcess(
+        argv, 1 if argv[:2] == ["/bin/launchctl", "print"] else 0, "", "")
+    share_mod.warm_service = lambda port, wait=0: True
+    try:
+        share_mod.install_service(7001)
+    finally:
+        share_mod._write_root_file, share_mod._run, share_mod.warm_service = saved
+    with open(os.path.join(ROOT, "app", "Info.plist"), "rb") as f:
+        bonjour_types = plistlib.load(f).get("NSBonjourServices")
+    with open(os.path.join(ROOT, "app", "Discovery.swift")) as f:
+        browsed = '"_%s._tcp"' % share_mod.BONJOUR in f.read()
+    check(sockets == {"Listeners": {"SockServiceName": "7001", "Bonjour": "oomph"}} and
+          [(w[0], plistlib.loads(w[1])["Sockets"], w[2], w[3]) for w in written] == [(net.SHARE_PLIST, sockets, 0o644, 0)] and
+          ["/bin/launchctl", "bootstrap", "system", net.SHARE_PLIST] in ran and
+          bonjour_types == ["_oomph._tcp"] and browsed,
+          "the share's LaunchDaemon advertises its port over Bonjour as _oomph._tcp (launchd's key, no TXT), "
+          "install_service (share on, share reload) writes it, and the app browses for and declares that type "
+          "(%s; %s; %s)" % (sockets, bonjour_types, browsed))
 
     # ---------------------------------------------------------------- pairing, structurally (in process)
     net.PAUSE_S = 0.0
@@ -1059,6 +1092,15 @@ def main():
     probe.close()
     check(fresh, "… and serves each connection in a fresh `serve --inetd`, as launchd does (a bare fork reads the "
                  "time zone file at every localtime() on macOS)")
+    r = cli("remote", "probe", "127.0.0.1:%d" % srv.port, "--json")
+    pr = json.loads(r.stdout or "{}")
+    rows = pr.get("addresses") or [{}]
+    check(r.returncode == 0 and len(rows) == 1 and rows[0].get("tcp") == "ok" and rows[0].get("tls") == "ok" and
+          rows[0].get("fp") == "sha256:" + net.ShareDir(share).fp().hex(),
+          "remote probe: each address tried, TCP and TLS, with the key it presents (%s)" % rows)
+    r = cli("remote", "probe", "oomph://K7QF-2M9X-D4TR@no-such-machine.invalid")
+    check(r.returncode == 3 and "no such host" in r.stdout and "K7QF" not in r.stdout + r.stderr,
+          "remote probe: a name nobody resolves says so; a link's code is dropped, never shown or sent")
 
     def slow_service(delay):
         """A listener whose one connection is closed `delay` s after it came (None: kept open)."""
@@ -1558,6 +1600,27 @@ def main():
         b.kill()
         b.wait()
     check(quit_ok, "quit: the engine stops its links and leaves (%.1f s)" % (time.monotonic() - t0))
+
+    # order: the CLI, and the engine's command (what the app sends after a tab is dragged)
+    def tabs():
+        return [(e["mid"], e.get("order")) for e in sync.Book().pinned()]
+    before = tabs()
+    r = cli("remote", "order", "atlas")
+    after = tabs()
+    check(len(before) >= 2 and r.returncode == 0 and after[0][0] == atlas and
+          [m for m, _ in after[1:]] == [m for m, _ in before if m != atlas] and
+          [o for _, o in after] == list(range(1, len(after) + 1)),
+          "remote order atlas: atlas is the first tab, the others keep their order, numbered 1… again (%s)" % after)
+    bad = [cli("remote", "order", "atlas", "nowhere").returncode, cli("remote", "order", "atlas", "atlas").returncode,
+           cli("remote", "order").returncode]
+    check(bad == [1, 1, 2] and tabs() == after,
+          "remote order refuses an unknown name and a name twice, and wants one: nothing changes (%s)" % bad)
+    q = subprocess.Popen([PY, "-I", "-B", OOMPH, "remote", "sync", "--json"], stdin=subprocess.PIPE,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, **senv))
+    q.communicate((json.dumps({"cmd": "order", "ids": [m for m, _ in before]}) + "\n" + '{"cmd":"quit"}\n').encode(),
+                  timeout=30)
+    check(tabs() == [(m, i) for i, (m, _) in enumerate(before, 1)],
+          "the engine's order command puts the tabs back in the order it names (%s)" % tabs())
 
     # rename, remove
     r = cli("remote", "rename", "atlas", "Atlas box")

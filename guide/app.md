@@ -105,7 +105,8 @@ What agents reserve ([agents.md](agents.md)) shows under the chart:
 - **Bookings:** a block chart with a band per reserved resource (memory, cores, disk space,
   the line), each on its own scale: the big chart's first and tall, the others thin. A block
   is one reservation, its height the amount, stacked when they overlap and hatched while
-  queued. It is aligned with the chart in every span.
+  queued. It is aligned with the chart in every span. A machine whose ledger holds no
+  booking from the last 14 days shows one empty band: "No reservations".
 - **Every reservation wears its agent's colour.** All reservations of one Claude session
   share one colour from a palette of six.
 - Hovering a block or a row outlines that reservation in every band.

@@ -3,3 +3,4 @@
 oomph couldn't run for %d s while the %s was awake — the system is starved for memory  # the root logger's stall event names the logger process (a program); root's code never uses the brand
 Address, name or oomph:// link  # the connect popover's placeholder names the pairing link's URL scheme, an identifier
 <%d>oomph: %s  # a journal line: the syslog priority systemd reads, then the command's message prefix
+(?i)oomph://[^@/\n]{0,80}@  # connect.log's redaction: a pattern for the pairing link's URL scheme, an identifier

@@ -111,6 +111,9 @@ app/Model.swift, Rules.swift      what the logs say and the rules over them (Fou
 app/MachineStore.swift, Store.swift   a machine's files and the app's state
 app/Tiles.swift, TimeAxis.swift, MemoryChart.swift, Palette.swift   the tiles, the time axis, the chart, the colours
 app/PopoverView.swift, Connect.swift, AppDelegate.swift   the popup, connecting and sharing, the menu-bar shell
+app/Discovery.swift               the Macs that share on this network (Bonjour), listed in the connect popover
+app/PopupFrame.swift              the popup panel's frame under the icon and its animation (pure)
+app/ConnectLog.swift              connect.log: connecting, pairing and sharing as they went, redacted (Foundation only)
 app/Upgrade.swift                 the upgrade's swap: signing kept, the watchdog and rollback, `oomph upgrade install`
 app/Render.swift, Vectors.swift   the renders and the vector harness the tools drive
 app/Info.plist
@@ -142,6 +145,8 @@ tools/ledgercompat.py             the ledger code of a frozen older release run 
 tools/sharetest.py                sharing this Mac: the share service, pairing and the peer gate (also as root on CI)
 tools/gputest.py, reporttest.py   GPU reservations; another machine's reports drawn here
 tools/connectvectors.py, linuxvectors.py   the connect popover's and a Linux tab's words, held to the app's
+tools/popupframetest.swift        app/PopupFrame.swift on its own: the top stays put, only the bottom edge moves
+tools/tabvectors.py               a tab's link (as `oomph top` judges it) and the strip's drag, held to the app's
 tools/testkit.py, vectorkit.py, fixtureplat.py   what the tests share: checks, vector files, a stand-in Mac backend
 tools/version.sh                  the version, from `git describe`
 tools/social-preview.html         the website's social preview, rendered to docs/social-preview.jpg by render-card.swift

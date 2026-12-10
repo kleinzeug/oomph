@@ -65,11 +65,18 @@ oomph remote add 'oomph://K7QF-2M9X-D4TR@studio.local'   # or the link: code and
                                   # then on the command line, where ps shows it; the address alone asks for it)
 oomph remote add sam@atlas        # or over ssh: nothing to set up there but oomph
 oomph remote list                 # the machines watched, and how each link is
+oomph remote probe studio.local  # it doesn't connect? every address tried: TCP, TLS and the key (no code sent)
 oomph remote sync                 # follow them live in this terminal (the app does this while its popup is open)
 oomph remote sync --once          # catch every watched machine up once
 oomph remote rename studio Studio # the tab's name
+oomph remote order atlas studio   # the tabs' order (in the app: drag a tab; This Mac stays first)
 oomph remote remove studio        # stop watching (forget: also its history here and its pairing there)
 ```
+
+A link names the other Mac by its local hostname (System Settings › General › Sharing ›
+Local hostname), the name Bonjour answers for, not by its host name, which a Mac without one
+set takes from the router and nobody else can resolve. `oomph share status` there shows the
+name it hands out.
 
 Under the hood, `oomph serve --stdio` answers for a machine on its standard streams (read
 only; what ssh runs), and `oomph remote sync --once [--into DIR] -- COMMAND` mirrors the
@@ -96,6 +103,8 @@ The popup has a tab per machine added with `oomph remote add` or the **+**:
 
 - the header and everything below belong to the selected tab;
 - the menu-bar chip stays this Mac's;
+- drag a tab to move it (This Mac stays first); the order is kept in machines.json, so
+  `oomph top` shows it too;
 - the popup opens on the tab it was closed on, unless this Mac is critical, has an incident
   or its logger is silent.
 
@@ -105,6 +114,11 @@ opens a popover:
 - type an address, a name or `user@host`, or paste the link *Share this Mac* shows
   (`oomph://K7QF-2M9X-D4TR@studio.local`);
 - **Recents** brings back a machine paired before with one click (the trash forgets it);
+- **On this network** lists the Macs nearby that share (found through Bonjour while the
+  popover is open, never in the background); a click goes straight to the code step for it,
+  and a Mac paired here already is marked *paired*. A sharing Mac announces itself on every
+  network it is on, by its computer name, but only the networks sharing was turned on for get
+  through, and only with a code;
 - a pasted link only fills in the code step: nothing is sent until **Pair**, and the pairing
   proof itself makes sure no machine in between can pair;
 - a typed address is reached first, and the code step shows the key the other machine
