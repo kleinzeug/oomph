@@ -1354,7 +1354,7 @@ def share_status(sh):
             "ai": oomph.switched_on(cfg.get("ai")), "pairing": pairing, "clients": clients, "reading": reading,
             "more": s.get("more") if isinstance(s.get("more"), int) and 0 <= s["more"] <= 256 else 0,
             "unread": unread, "service": sh.test or sys.platform != "darwin" or os.path.exists(SHARE_PLIST),
-            "fp": _public_fp(sh), "host": local_name()}
+            "fp": _public_fp(sh), "host": local_name(), "hostname": clean(socket.gethostname(), 255)}
 
 
 def _too_wide(allow):
@@ -1424,8 +1424,9 @@ def print_status(st):
 
 
 def local_name():
-    """The name viewers on the same network reach this machine by: its host name's first label, .local."""
-    return socket.gethostname().split(".")[0] + ".local"
+    """The name viewers on the same network reach this machine by: its LocalHostName (oomph.host_label), .local.
+    Never the host name: a Mac without one set gets what DHCP hands out, which no viewer resolves (1.16.8)."""
+    return oomph.host_label() + ".local"
 
 
 def pair_link(code, port=PORT):

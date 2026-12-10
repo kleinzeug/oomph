@@ -114,6 +114,24 @@ def version_of_describe(d):
     return d[1:] if d.startswith("v") else "0.0.0-g" + d
 
 
+@functools.lru_cache(maxsize=1)
+def host_label():
+    """This machine's name on the local network, without .local: a Mac's LocalHostName (the name Bonjour answers
+    for, piMac-Studio), else the host name's first label. A Mac's host name is whatever DHCP or reverse DNS handed
+    it when none is set (a FRITZ!Box gave one 3cdf9f5f-faef-….fritz.box), which nobody can resolve as .local."""
+    if sys.platform == "darwin":
+        try:
+            r = subprocess.run(["/usr/sbin/scutil", "--get", "LocalHostName"], capture_output=True, text=True,
+                               timeout=3, stdin=subprocess.DEVNULL)
+            n = r.stdout.strip()
+            if r.returncode == 0 and re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", n):
+                return n
+        except (OSError, subprocess.SubprocessError):
+            pass
+    import socket
+    return socket.gethostname().split(".")[0]
+
+
 def py_flags():
     """The interpreter flags this process was started with that a child of ours must get too (CLI-A-1): -S, and the
     bytecode prefix an installed entry point names on its command line. Never a path of its own: the bundle, a checkout

@@ -8,7 +8,6 @@ import json
 import math
 import os
 import re
-import socket
 import struct
 import sys
 import time
@@ -634,7 +633,7 @@ def ledger_figures(st, s):
 
 
 def host_name():
-    n = socket.gethostname().split(".")[0]
+    n = oomph.host_label()
     return n or "this Mac"
 
 

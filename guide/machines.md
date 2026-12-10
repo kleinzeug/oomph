@@ -65,11 +65,17 @@ oomph remote add 'oomph://K7QF-2M9X-D4TR@studio.local'   # or the link: code and
                                   # then on the command line, where ps shows it; the address alone asks for it)
 oomph remote add sam@atlas        # or over ssh: nothing to set up there but oomph
 oomph remote list                 # the machines watched, and how each link is
+oomph remote probe studio.local  # it doesn't connect? every address tried: TCP, TLS and the key (no code sent)
 oomph remote sync                 # follow them live in this terminal (the app does this while its popup is open)
 oomph remote sync --once          # catch every watched machine up once
 oomph remote rename studio Studio # the tab's name
 oomph remote remove studio        # stop watching (forget: also its history here and its pairing there)
 ```
+
+A link names the other Mac by its local hostname (System Settings › General › Sharing ›
+Local hostname), the name Bonjour answers for, not by its host name, which a Mac without one
+set takes from the router and nobody else can resolve. `oomph share status` there shows the
+name it hands out.
 
 Under the hood, `oomph serve --stdio` answers for a machine on its standard streams (read
 only; what ssh runs), and `oomph remote sync --once [--into DIR] -- COMMAND` mirrors the

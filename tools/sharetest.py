@@ -593,6 +593,11 @@ def main():
     check([sync.backoff(i, 1.0) for i in range(9)] == [1, 2, 4, 8, 15, 30, 60, 60, 60] and
           all(0.8 * 60 <= sync.backoff(9) <= 1.2 * 60 for _ in range(50)), "backoff: 1 2 4 8 15 30 60 s, ±20 %")
 
+    if sys.platform == "darwin":
+        lh = subprocess.run(["/usr/sbin/scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip()
+        check(lh and net.local_name() == lh + ".local",
+              "a link's host is the Mac's LocalHostName.local, never its host name (which DHCP may set to anything): "
+              "%s" % net.local_name())
     # ---------------------------------------------------------------- the peer gate (table-driven)
     import ipaddress
     I = net.Iface  # noqa: E741
@@ -1059,6 +1064,15 @@ def main():
     probe.close()
     check(fresh, "… and serves each connection in a fresh `serve --inetd`, as launchd does (a bare fork reads the "
                  "time zone file at every localtime() on macOS)")
+    r = cli("remote", "probe", "127.0.0.1:%d" % srv.port, "--json")
+    pr = json.loads(r.stdout or "{}")
+    rows = pr.get("addresses") or [{}]
+    check(r.returncode == 0 and len(rows) == 1 and rows[0].get("tcp") == "ok" and rows[0].get("tls") == "ok" and
+          rows[0].get("fp") == "sha256:" + net.ShareDir(share).fp().hex(),
+          "remote probe: each address tried, TCP and TLS, with the key it presents (%s)" % rows)
+    r = cli("remote", "probe", "oomph://K7QF-2M9X-D4TR@no-such-machine.invalid")
+    check(r.returncode == 3 and "no such host" in r.stdout and "K7QF" not in r.stdout + r.stderr,
+          "remote probe: a name nobody resolves says so; a link's code is dropped, never shown or sent")
 
     def slow_service(delay):
         """A listener whose one connection is closed `delay` s after it came (None: kept open)."""
