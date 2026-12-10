@@ -1034,12 +1034,17 @@ struct PopoverView: View {
     /// serve its ledger has none.
     var stripBands: [(kind: Resource, blocks: [ResBlock])] {
         guard m.historyLoaded, !m.history.isEmpty || !m.isLocal else { return [] }
-        guard !m.reservations.isEmpty else { return m.sharesLedger ? PopoverView.emptyStrip : [] }
-        return store.compactLevel >= 4 ? m.stripSolo : m.stripAll    // (APP-B-2: made once a load, MachineStore.apply)
+        // (APP-B-2: made once a load, MachineStore.apply); none drawn (only leases that hold nothing a band shows)
+        // is the empty band too
+        let bands = store.compactLevel >= 4 ? m.stripSolo : m.stripAll
+        return bands.isEmpty && m.sharesLedger ? PopoverView.emptyStrip : bands
     }
     static let emptyStrip: [(kind: Resource, blocks: [ResBlock])] = [(.memory, [])]
-    /// What the empty band says: nothing while another machine's ledger is still on its way (the list says "fetching…").
-    var emptyBand: String? { m.reservations.isEmpty ? (m.fetchingLedger ? "" : "No reservations") : nil }
+    /// What the empty band says: nothing while another machine's ledger is still on its way (the list says "fetching…"),
+    /// nor when the list has a lease the bands cannot draw.
+    var emptyBand: String? {
+        m.stripAll.isEmpty ? (m.reservations.isEmpty && !m.fetchingLedger ? "No reservations" : "") : nil
+    }
 
     /// The big chart with its time labels: 140 pt and its axis, 118 at the tight level (§3.7.5).
     var chartHeight: CGFloat { store.compactLevel >= 3 ? 138 : 160 }
