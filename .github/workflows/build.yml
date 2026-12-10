@@ -223,7 +223,7 @@ jobs:
           test -s "$RUNNER_TEMP/tabs-reopen.png"
           # the + and its popover (1.10.2), also switched off for users: Recents, the code step, Share this Mac
           /usr/bin/python3 -I -B tools/mirrorfixture.py "$RUNNER_TEMP/rfx" recents
-          for st in add pair:link sharecode tour:4; do
+          for st in add nearby pair:link sharecode tour:4; do
             OOMPH_MACHINES_DIR="$RUNNER_TEMP/rfx/machines" "$RUNNER_TEMP/dist/oomph.app/Contents/MacOS/oomph" \
               --render-popup "$RUNNER_TEMP/plus-${st%%:*}.png" --ai "$st" -aiOn NO -machinesUI YES
             test -s "$RUNNER_TEMP/plus-${st%%:*}.png"

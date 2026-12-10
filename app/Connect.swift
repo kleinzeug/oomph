@@ -953,7 +953,7 @@ struct ConnectView: View {
                 let rows = VStack(alignment: .leading, spacing: 0) { ForEach(recents, id: \.mid) { recentRow($0) } }
                 if recents.count > 5 && !renderMode { ScrollView { rows }.frame(height: 5 * 38) } else { rows }
             }
-            Divider()
+            NearbyMacs(store: store, draft: draft)  // "On this network" (Discovery.swift), then the divider
             Button { store.showShare() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(.secondary).frame(width: 18)

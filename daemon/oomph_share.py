@@ -1240,9 +1240,15 @@ def ensure_dirs(sh, uid, gid):
         os.close(dfd)
 
 
+BONJOUR = oomph.CMD  # the share's Bonjour service type, `_oomph._tcp` (the app's Discovery.swift browses for it)
+
+
 def share_plist(port):
     """The share service's LaunchDaemon: the installed launcher (ARCH-1) with the bytecode prefix of the install
-    (CLI-A-1), through the link every install swaps; oomph.py itself with no launcher (an install before 1.15.11)."""
+    (CLI-A-1), through the link every install swaps; oomph.py itself with no launcher (an install before 1.15.11).
+    launchd also advertises the listener over Bonjour as `_oomph._tcp` (launchd.plist(5): `Bonjour`, a string
+    is the service type without its `_` and `._tcp`), under the Mac's computer name and with no TXT record, so
+    a viewer's connect popover lists it; `share on`, `share reload` and install.sh rewrite this plist."""
     import plistlib
     lib = oomph.PATHS_HERE["libexec"]
     me = os.path.join(lib, oomph.CMD)
@@ -1252,7 +1258,7 @@ def share_plist(port):
         "Label": LABEL, "UserName": ROLE, "GroupName": ROLE,
         "ProgramArguments": [oomph.PY, "-I", "-B"] + flags +
                             [me if os.path.isfile(me) else os.path.join(lib, "oomph.py"), "serve", "--inetd"],
-        "Sockets": {"Listeners": {"SockServiceName": str(port)}},
+        "Sockets": {"Listeners": {"SockServiceName": str(port), "Bonjour": BONJOUR}},
         "inetdCompatibility": {"Wait": False, "Instances": 12},
         "StandardErrorPath": "/dev/null", "Nice": 5, "LowPriorityIO": True})
 

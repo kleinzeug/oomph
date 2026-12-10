@@ -683,6 +683,34 @@ def main():
     real = net.interfaces()
     check(real is not None and any(str(i.addr) == "127.0.0.1" for i in real), "the interface table reads (getifaddrs)")
 
+    # ---------------------------------------------------------------- the LaunchDaemon advertises itself (Bonjour)
+    # launchd's own `Bonjour` key (no child of ours, no TXT record): the type `_oomph._tcp`, the one the app browses
+    # for (app/Discovery.swift) and declares (Info.plist's NSBonjourServices). share on, share reload and install.sh
+    # write the plist through install_service, so an existing share gets the key on its next one of them.
+    import plistlib
+    sockets = plistlib.loads(share_mod.share_plist(7001))["Sockets"]
+    written, ran = [], []
+    saved = share_mod._write_root_file, share_mod._run, share_mod.warm_service
+    share_mod._write_root_file = lambda d, name, data, mode, owner: written.append((os.path.join(d, name), data, mode, owner))
+    share_mod._run = lambda argv, timeout=30: ran.append(argv) or subprocess.CompletedProcess(
+        argv, 1 if argv[:2] == ["/bin/launchctl", "print"] else 0, "", "")
+    share_mod.warm_service = lambda port, wait=0: True
+    try:
+        share_mod.install_service(7001)
+    finally:
+        share_mod._write_root_file, share_mod._run, share_mod.warm_service = saved
+    with open(os.path.join(ROOT, "app", "Info.plist"), "rb") as f:
+        bonjour_types = plistlib.load(f).get("NSBonjourServices")
+    with open(os.path.join(ROOT, "app", "Discovery.swift")) as f:
+        browsed = '"_%s._tcp"' % share_mod.BONJOUR in f.read()
+    check(sockets == {"Listeners": {"SockServiceName": "7001", "Bonjour": "oomph"}} and
+          [(w[0], plistlib.loads(w[1])["Sockets"], w[2], w[3]) for w in written] == [(net.SHARE_PLIST, sockets, 0o644, 0)] and
+          ["/bin/launchctl", "bootstrap", "system", net.SHARE_PLIST] in ran and
+          bonjour_types == ["_oomph._tcp"] and browsed,
+          "the share's LaunchDaemon advertises its port over Bonjour as _oomph._tcp (launchd's key, no TXT), "
+          "install_service (share on, share reload) writes it, and the app browses for and declares that type "
+          "(%s; %s; %s)" % (sockets, bonjour_types, browsed))
+
     # ---------------------------------------------------------------- pairing, structurally (in process)
     net.PAUSE_S = 0.0
     rd = net.RunDir(os.path.join(tmp, "rd"))

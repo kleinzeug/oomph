@@ -111,6 +111,7 @@ app/Model.swift, Rules.swift      what the logs say and the rules over them (Fou
 app/MachineStore.swift, Store.swift   a machine's files and the app's state
 app/Tiles.swift, TimeAxis.swift, MemoryChart.swift, Palette.swift   the tiles, the time axis, the chart, the colours
 app/PopoverView.swift, Connect.swift, AppDelegate.swift   the popup, connecting and sharing, the menu-bar shell
+app/Discovery.swift               the Macs that share on this network (Bonjour), listed in the connect popover
 app/Upgrade.swift                 the upgrade's swap: signing kept, the watchdog and rollback, `oomph upgrade install`
 app/Render.swift, Vectors.swift   the renders and the vector harness the tools drive
 app/Info.plist

@@ -105,6 +105,11 @@ opens a popover:
 - type an address, a name or `user@host`, or paste the link *Share this Mac* shows
   (`oomph://K7QF-2M9X-D4TR@studio.local`);
 - **Recents** brings back a machine paired before with one click (the trash forgets it);
+- **On this network** lists the Macs nearby that share (found through Bonjour while the
+  popover is open, never in the background); a click goes straight to the code step for it,
+  and a Mac paired here already is marked *paired*. A sharing Mac announces itself on every
+  network it is on, by its computer name, but only the networks sharing was turned on for get
+  through, and only with a code;
 - a pasted link only fills in the code step: nothing is sent until **Pair**, and the pairing
   proof itself makes sure no machine in between can pair;
 - a typed address is reached first, and the code step shows the key the other machine
