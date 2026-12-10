@@ -5,7 +5,8 @@ does the connecting (daemon/oomph_sync.py) and to fixed words.
 tools/vectors/connect.json holds inputs and the expected answers: what a pasted pairing link names
 (target and code), how a typed code reads, which way a text goes (link, ssh, a shared Mac), the
 command the SSH step shows, the host a target names, completion over known machines, how long ago
-a machine was connected, and the popover's message for each answer of `oomph remote add --json`.
+a machine was connected, the popover's message for each answer of `oomph remote add --json`, and what
+connect.log keeps of a text (no pairing code in any shape oomph_net.norm_code reads, no link's code).
 The expected answers are the app's: `oomph --connect-vectors FILE` runs its own functions over the
 inputs. The link, code and kind answers must be the CLI's as well (oomph_sync.parse_link,
 oomph_net.norm_code, oomph_sync.parse_target), so the popover never offers what the CLI refuses; and the host
@@ -32,7 +33,8 @@ import vectorkit  # noqa: E402
 import oomph_net as net  # noqa: E402
 import oomph_sync as sync  # noqa: E402
 
-GROUPS = ("link", "code", "kind", "ssh_command", "host", "matches", "ago", "message", "message_shown", "note", "add_reply")
+GROUPS = ("link", "code", "kind", "ssh_command", "host", "matches", "ago", "message", "message_shown", "note", "add_reply",
+          "log_redact")
 CLI_GROUPS = ("link", "code", "kind", "host", "message", "add_reply")   # message, host: PARITY-3 (one table)
 # the lines of `oomph remote add --json --ask` the app reads (APP-B-6: AddReply), and fields of another shape
 FP = "sha256:" + "ab" * 32
@@ -80,7 +82,8 @@ def cases():
     return {"link": [{"s": s} for s in links], "code": [{"s": s} for s in codes], "kind": [{"s": s} for s in kinds],
             "ssh_command": [{"s": s} for s in ssh], "host": [{"s": s} for s in hosts], "matches": matches, "ago": ago,
             "message": message, "message_shown": [dict(code=c, target=t, detail=d, side=None, v=v) for c, t, d, v in SHOWN],
-            "note": [{"s": s, "v": v} for s, v in NOTES], "add_reply": [{"line": r} for r in ADD_REPLIES]}
+            "note": [{"s": s, "v": v} for s, v in NOTES], "add_reply": [{"line": r} for r in ADD_REPLIES],
+            "log_redact": [{"s": s, "keep": k} for s, k in REDACT]}
 
 
 # the error box with words from elsewhere in it (ConnectInput.message, then noteText; 1.14.1): a typed or pasted target,
@@ -105,6 +108,55 @@ NOTES = [("Forget {}? Its history on this Mac is deleted.", "studio"),
          ("Paired with {}.", "<https://evil.example>"),
          ("{} reports it.", "fe80::1%en0"),
          ("{} reports it.", "mailto:a@b.c")]
+
+
+# connect.log's redaction (app/ConnectLog.swift): a text, and the words of it that must survive (a host, an error)
+REDACT = [("oomph://K7QF-2M9X-D4TR@studio.local:6674", ["@studio.local:6674"]),
+          ("OOMPH://k7qf2m9xd4tr@10.0.4.23/", ["@10.0.4.23"]),
+          ("oomph://K7QF 2M9X D4TR@mini", ["@mini"]),
+          ("oomph://K7QF-2M9X-D4TR", []),
+          ("K7QF2M9XD4TR", []), ("k7qf-2m9x-d4tr", []), ("K7QF 2M9X D4TR", []), ("O1IL-2M9X-D4TR", []),
+          ("K7QF--2M9X  D4TR", []), ("K7 QF 2M 9X D4 TR", []),
+          ("code K7QF-2M9X-D4TR expired", [" expired"]), ("the pairing code K7QF-2M9X-D4TR expired", ["the pairing "]),
+          ("pair_failed: K7QF2M9XD4TR@studio", ["pair_failed: ", "@studio"]),
+          ("bad code (K7QF-2M9X-D4TR)", ["bad code ("]),
+          ("ÄK7QF2M9XD4TRÄ", ["Ä"]),
+          ("studio.local", ["studio.local"]), ("sams-macbook-pro.local", ["sams-macbook-pro.local"]),
+          ("192.168.1.20:6674", ["192.168.1.20:6674"]), ("fe80::1%en0", ["fe80::1%en0"]),
+          ("no answer from studio.local within 8 s", ["no answer from studio.local within 8 s"]),
+          ("K7QF2M9XD4TU", ["K7QF2M9XD4TU"]), ("K7QF2M9XD4T", ["K7QF2M9XD4T"]), ("XK7QF2M9XD4TR", ["XK7QF2M9XD4TR"]),
+          ("", [])]
+
+
+def code_shaped(s):
+    """The parts of `s` the CLI would read as a pairing code (oomph_net.norm_code) in the shapes connect.log takes
+    out: whole runs of letters and digits, alone or joined by dashes, or by whitespace between groups of at most four;
+    and a link's code."""
+    import re
+    if re.search(r"(?i)oomph://(?!…@)[^@/\n]{1,80}@", s):
+        return ["a link's code"]
+    runs = [(m.start(), m.end()) for m in re.finditer(r"[A-Za-z0-9]+", s)]
+    found = []
+    for a in range(len(runs)):
+        spaced = False
+        for b in range(a, len(runs)):
+            gap = s[runs[b - 1][1]:runs[b][0]] if b > a else ""
+            if not re.fullmatch(r"[-\s]*", gap):
+                break
+            spaced = spaced or bool(re.search(r"\s", gap))
+            w = s[runs[a][0]:runs[b][1]]
+            if net.norm_code(w) and not (spaced and any(e - st > 4 for st, e in runs[a:b + 1])):
+                found.append(w)
+    return found
+
+
+def redact_rules(v):
+    """What connect.log keeps of each text holds no code and keeps the words it must. A list of failures."""
+    cases_, answers = v["inputs"].get("log_redact") or [], v["expected"].get("log_redact") or []
+    if len(cases_) != len(answers) or not cases_:
+        return ["log_redact: answers for every case"]
+    return ["log_redact %r: %r" % (c["s"], a) for c, a in zip(cases_, answers)
+            if not isinstance(a, str) or code_shaped(a) or any(k not in a for k in c["keep"])]
 
 
 def note_rules(v):
@@ -182,12 +234,12 @@ def main(argv):
         got = app_answers(binary, v["inputs"])
         if got is None:
             return 2
-        bad = note_rules({"inputs": v["inputs"], "expected": got})
+        bad = note_rules({"inputs": v["inputs"], "expected": got}) + redact_rules({"inputs": v["inputs"], "expected": got})
         for b in bad:
             print("FAIL  the app, " + b)
         return 1 if compare(got, v["expected"], GROUPS, "the app") or bad else 0
     v = json.load(open(FILE))
-    bad = note_rules(v) + vectorkit.drifted(v["inputs"], cases(), GROUPS)
+    bad = note_rules(v) + redact_rules(v) + vectorkit.drifted(v["inputs"], cases(), GROUPS)
     for b in bad:
         print("FAIL  the file, " + b)
     return 1 if compare(cli_answers(v["inputs"]), v["expected"], CLI_GROUPS, "the CLI") or bad else 0
