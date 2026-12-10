@@ -765,7 +765,11 @@ extension Store {
             let text = r.out ?? ""
             DispatchQueue.main.async {
                 self.busy = false
-                self.shareSwitchPending = nil
+                // the switch keeps the position it was flipped to until the status read after it says what is (at
+                // most 5 s): on success it would show the old one for a moment; at once when the action failed
+                if r.error != nil { self.shareSwitchPending = nil } else if self.shareSwitchPending != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if !self.busy { self.shareSwitchPending = nil } }
+                }
                 if !renderMode {
                     ConnectLog.record(["ev": "share_end", "action": a.name, "ok": r.error == nil, "cancelled": r.cancelled,
                                        "error": r.error ?? ""])
@@ -773,13 +777,15 @@ extension Store {
                 if let e = r.error {
                     if !r.cancelled { self.shareError = e }
                 } else if case .on = a, let c = Store.parseCode(text, before: before) {
-                    self.shareCode = c; self.shareWaiting = true; self.draft.touch()
+                    // (a code waits, and holds the panel, only while Share this Mac is still the step on screen;
+                    // left by Back or the + meanwhile, it is shown again when Share this Mac is)
+                    self.shareCode = c; self.shareWaiting = self.draft.step == .share; self.draft.touch()
                 } else if case .pair = a, let c = Store.parseCode(text, before: before) {
-                    self.shareCode = c; self.shareWaiting = true; self.draft.touch()
+                    self.shareCode = c; self.shareWaiting = self.draft.step == .share; self.draft.touch()
                 } else if case .off = a {
                     self.shareCode = nil; self.shareWaiting = false
                 }
-                self.refreshShare()
+                self.refreshShare { if !self.busy { self.shareSwitchPending = nil } }  // (not a newer flip's)
                 if self.popupOpen { self.connectShown = true }
                 self.pollShare()
             }

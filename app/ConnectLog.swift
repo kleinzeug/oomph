@@ -20,9 +20,11 @@ enum ConnectLog {
 
     /// `s` with anything that could be a pairing code taken out: a link's `oomph://CODE@` becomes `oomph://…@`, and
     /// any 12 letters and digits that read as a code (normCode: any case, O, I and L for 0 and 1) become `…`: whole
-    /// runs of letters and digits, alone or joined by dashes, or by spaces between groups of at most four (as a code
-    /// is printed, typed or read out). It errs on the side of taking out: a 12-letter word goes too; only words
-    /// longer than four joined by spaces ("no answer from") stay. tools/connectvectors.py holds it to that.
+    /// runs of letters and digits, alone or joined by dashes, or joined by spaces where they hold a digit or are
+    /// groups of at most four. It errs on the side of taking out (a 12-letter word goes too); only words without a
+    /// digit, one of them longer than four, joined by spaces ("no answer from") stay, which a code holds once in
+    /// some 4000 (no digit in 12 characters) and only when typed with spaces in uneven groups.
+    /// tools/connectvectors.py holds it to that.
     static func redact(_ s: String) -> String {
         let t = s.replacingOccurrences(of: #"(?i)oomph://[^@/\n]{0,80}@"#, with: "oomph://…@", options: .regularExpression)
         let c = Array(t)
@@ -47,8 +49,10 @@ enum ConnectLog {
                     if gap.contains(where: { $0.isWhitespace }) { spaced = true }
                 }
                 n += runs[b].count
-                if n > 12 || spaced && runs[a...b].contains(where: { $0.count > 4 }) { break }
+                if n > 12 { break }
                 guard n == 12 else { continue }
+                if spaced, runs[a...b].contains(where: { $0.count > 4 }),
+                   !c[runs[a].lowerBound..<runs[b].upperBound].contains(where: { $0.isNumber }) { break }
                 let span = runs[a].lowerBound..<runs[b].upperBound
                 if c[span].allSatisfy({ !alnum($0) || codeChars.contains(Character($0.uppercased())) }) {
                     for k in span { cut[k] = true }
@@ -63,11 +67,15 @@ enum ConnectLog {
         return out
     }
 
-    /// The line for `fields` at `t`: JSON, keys sorted, every string in it redacted (nested ones too), the time first
-    /// as `time` (ISO 8601, local offset). Nil when `fields` can't be JSON.
+    /// At most this many characters of one string (a server's own words in a detail): a line stays small.
+    static let maxString = 1000
+
+    /// The line for `fields` at `t`: JSON, keys sorted, every string in it redacted (nested ones too) and cut to
+    /// maxString (redacted again after the cut, which could make a code of a longer run), the time as `time`
+    /// (ISO 8601, local offset). Nil when `fields` can't be JSON.
     static func line(_ fields: [String: Any], at t: Date) -> String? {
         func clean(_ v: Any) -> Any {
-            if let s = v as? String { return redact(s) }
+            if let s = v as? String { return redact(String(redact(s).prefix(maxString))) }
             if let d = v as? [String: Any] { return d.mapValues(clean) }
             if let a = v as? [Any] { return a.map(clean) }
             return v

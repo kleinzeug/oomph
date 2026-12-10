@@ -330,10 +330,14 @@
    "sams-macbook-pro.local",
    "192.168.1.20:6674",
    "fe80::1%en0",
-   "no answer from studio.local within 8 s",
+   "no answer from studio.local",
+   "no answer from studio.… s",
    "K7QF2M9XD4TU",
    "K7QF2M9XD4T",
    "XK7QF2M9XD4TR",
+   "…",
+   "…",
+   "{\"code\": \"…\", \"link\": \"oomph://…@studio.local\", \"expires\": 1796900600}",
    ""
   ],
   "matches": [
@@ -864,7 +868,13 @@
    },
    {
     "keep": [
-     "no answer from studio.local within 8 s"
+     "no answer from studio.local"
+    ],
+    "s": "no answer from studio.local"
+   },
+   {
+    "keep": [
+     "no answer from studio."
     ],
     "s": "no answer from studio.local within 8 s"
    },
@@ -885,6 +895,22 @@
      "XK7QF2M9XD4TR"
     ],
     "s": "XK7QF2M9XD4TR"
+   },
+   {
+    "keep": [],
+    "s": "K7QF2M 9XD4TR"
+   },
+   {
+    "keep": [],
+    "s": "K7QF2M9X D4TR"
+   },
+   {
+    "keep": [
+     "\"code\": \"",
+     "\"link\": \"oomph://…@studio.local\"",
+     "\"expires\": 1796900600"
+    ],
+    "s": "{\"code\": \"K7QF-2M9X-D4TR\", \"link\": \"oomph://K7QF-2M9X-D4TR@studio.local\", \"expires\": 1796900600}"
    },
    {
     "keep": [],

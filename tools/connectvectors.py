@@ -123,15 +123,20 @@ REDACT = [("oomph://K7QF-2M9X-D4TR@studio.local:6674", ["@studio.local:6674"]),
           ("ÄK7QF2M9XD4TRÄ", ["Ä"]),
           ("studio.local", ["studio.local"]), ("sams-macbook-pro.local", ["sams-macbook-pro.local"]),
           ("192.168.1.20:6674", ["192.168.1.20:6674"]), ("fe80::1%en0", ["fe80::1%en0"]),
-          ("no answer from studio.local within 8 s", ["no answer from studio.local within 8 s"]),
+          ("no answer from studio.local", ["no answer from studio.local"]),
+          ("no answer from studio.local within 8 s", ["no answer from studio."]),  # a digit: it errs on taking out
           ("K7QF2M9XD4TU", ["K7QF2M9XD4TU"]), ("K7QF2M9XD4T", ["K7QF2M9XD4T"]), ("XK7QF2M9XD4TR", ["XK7QF2M9XD4TR"]),
+          ("K7QF2M 9XD4TR", []), ("K7QF2M9X D4TR", []),
+          ('{"code": "K7QF-2M9X-D4TR", "link": "oomph://K7QF-2M9X-D4TR@studio.local", "expires": 1796900600}',
+           ['"code": "', '"link": "oomph://…@studio.local"', '"expires": 1796900600']),
           ("", [])]
 
 
 def code_shaped(s):
     """The parts of `s` the CLI would read as a pairing code (oomph_net.norm_code) in the shapes connect.log takes
-    out: whole runs of letters and digits, alone or joined by dashes, or by whitespace between groups of at most four;
-    and a link's code."""
+    out: whole runs of letters and digits, alone or joined by dashes, or joined by whitespace where they hold a digit
+    or are groups of at most four (only digit-free words, one longer than four, joined by spaces stay); and a link's
+    code."""
     import re
     if re.search(r"(?i)oomph://(?!…@)[^@/\n]{1,80}@", s):
         return ["a link's code"]
@@ -145,7 +150,8 @@ def code_shaped(s):
                 break
             spaced = spaced or bool(re.search(r"\s", gap))
             w = s[runs[a][0]:runs[b][1]]
-            if net.norm_code(w) and not (spaced and any(e - st > 4 for st, e in runs[a:b + 1])):
+            if net.norm_code(w) and not (spaced and any(e - st > 4 for st, e in runs[a:b + 1]) and
+                                         not re.search(r"[0-9]", w)):
                 found.append(w)
     return found
 
