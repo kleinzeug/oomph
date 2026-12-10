@@ -13,6 +13,26 @@ three commits later builds `1.5.0-3-g<sha>`, and uncommitted changes add `-dirty
 minors refuse loudly instead of guessing. Install the same minor on every machine you use
 together.
 
+## 1.16.7
+
+No format change.
+
+- **An upgrade that doesn't start is undone.** The old app waits until the new one says it's
+  up. If it quits, or says nothing for a minute, the old app puts itself back, skips that
+  version and says what happened. This protects upgrades *from* 1.16.7 on; the upgrade to
+  1.16.7 itself still runs the old way.
+- **The new build is checked before anything is replaced:** its signature, the commit it was
+  built from, and that it starts far enough to answer `--version`. A release whose
+  `build-app.sh` doesn't declare the upgrade contract is refused instead of being run.
+- The swap waits while an AI report, a password prompt or a pairing is under way.
+- An app signed with a developer certificate stays signed with it across upgrades, so the AI
+  token isn't asked for again (`./build-app.sh` takes `CODESIGN_IDENTITY`, or `auto`).
+- `oomph upgrade install [--wait] [--force]` asks the running app to upgrade itself (over ssh
+  too), and `oomph upgrade status` shows how the last upgrade went.
+- The upgrade's files live in `~/Library/Application Support/oomph/upgrade.noindex` (moved
+  there once), out of Spotlight, and staged or replaced copies are taken out of LaunchServices,
+  so Open With never offers a stale oomph. `CFBundleVersion` is the commit count.
+
 ## 1.16.6
 
 No format change.

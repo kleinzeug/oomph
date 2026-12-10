@@ -114,8 +114,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             },
         ]
 
-        // Relaunched by an upgrade: show the popup and go straight on to the logger update.
+        store.onStepDown = { [weak self] down in
+            guard let self else { return }
+            if down { self.close() }
+            self.item.isVisible = !down  // one icon while the new copy starts; back after a rollback, with the drawer
+            if !down && !self.isShown { self.toggle() }
+        }
+        // `oomph upgrade install`: a notification now, the request file at the latest on the next tick
+        DistributedNotificationCenter.default().addObserver(forName: upgradeInstallNote, object: nil, queue: .main) { [weak self] _ in
+            self?.store.takeInstallRequest()
+        }
+        store.takeInstallRequest()
+        // up to 1.16.6 the clone, staging and previous.app lay beside the other state: the CLI moves them once
+        if ProcessInfo.processInfo.environment["OOMPH_UPGRADE_DIR"] == nil,
+           ["src", "staging", "previous.app"].contains(where: { FileManager.default.fileExists(atPath: oldUpgradeDir + "/" + $0) }) {
+            store.runUpgradeCLI(["status", "--json"]) { _, _ in }
+        }
+
+        // Relaunched by an upgrade: tell the old copy (it waits as a watchdog; 1.16.6 and older don't, and
+        // pass no --watchdog), show the popup and go straight on to the logger update.
         if CommandLine.arguments.contains("--after-upgrade") {
+            let args = CommandLine.arguments
+            let watchdog = args.firstIndex(of: "--watchdog").flatMap { args.count > $0 + 1 ? pid_t(args[$0 + 1]) : nil }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.store.reportLaunched(watchdog: watchdog) }
             store.upgradeButton = .upToDate
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 guard let self else { return }
@@ -140,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func tick() {
+        if FileManager.default.fileExists(atPath: upgradeDir + "/request.json") { store.takeInstallRequest() }
         store.local.refreshCurrent()
         // while the popup is closed, This Mac's incidents are read again only when their folder changed (a new
         // incident) or the logger names another open one (APP-B-11: listed and decoded every 10 s before); the

@@ -217,6 +217,9 @@ struct Main {
         // Development aid: `oomph --render-popup out.png [--dark] [--fixture DIR] [--now T] [--no-liveness]`
         // draws the popup into a PNG and exits.
         let args = CommandLine.arguments
+        // `--version [--json]` before anything else (Upgrade.swift): an upgrade asks a staged build this
+        // while the running copy is still there, so it must never reach the instance cleanup below
+        if args.contains("--version") { printVersion(json: args.contains("--json")) }
         if let i = args.firstIndex(of: "--chart-vectors"), i + 1 < args.count {
             exit(MainActor.assumeIsolated { chartVectors(args[i + 1]) })
         }
@@ -248,10 +251,13 @@ struct Main {
             return
         }
         // One menu-bar icon only: the newest launch wins, so a rebuilt or relaunched app
-        // replaces whatever copy is already running (e.g. the one started at login).
+        // replaces whatever copy is already running (e.g. the one started at login). Not the copy
+        // that started this one after an upgrade (--watchdog PID): it waits to hear that this one
+        // started, and puts itself back if it doesn't.
         let me = ProcessInfo.processInfo.processIdentifier
+        let watchdog = args.firstIndex(of: "--watchdog").flatMap { args.count > $0 + 1 ? pid_t(args[$0 + 1]) : nil }
         for other in NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-            where other.processIdentifier != me {
+            where other.processIdentifier != me && other.processIdentifier != watchdog {
             if !other.terminate() { other.forceTerminate() }
         }
         // Keep the login item pointing at this executable (it went stale after the OOMph → oomph rename).
