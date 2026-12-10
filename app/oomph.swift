@@ -271,6 +271,55 @@ struct Main {
         let delegate = AppDelegate()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
+        app.mainMenu = editMenu()
+        editKeys = editKeysWhileInactive()
         app.run()
     }
+}
+
+/// The local monitor of editKeysWhileInactive (kept for the app's life).
+var editKeys: Any?
+
+/// ⌘X ⌘C ⌘V ⌘A ⌘Z ⇧⌘Z for a text field that has the keyboard while the app is not active (the panel and the +'s
+/// popover take the keyboard without activating it): sent straight to the first responder, as the Edit menu's items
+/// are, so they work whether or not AppKit looks in the main menu for an inactive app. While it is active, the menu.
+func editKeysWhileInactive() -> Any? {
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+        guard !NSApp.isActive, let w = e.window, w.isKeyWindow, w.firstResponder is NSText,
+              let k = e.charactersIgnoringModifiers?.lowercased() else { return e }
+        let mods = e.modifierFlags.intersection([.command, .shift, .option, .control])
+        let sel: Selector?
+        switch (k, mods) {
+        case ("x", .command): sel = #selector(NSText.cut(_:))
+        case ("c", .command): sel = #selector(NSText.copy(_:))
+        case ("v", .command): sel = #selector(NSText.paste(_:))
+        case ("a", .command): sel = #selector(NSText.selectAll(_:))
+        case ("z", .command): sel = Selector(("undo:"))
+        case ("z", [.command, .shift]): sel = Selector(("redo:"))
+        default: sel = nil
+        }
+        guard let sel, w.firstResponder?.tryToPerform(sel, with: nil) == true else { return e }
+        return nil
+    }
+}
+
+/// The app's main menu: never on screen (an accessory app has no menu bar of its own), but AppKit looks for
+/// ⌘X ⌘C ⌘V ⌘A ⌘Z and ⇧⌘Z in it. Without it no text field of the popup, the + or a dialog could paste, copy,
+/// cut, select all or undo: a field editor has no key equivalents of its own. Each item goes to the first
+/// responder, so it reaches whichever field has the keyboard, in the panel, the popover or a sheet.
+func editMenu() -> NSMenu {
+    let main = NSMenu()
+    main.addItem(NSMenuItem(title: "", action: nil, keyEquivalent: ""))  // the first item is the app's menu
+    let edit = NSMenu(title: "Edit")
+    edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+    edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")  // ⇧⌘Z
+    edit.addItem(.separator())
+    edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    let item = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+    item.submenu = edit
+    main.addItem(item)
+    return main
 }
