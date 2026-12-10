@@ -41,6 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var frameStart: CFTimeInterval = 0
     var frameLink: CADisplayLink?
     var choosingLevel = false
+    /// When the tab on show last changed: a size change that follows within `snapWindow` places the panel in one step.
+    var switchedAt: CFTimeInterval = 0
+    static let snapWindow: CFTimeInterval = 0.4
     var timer: Timer?
     var clickMonitor: Any?
     var lastClose = Date.distantPast
@@ -106,6 +109,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             self.keyMoved()
         }
         watchers = [
+            // another tab: its pane replaces the last one in one step, and so does the panel (no animation): a pane of
+            // another height followed by a 0.2 s animation (and the reload select() starts, which can change the
+            // height again a moment later and restarted it) left the panel lagging and bouncing behind its content
+            store.$selected.removeDuplicates().dropFirst().sink { [weak self] _ in self?.switchedAt = CACurrentMediaTime() },
             store.$connectShown.removeDuplicates().sink { [weak self] on in DispatchQueue.main.async { self?.showConnect(on) } },
             // under the administrator prompt and while a fresh code waits, the panel stays and sits
             // below menus and system dialogs (roadmap 01 §3.8 rule 3)
@@ -251,8 +258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     /// The content's ideal size changed: once SwiftUI has finished this pass, the panel takes the new size,
-    /// animated like the content (a click on a tile animates both for 0.2 s, its top edge staying put). Too tall
-    /// for the screen, a popup with the resources on goes to its next compact level instead.
+    /// animated like the content (a click on a tile animates both for 0.2 s, its top edge staying put); right after
+    /// a switch of tabs in one step, as the pane itself changed in one. Too tall for the screen, a popup with the
+    /// resources on goes to its next compact level instead.
     func sizeChanged() {
         guard !sizePending else { return }
         sizePending = true
@@ -260,11 +268,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             guard let self else { return }
             self.sizePending = false
             guard self.isShown, !self.choosingLevel else { return }
+            let animated = CACurrentMediaTime() - self.switchedAt > AppDelegate.snapWindow
             if self.store.compactLevel < 5, let room = self.room(),
                self.hosting.fittingSize.height > room {
-                self.chooseLevel(from: self.store.compactLevel + 1, animated: true)
+                self.chooseLevel(from: self.store.compactLevel + 1, animated: animated)
             } else {
-                self.position(animated: true)
+                self.position(animated: animated)
             }
         }
     }
@@ -274,34 +283,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         guard let button = item.button, let win = button.window else { return nil }
         let screen = win.screen ?? NSScreen.main!
         let r = win.convertToScreen(button.convert(button.bounds, to: nil))
-        return min(r.minY, screen.visibleFrame.maxY) - 4 - screen.visibleFrame.minY - 6
+        return PopupFrame.room(icon: r, visible: screen.visibleFrame)
     }
 
     /// Place the panel directly under the status item, top edge just below the menu bar,
-    /// clamped to the visible area of the screen the icon is on. Animated: a panel on screen moves to the new
-    /// frame in 0.2 s (none with reduced motion); the frame it is already moving to is left alone.
-    /// The panel steps its frame itself, once a display frame, with the top edge where it is and only the
+    /// clamped to the visible area of the screen the icon is on (PopupFrame.target). Animated: a panel on screen
+    /// moves to the new frame in 0.2 s (none with reduced motion); the frame it is already moving to is left alone.
+    /// Not animated: one setFrame, and an animation under way ends there.
+    /// The panel steps its frame itself, once a display frame, with the top edge fixed and only the
     /// bottom edge moving (`animator().setFrame` was seen to set the final frame in one step); the content does not
-    /// size the window (PopoverView lays itself out at its full height, pinned to the top).
+    /// size the window (PopoverView lays itself out at its full height, pinned to the top; the hosting view's
+    /// intrinsic size constraints are weaker than the window's own, so AppKit never resizes the panel by itself).
     func position(animated: Bool = false) {
         guard let button = item.button, let win = button.window else { return }
         let r = win.convertToScreen(button.convert(button.bounds, to: nil))
         let screen = win.screen ?? NSScreen.main!
-        let vis = screen.visibleFrame
         hosting.layoutSubtreeIfNeeded()
-        let size = hosting.fittingSize
-        let top = min(r.minY, vis.maxY) - 4
-        var x = r.midX - size.width / 2
-        x = max(vis.minX + 6, min(x, vis.maxX - size.width - 6))
-        let room = top - vis.minY - 6
-        if store.popupClamped != (size.height > room) { store.popupClamped = size.height > room }
-        let height = min(size.height, room).rounded(.up)  // whole points: the top edge stays on its pixel
-        let frame = NSRect(x: x, y: top - height, width: size.width, height: height)
+        let (frame, clamped) = PopupFrame.target(icon: r, visible: screen.visibleFrame, content: hosting.fittingSize)
+        if store.popupClamped != clamped { store.popupClamped = clamped }
         let smooth = animated && isShown && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if smooth && frame == frameTarget { return }
         frameTarget = frame
         frameLink?.invalidate(); frameLink = nil
-        guard smooth, panel.frame != frame, let view = panel.contentView else { panel.setFrame(frame, display: true); return }
+        guard smooth, panel.frame != frame, let view = panel.contentView else {
+            if panel.frame != frame { panel.setFrame(frame, display: true) }   // one step: the only frame set
+            return
+        }
         frameFrom = panel.frame
         frameStart = CACurrentMediaTime()
         let link = view.displayLink(target: self, selector: #selector(frameStep))
@@ -309,23 +316,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         frameLink = link
     }
 
-    /// One display frame of the panel's animation: SwiftUI's easeInOut over 0.2 s, like the content's own. The
-    /// top edge is the one it started from (it moves only when the menu bar did); the height grows or shrinks
-    /// at the bottom, in whole points.
+    /// One display frame of the panel's animation: SwiftUI's easeInOut over 0.2 s, like the content's own
+    /// (PopupFrame.step). The top edge is the target's from the first frame on (an animation that starts from a
+    /// frame whose top moved, the menu bar's or an earlier one's, does not slide it back); the height grows or
+    /// shrinks at the bottom, in whole points.
     @objc func frameStep(_ link: CADisplayLink) {
         guard let to = frameTarget else { link.invalidate(); frameLink = nil; return }
-        let p = min(1, (link.targetTimestamp - frameStart) / 0.2)
-        guard p < 1 else { panel.setFrame(to, display: true); link.invalidate(); frameLink = nil; return }
-        // the cubic Bézier (0.42, 0) (0.58, 1) of .easeInOut and .easeInEaseOut: its x solved for p, then its y
-        func bez(_ t: Double, _ a: Double, _ b: Double) -> Double { 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t }
-        var lo = 0.0, hi = 1.0
-        for _ in 0..<24 { let m = (lo + hi) / 2; if bez(m, 0.42, 0.58) < p { lo = m } else { hi = m } }
-        let e = CGFloat(bez((lo + hi) / 2, 0, 1))
-        let f = frameFrom
-        let top = f.maxY + (to.maxY - f.maxY) * e
-        let height = (f.height + (to.height - f.height) * e).rounded()
-        panel.setFrame(NSRect(x: f.minX + (to.minX - f.minX) * e, y: top - height,
-                              width: f.width + (to.width - f.width) * e, height: height), display: true)
+        let p = (link.targetTimestamp - frameStart) / PopupFrame.duration
+        let f = PopupFrame.step(from: frameFrom, to: to, progress: p)
+        if f != panel.frame { panel.setFrame(f, display: true) }
+        if p >= 1 { link.invalidate(); frameLink = nil }
     }
 
     /// The compact level (roadmap 02 §3.7.5): the first whose popup fits the screen's visible height, chosen

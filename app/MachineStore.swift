@@ -130,6 +130,10 @@ final class MachineStore: ObservableObject {
     /// A mirror's list that has not had its first sync says "fetching…", never "nothing".
     var fetchingLedger: Bool { !isLocal && sync?.synced?.ledger != true }
     var fetchingIncidents: Bool { !isLocal && sync?.synced?.incidents != true }
+    /// Its ledger is there to show: this Mac's always; another machine's once its mirror read it, or while it says it
+    /// serves one ("ledger" in its caps, machine.json's or else machines.json's) and the first sync is still to come.
+    /// Such a machine always has a bookings strip, an empty one when nothing was booked (PopoverView.stripBands).
+    var sharesLedger: Bool { isLocal || sync?.synced?.ledger == true || (info?.caps ?? entry?.caps ?? []).contains("ledger") }
 
     /// The mirror's name (…/machines/<mid>); "local" for this Mac.
     var mid: String { mirror.map { ($0 as NSString).lastPathComponent } ?? "local" }

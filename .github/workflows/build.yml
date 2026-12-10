@@ -182,6 +182,12 @@ jobs:
           # legend's series and texts, the capsule's tooltip, the hover card's lines, the callout and the tour
           /usr/bin/python3 -I -B tools/linuxvectors.py --app "$RUNNER_TEMP/dist/oomph.app/Contents/MacOS/oomph"
 
+      - name: The popup's frame
+        # app/PopupFrame.swift alone: the panel's top stays under the icon, an animation moves only its bottom edge
+        run: |
+          xcrun swiftc -parse-as-library -o "$RUNNER_TEMP/popupframetest" app/PopupFrame.swift tools/popupframetest.swift
+          "$RUNNER_TEMP/popupframetest"
+
       - name: Renders repeat themselves
         # The app's --render-popup with --fixture DIR, --now T and --no-liveness (1.10.6, roadmap 02 §8): every
         # state of tools/renderfixture.py's fixture drawn twice is byte-identical, an hour later by --now is not,
