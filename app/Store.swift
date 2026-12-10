@@ -507,7 +507,14 @@ final class Store: ObservableObject {
     @Published var buildVersion = ""
     @Published var alertText: String?
     private var buildProcess: Process?
-    private var buildCancelled = false
+    var buildCancelled = false
+    /// The `oomph upgrade install` this upgrade serves (its id in request.json), or "" (Upgrade.swift).
+    var upgradeRequest = ""
+    var watchTimer: Timer?
+    var launchedObserver: NSObjectProtocol?
+    /// The app delegate's: hide the menu-bar item while the new copy starts (true), or show it and the
+    /// popup again after a rollback (false).
+    var onStepDown: ((Bool) -> Void)?
     private var aiStarted = Date()
     private var aiAborted = false
 
@@ -714,7 +721,7 @@ final class Store: ObservableObject {
 
     // MARK: Upgrades
 
-    private let defaults = UserDefaults.standard
+    let defaults = UserDefaults.standard
     var upgradeAuto: Bool {
         get { defaults.object(forKey: "upgradeAuto") as? Bool ?? true }   // on by default
         set { defaults.set(newValue, forKey: "upgradeAuto"); objectWillChange.send() }
@@ -861,23 +868,39 @@ final class Store: ObservableObject {
         upgradeButton = .check
     }
 
-    /// Clone/checkout, build-app.sh into a staging folder (progress streamed), then swap.
+    /// Clone/checkout, build-app.sh into a staging folder (progress streamed), then the checked swap
+    /// (Upgrade.swift). It signs with this app's own certificate when the keychain has it, else ad hoc.
     func upgradeNow() {
         showChangelog = false
+        guard !building else { return }
         building = true
         buildError = nil
         buildLog.lines = []
         buildCancelled = false
         buildVersion = availableVersion
         buildLog.progress = "Starting"
+        UpgradeStatus.set("building", ["progress": "Starting", "from": bundledVersion ?? "", "to": buildVersion], request: upgradeRequest)
+        DispatchQueue.global().async { [weak self] in
+            let sign = Signing.forUpgrade()  // `security find-identity`: off the main thread
+            DispatchQueue.main.async { self?.startBuild(sign) }
+        }
+    }
+
+    private func startBuild(_ sign: (identity: String?, note: String)) {
+        guard building, !buildCancelled else { return }
+        buildLog.lines.append(sign.note)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         p.arguments = ["-I", "-B", cliPath, "upgrade", "build"]
+        var env = ProcessInfo.processInfo.environment
+        env["CODESIGN_IDENTITY"] = sign.identity ?? "-"
+        p.environment = env
         let out = Pipe()
         p.standardOutput = out
         p.standardError = out
         var buffer = Data()
         var builtApp: String?
+        var builtCommit = ""
         out.fileHandleForReading.readabilityHandler = { [weak self] h in
             let d = h.availableData
             guard !d.isEmpty else { return }
@@ -890,11 +913,14 @@ final class Store: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     guard let j else { self.buildLog.lines.append(text); return }
-                    if let m = j["progress"] as? String { self.buildLog.progress = m }
                     if let v = j["version"] as? String { self.buildVersion = v }
+                    if let m = j["progress"] as? String {
+                        self.buildLog.progress = m
+                        UpgradeStatus.set("building", ["progress": m, "from": self.bundledVersion ?? "", "to": self.buildVersion])
+                    }
                     if let l = j["line"] as? String { self.buildLog.lines.append(l) }
                     if let e = j["error"] as? String { self.buildError = e }
-                    if let a = j["done"] as? String { builtApp = a }
+                    if let a = j["done"] as? String { builtApp = a; builtCommit = j["commit"] as? String ?? "" }
                     if self.buildLog.lines.count > 400 { self.buildLog.lines.removeFirst(self.buildLog.lines.count - 400) }
                 }
             }
@@ -906,55 +932,27 @@ final class Store: ObservableObject {
                 self.buildProcess = nil
                 if self.buildCancelled { self.building = false; return }
                 if proc.terminationStatus == 0, let app = builtApp {
-                    self.installUpgrade(app)
+                    self.installUpgrade(app, commit: builtCommit, identity: sign.identity)
                 } else {
                     self.buildError = self.buildError ?? "The build failed (exit \(proc.terminationStatus))."
+                    UpgradeStatus.set("failed", ["error": self.buildError ?? ""])
                 }
             }
         }
-        do { try p.run(); buildProcess = p } catch { buildError = "Couldn't start the build: \(error.localizedDescription)" }
+        do { try p.run(); buildProcess = p } catch {
+            buildError = "Couldn't start the build: \(error.localizedDescription)"
+            UpgradeStatus.set("failed", ["error": buildError ?? ""])
+        }
     }
 
     func cancelBuild() {
         buildCancelled = true
         buildProcess?.terminate()
         building = false
+        UpgradeStatus.set("cancelled")
     }
 
     func closeBuild() { building = false; buildError = nil }
-
-    /// Swap the freshly built app in for this one and relaunch it; the new copy closes this one
-    /// and goes straight on to the logger update.
-    func installUpgrade(_ staged: String) {
-        buildLog.progress = "Replacing the app"
-        let fm = FileManager.default
-        let current = Bundle.main.bundleURL
-        let backup = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/oomph/previous.app")
-        try? fm.removeItem(at: backup)
-        do {
-            try fm.moveItem(at: current, to: backup)
-            do { try fm.moveItem(at: URL(fileURLWithPath: staged), to: current) } catch {
-                try? fm.moveItem(at: backup, to: current)
-                throw error
-            }
-        } catch {
-            buildError = "Couldn't replace \(current.path): \(error.localizedDescription)"
-            return
-        }
-        buildLog.progress = "Relaunching"
-        defaults.removeObject(forKey: "upgradeAvailable")
-        defaults.removeObject(forKey: "upgradeAvailableCommit")
-        let cfg = NSWorkspace.OpenConfiguration()
-        cfg.arguments = ["--after-upgrade"]
-        cfg.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: current, configuration: cfg) { [weak self] _, err in
-            if let err {
-                DispatchQueue.main.async {
-                    self?.buildError = "Upgraded, but the relaunch failed (\(err.localizedDescription)). Quit \(brand) and open it again."
-                }
-            }
-        }
-    }
 
     /// Runs `oomph upgrade …` from the bundled CLI off the main thread; hands back stdout.
     func runUpgradeCLI(_ args: [String], done: @escaping (Data, Int32) -> Void) {

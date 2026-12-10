@@ -104,13 +104,14 @@ daemon/oomph_sync.py              `oomph remote sync`: the client, coverage and 
 daemon/oomph_machines.py          another machine's address, machines.json entry and name (what `oomph top` reads them by)
 daemon/oomph_remote.py            `oomph --machine NAME …`: another machine read here, its reports drawn here
 daemon/oomph_ai.py                AI reports: a model reads the logs with read-only tools (`oomph ai-report`)
-daemon/oomph_upgrade.py           upgrades from GitHub: check, changelog, build (`oomph upgrade`)
+daemon/oomph_upgrade.py           upgrades from GitHub: check, changelog, build and its checks, install (`oomph upgrade`)
 daemon/local.oomph.daemon.plist   the LaunchDaemon job
 app/oomph.swift                   the menu-bar app (AppKit + SwiftUI + Swift Charts): its globals, the brand, main
 app/Model.swift, Rules.swift      what the logs say and the rules over them (Foundation only); Fmt.swift, how times read
 app/MachineStore.swift, Store.swift   a machine's files and the app's state
 app/Tiles.swift, TimeAxis.swift, MemoryChart.swift, Palette.swift   the tiles, the time axis, the chart, the colours
 app/PopoverView.swift, Connect.swift, AppDelegate.swift   the popup, connecting and sharing, the menu-bar shell
+app/Upgrade.swift                 the upgrade's swap: signing kept, the watchdog and rollback, `oomph upgrade install`
 app/Render.swift, Vectors.swift   the renders and the vector harness the tools drive
 app/Info.plist
 build-app.sh                      builds oomph.app and bundles the daemon + scripts into it

@@ -143,16 +143,22 @@ jobs:
 
       - name: Old upgraders build this commit
         # Installed copies upgrade themselves: their own `oomph upgrade build` runs main's
-        # build-app.sh. The upgraders of v1.6.2 and v1.8.1 must still get an app out of it.
+        # build-app.sh. The upgraders of v1.6.2 and v1.8.1 must still get an app out of it, and this
+        # commit's own must too, through its checks (the upgrade contract, the signature, and the
+        # staged app answering --version --json with the commit). The commit is tagged in the copy, as
+        # upgraders from 1.16.5 on build the newest release, not main's head.
         run: |
           git clone -q "$GITHUB_WORKSPACE" "$RUNNER_TEMP/up-repo"
           git -C "$RUNNER_TEMP/up-repo" checkout -q -B main "$(git rev-parse HEAD)"
-          for tag in v1.6.2 v1.8.1; do
+          git -C "$RUNNER_TEMP/up-repo" tag -f v99.0.0 HEAD >/dev/null
+          for tag in v1.6.2 v1.8.1 HEAD; do
             old="$RUNNER_TEMP/old-$tag"
             mkdir -p "$old"
             git archive "$tag" daemon | tar -x -C "$old"
-            OOMPH_REPO="$RUNNER_TEMP/up-repo" OOMPH_UPGRADE_DIR="$RUNNER_TEMP/up-$tag" \
-              /usr/bin/python3 -I -B "$old/daemon/oomph.py" upgrade build | tail -n 3
+            out=$(OOMPH_REPO="$RUNNER_TEMP/up-repo" OOMPH_UPGRADE_DIR="$RUNNER_TEMP/up-$tag" \
+              /usr/bin/python3 -I -B "$old/daemon/oomph.py" upgrade build) || true
+            printf '%s\n' "$out" | tail -n 3
+            printf '%s\n' "$out" | grep -q '"done"' || { echo "::error::the $tag upgrader didn't finish"; exit 1; }
             app="$RUNNER_TEMP/up-$tag/staging/oomph.app"
             test -x "$app/Contents/MacOS/oomph" || { echo "::error::the $tag upgrader built no app"; exit 1; }
             id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")

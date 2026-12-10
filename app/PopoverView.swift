@@ -1473,7 +1473,7 @@ struct PopoverView: View {
                         Button("Skip This Version") { store.skipThisVersion() }
                             .help("Don't offer this version again when \(brand) checks by itself (Check still finds it)")
                     }
-                    Button("Upgrade Now") { store.upgradeNow() }
+                    Button("Upgrade Now") { store.upgradeFromPopup() }
                         .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
                         .disabled(store.loadingChangelog || (newCount == 0 && !store.forceUpgrade))
                 }
@@ -1571,7 +1571,7 @@ struct PopoverView: View {
                     .textSelection(.enabled)
             }
             BuildOutput(log: store.buildLog, failed: store.buildError != nil)
-            Text("When it's built, \(brand) replaces itself, restarts and updates the logger (one password prompt).")
+            Text("When it's built and checked, \(brand) replaces itself and starts the new version (or puts itself back if that doesn't start), then updates the logger (one password prompt).")
                 .font(.system(size: 10)).foregroundStyle(.tertiary)
         }
         .padding(14)

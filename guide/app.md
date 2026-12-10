@@ -252,14 +252,24 @@ If the Xcode Command Line Tools are installed (`xcode-select --install`), the po
   **Cancel**, **Skip This Version** (the daily check won't offer it again; **Check** still
   does) and **Upgrade Now**.
 - **Upgrade Now** builds the new version from source on your Mac: a clone with the full
-  history in `~/Library/Application Support/oomph/src`, then its own `build-app.sh`, with the
-  build's progress in a drawer. It replaces `~/Applications/oomph.app`, relaunches, and goes
-  straight on to updating the logger (one password prompt). Building locally means no
-  download quarantine and no developer certificate.
+  history in `~/Library/Application Support/oomph/upgrade.noindex/src`, then its own
+  `build-app.sh`, with the build's progress in a drawer. Building locally means no download
+  quarantine and no developer certificate.
+- Before anything is replaced, the new build is checked: its signature, the commit it was
+  built from, and that it starts far enough to say so. If an AI report, a password prompt or a
+  pairing is under way, the swap waits for it.
+- Then oomph replaces `~/Applications/oomph.app`, starts the new version and waits until it
+  says it's up. **If the new version doesn't start** (it quits, or says nothing for a minute),
+  the old one puts itself back, skips that version and says what happened. Once it's up, it
+  goes straight on to updating the logger (one password prompt).
+- If the app is signed with your own developer certificate, upgrades keep signing with it, so
+  the AI token isn't asked for again after each upgrade.
 
 *Upgrade* replaces the app; *Update* installs the logger the app carries. Right-click
 **Check** to turn the daily check off. `oomph upgrade check | log | build` is the same from
-the terminal.
+the terminal. `oomph upgrade install --wait` asks the running app to upgrade itself and
+follows it, so another Mac can be upgraded over ssh; `oomph upgrade status` shows how the last
+upgrade went.
 
 Releases are the tagged commits on `main` ([CONTRIBUTING.md](../CONTRIBUTING.md)), so
 **Upgrade** offers only releases. A minor version is a format line: install the same minor

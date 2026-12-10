@@ -1,32 +1,58 @@
-"""Upgrading oomph from its GitHub repository: check, changelog, build.
+"""Upgrading oomph from its GitHub repository: check, changelog, build, install.
 
     oomph upgrade tools [--json]      are git, swiftc, the macOS SDK and codesign available?
     oomph upgrade check [--json]      fetch main; is there a newer release than this one?
     oomph upgrade log [--json]        the changelog: the releases on main, newest first
-    oomph upgrade build [--out DIR]   build the newest release into DIR (progress as JSON lines)
+    oomph upgrade build [--out DIR]   build the newest release into DIR and check it (progress as JSON lines)
+    oomph upgrade install [--wait] [--force]   ask the running app to upgrade itself; --wait follows it
+                                      (--force: rebuild the newest release even if this is it already)
+    oomph upgrade status [--json]     what the app's last upgrade did, or is doing
 
-The source lives in ~/Library/Application Support/oomph/src: a clone with the full history,
-so `git describe` versions and the whole changelog are available. A release is a commit on
-main with a `v*` tag; a commit after it (docs go straight onto main) is not offered. Versions
-come from `git describe` over `v*` tags (tools/version.sh). Building runs
-the repository's own build-app.sh into a staging folder; the menu-bar app swaps the result
-in and relaunches. Nothing here needs root; the logger update after an upgrade is the app's
-existing Update step. OOMPH_REPO overrides the repository URL (tests use a local one).
+Everything lives in ~/Library/Application Support/oomph/upgrade.noindex (OOMPH_UPGRADE_DIR
+moves it; `.noindex` keeps Spotlight out): src/ is a clone with the full history, so
+`git describe` versions and the whole changelog are available; staging/ the build being
+prepared; previous/ the app the last upgrade replaced; upgrade.json what the app's upgrade is
+doing. A release is a commit on main with a `v*` tag; a commit after it (docs go straight onto
+main) is not offered. Versions come from `git describe` over `v*` tags (tools/version.sh).
+Building runs the release's own build-app.sh when it declares the contract this upgrader knows
+(OOMPH_UPGRADE_CONTRACT), then checks the result before anything is replaced: the signature
+verifies, it was built from the release, and its executable answers `--version --json` with
+that commit. The menu-bar app swaps it in, starts it and stays until the new copy says it is
+up; if it doesn't, the app puts itself back. Nothing here needs root; the logger update after
+an upgrade is the app's existing Update step. OOMPH_REPO overrides the repository URL (tests
+use a local one).
 """
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import oomph
 
 REPO = os.environ.get("OOMPH_REPO", "https://github.com/kleinzeug/oomph.git")
-BASE = os.environ.get("OOMPH_UPGRADE_DIR", oomph.STATE_DIR)  # the path table's state folder
+# the path table's state folder; `.noindex`: Spotlight stays out, so no staged or replaced copy is found
+BASE = os.environ.get("OOMPH_UPGRADE_DIR") or os.path.join(oomph.STATE_DIR, "upgrade.noindex")
 SRC = os.path.join(BASE, "src")
 STAGING = os.path.join(BASE, "staging")
+PREVIOUS = os.path.join(BASE, "previous")
+STATUS = os.path.join(BASE, "upgrade.json")    # written by the app: what its upgrade is doing
+REQUEST = os.path.join(BASE, "request.json")   # written by `upgrade install`: the app picks it up
+# The build-app.sh interface this upgrader relies on (its OOMPH_UPGRADE_CONTRACT line, build-app.sh's
+# CONTRACT comment): it builds DEST/oomph.app, honours OOMPH_NO_KILL and CODESIGN_IDENTITY, prints `==> `
+# steps, and the app it builds answers `--version --json` without starting and takes `--after-upgrade
+# --watchdog PID`, reporting `launched` in upgrade.json. Without the line a tree's app may not know
+# --version: it would start as the real app (and close the running one) when verify() asks it, so such a
+# tree is never built. Changing any of that means a new number, which older upgraders refuse to build.
+CONTRACT = 1
+LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework"
+              "/Support/lsregister")
+INSTALL_NOTE = "local.oomph.upgrade.install"   # the distributed notification `upgrade install` posts
+FINAL = ("launched", "failed", "up_to_date", "cancelled")
 
 
 class UpgradeError(Exception):
@@ -43,6 +69,68 @@ def _run(cmd, cwd=None, timeout=120, check=True):
         raise UpgradeError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip()
                            else "%s failed (%d)" % (" ".join(cmd[:3]), r.returncode))
     return r.stdout.strip()
+
+
+def _read_json(path):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json(path, d):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-", suffix=".json")
+    with os.fdopen(fd, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, path)
+
+
+# ------------------------------------------------------------------ the folder
+def unregister(app):
+    """Take a bundle out of LaunchServices: a staged or replaced copy must not be what Open With or
+    `open -b local.oomph.menubar` find."""
+    if app and os.path.exists(LSREGISTER):
+        try:
+            subprocess.run([LSREGISTER, "-u", app], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def migrate(old=None, base=None):
+    """Once: 1.5–1.16.6's folders beside the app's other state (src, staging, previous.app) move into
+    upgrade.noindex, and the bundles in them leave LaunchServices. Returns what it moved."""
+    old = old or oomph.STATE_DIR
+    base = base or BASE
+    moved = []
+    src, prev = os.path.join(old, "src"), os.path.join(old, "previous.app")
+    if os.path.isdir(os.path.join(src, ".git")):
+        dest = os.path.join(base, "src")
+        if os.path.lexists(dest):
+            shutil.rmtree(src, ignore_errors=True)
+        else:
+            os.makedirs(base, exist_ok=True)
+            os.rename(src, dest)
+            moved.append(dest)
+    if os.path.isdir(prev):
+        unregister(prev)
+        dest = os.path.join(base, "previous", oomph.CMD + ".app")
+        if os.path.lexists(dest):
+            shutil.rmtree(prev, ignore_errors=True)
+        else:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            os.rename(prev, dest)
+            unregister(dest)
+            moved.append(dest)
+    st = os.path.join(old, "staging")
+    if os.path.isdir(st):
+        for name in os.listdir(st):
+            if name.endswith(".app"):
+                unregister(os.path.join(st, name))
+        shutil.rmtree(st, ignore_errors=True)
+    return moved
 
 
 # ------------------------------------------------------------------ tools
@@ -173,17 +261,82 @@ def emit(**kw):
     print(json.dumps(kw), flush=True)
 
 
+# ------------------------------------------------------------------ build and check
+def contract(script):
+    """The OOMPH_UPGRADE_CONTRACT a build-app.sh declares; 0 when it declares none."""
+    try:
+        with open(script) as f:
+            m = re.search(r"^OOMPH_UPGRADE_CONTRACT=(\d+)", f.read(), re.M)
+    except OSError:
+        return 0
+    return int(m.group(1)) if m else 0
+
+
+def check_contract(script):
+    c = contract(script)
+    if c == CONTRACT:
+        return
+    if c < CONTRACT:
+        raise UpgradeError("this version can't be built by the upgrader: its build-app.sh doesn't say how. "
+                           "Build it by hand: git pull, then ./build-app.sh")
+    raise UpgradeError("this version needs a newer upgrader than this %s has. Build it by hand: git pull, "
+                       "then ./build-app.sh" % oomph.BRAND)
+
+
+def _plist(app, key):
+    return _run(["/usr/bin/plutil", "-extract", key, "raw", "-o", "-", os.path.join(app, "Contents", "Info.plist")],
+                check=False, timeout=20)
+
+
+def verify(app, commit):
+    """The staged app is whole before anything is replaced: its signature verifies, it was built
+    from `commit`, and its executable starts far enough to say so (`--version --json`, 10 s)."""
+    exe = os.path.join(app, "Contents", "MacOS", oomph.CMD)
+    if not os.path.isfile(exe):
+        raise UpgradeError("the build produced no app")
+    r = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], capture_output=True, text=True,
+                       timeout=120)
+    if r.returncode != 0:
+        raise UpgradeError("the new build's signature doesn't verify: %s"
+                           % ((r.stderr.strip().splitlines() or ["codesign failed"])[-1]))
+    built = _plist(app, "OOMPHCommit")
+    if built != commit:
+        raise UpgradeError("the new build says it was built from %s, not %s" % (built[:12] or "nothing", commit[:12]))
+    try:
+        r = subprocess.run([exe, "--version", "--json"], capture_output=True, text=True, timeout=10,
+                           stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise UpgradeError("the new build didn't answer --version within 10 s")
+    except OSError as e:
+        raise UpgradeError("the new build doesn't start: %s" % e)
+    try:
+        said = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
+    except ValueError:
+        said = {}
+    if r.returncode != 0 or not isinstance(said, dict) or said.get("commit") != commit:
+        raise UpgradeError("the new build doesn't start properly (--version: exit %d, %s)"
+                           % (r.returncode, (r.stderr.strip() or r.stdout.strip() or "no output")[-200:]))
+    return said
+
+
 def build(out=STAGING):
-    """Check out the newest release and run its build-app.sh into `out`; returns the built app's path."""
+    """Check out the newest release, run its build-app.sh into `out` and check the app it made;
+    returns (app, version). CODESIGN_IDENTITY, when the app passes one, reaches build-app.sh."""
     emit(progress="Checking out the newest version")
     target = release(sync())
     git("checkout", "--quiet", "--force", "--detach", target)
-    git("clean", "-q", "-f", "-d", "-x")
+    git("clean", "-q", "-f", "-f", "-d", "-x")
+    script = os.path.join(SRC, "build-app.sh")
+    check_contract(script)
     version = describe("HEAD")
+    if os.path.isdir(out):
+        for name in os.listdir(out):
+            if name.endswith(".app"):
+                unregister(os.path.join(out, name))
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out, exist_ok=True)
-    emit(progress="Building %s %s" % (oomph.BRAND, version), version=version)
-    p = subprocess.Popen(["/bin/bash", os.path.join(SRC, "build-app.sh"), out], cwd=SRC,
+    emit(progress="Building %s %s" % (oomph.BRAND, version), version=version, commit=target)
+    p = subprocess.Popen(["/bin/bash", script, out], cwd=SRC,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          env=dict(os.environ, OOMPH_NO_KILL="1"))
     tail = []
@@ -196,10 +349,83 @@ def build(out=STAGING):
             emit(line=line)
     if p.wait() != 0:
         raise UpgradeError("the build failed:\n" + "\n".join(tail[-8:]))
-    app = os.path.join(out, "oomph.app")
-    if not os.path.isfile(os.path.join(app, "Contents", "MacOS", oomph.CMD)):
-        raise UpgradeError("the build produced no app")
+    app = os.path.join(out, oomph.CMD + ".app")
+    emit(progress="Checking the new build")
+    verify(app, target)
+    unregister(app)
     return app, version
+
+
+# ------------------------------------------------------------------ install through the running app
+def app_running():
+    r = subprocess.run(["/usr/bin/pgrep", "-x", "-u", str(os.getuid()), oomph.CMD], capture_output=True, text=True)
+    return [int(x) for x in r.stdout.split()] if r.returncode == 0 else []
+
+
+def _post(name):
+    """A distributed notification, which the app hears at once (osascript's bridge: no PyObjC here).
+    Best effort: the app also looks for the request file every 10 s."""
+    js = ("ObjC.import('Foundation'); $.NSDistributedNotificationCenter.defaultCenter"
+          ".postNotificationNameObjectUserInfoDeliverImmediately($(%s), $(), $(), true)" % json.dumps(name))  # $(): nil
+    try:
+        subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", js], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def status():
+    return _read_json(STATUS)
+
+
+def _say(s):
+    state = s.get("state", "")
+    words = {"checking": "checking for a newer version", "up_to_date": "%s is up to date" % oomph.BRAND,
+             "building": "building", "waiting": "waiting", "swapping": "replacing the app",
+             "launching": "starting the new version", "launched": "the new version is running",
+             "failed": "the upgrade didn't finish", "cancelled": "the upgrade was cancelled"}
+    text = words.get(state, state)
+    if s.get("progress") and state in ("building", "waiting"):
+        text += ": " + s["progress"]
+    if s.get("to") and state in ("launching", "launched"):
+        text += " (%s)" % s["to"]
+    if s.get("error"):
+        text += ": " + s["error"]
+    return text
+
+
+def install(wait=False, force=False, timeout=2700, ack_timeout=25):
+    """Hand an upgrade to the running app (it signs with its own certificate and swaps itself, which a
+    command over ssh can't), and with `wait` follow upgrade.json until it ends. Returns an exit code."""
+    if not app_running():
+        print("%s isn't running here: open it, then try again." % oomph.BRAND, file=sys.stderr)
+        return 1
+    rid = secrets.token_hex(4)
+    _write_json(REQUEST, {"id": rid, "t": time.time(), "force": bool(force)})
+    _post(INSTALL_NOTE)
+    if not wait:
+        print("asked %s to upgrade itself (oomph upgrade status shows how it goes)" % oomph.BRAND)
+        return 0
+    start, last = time.time(), None
+    while True:
+        s = status()
+        if s.get("request") == rid:
+            line = _say(s)
+            if line != last:
+                print(line, flush=True)
+                last = line
+            if s.get("state") in FINAL:
+                if s.get("state") == "launched" and s.get("logger_update"):
+                    print("the logger update asks for an administrator password on this Mac's screen; "
+                          "from here: sudo '%s/Contents/Resources/install.sh'" % s.get("app", "/Applications/oomph.app"))
+                return 0 if s["state"] in ("launched", "up_to_date") else 1
+        elif time.time() - start > ack_timeout:
+            print("%s didn't pick up the request within %d s (one older than 1.16.7 ignores it: "
+                  "upgrade from its popup instead)" % (oomph.BRAND, ack_timeout), file=sys.stderr)
+            return 1
+        if time.time() - start > timeout:
+            print("still not done after %d minutes: oomph upgrade status" % (timeout // 60), file=sys.stderr)
+            return 1
+        time.sleep(0.5)
 
 
 # ------------------------------------------------------------------ CLI
@@ -211,11 +437,19 @@ def cmd_upgrade(args):
               "git pull, then linux/install.sh again.", file=sys.stderr)
         return 1
     try:
+        if not os.environ.get("OOMPH_UPGRADE_DIR"):
+            migrate()
         if sub == "tools":
             r = tools()
             print(json.dumps(r) if js else ("build tools: ok" if r["ok"] else "missing: %s — run %s"
                                              % (", ".join(r["missing"]), r["hint"])))
             return 0 if r["ok"] else 1
+        if sub == "status":
+            st = status()
+            print(json.dumps(st) if js else (_say(st) if st else "no upgrade yet"))
+            return 0
+        if sub == "install":
+            return install(wait="--wait" in args, force="--force" in args)
         t = tools()
         if not t["ok"]:
             raise UpgradeError("missing %s — run %s" % (", ".join(t["missing"]), t["hint"]))
@@ -224,7 +458,7 @@ def cmd_upgrade(args):
             if js:
                 print(json.dumps(r))
             elif r["newer"]:
-                print("%s %s is available (this is %s) — oomph upgrade log, then upgrade from the app"
+                print("%s %s is available (this is %s) — oomph upgrade log, then oomph upgrade install or the app"
                       % (oomph.BRAND, r["available"], r["current"]))
             else:
                 print("%s %s is up to date" % (oomph.BRAND, r["current"]))
@@ -242,7 +476,7 @@ def cmd_upgrade(args):
         if sub == "build":
             out = args[args.index("--out") + 1] if "--out" in args else STAGING
             app, version = build(out)
-            emit(done=app, version=version)
+            emit(done=app, version=version, commit=_plist(app, "OOMPHCommit"))
             return 0
         print(oomph.usage(__doc__))
         return 2

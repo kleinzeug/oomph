@@ -36,7 +36,7 @@ oomph resources                 # memory, cores, GPU, disks and the network of t
   `oomph status --json`, `oomph hook` and `oomph mcp`: see [agents.md](agents.md).
 - `oomph net`: see [network.md](network.md). `oomph share`, `oomph remote` and
   `--machine NAME`: see [machines.md](machines.md). `oomph ai-report`: see
-  [app.md](app.md#ai-analysis). `oomph upgrade check | log | build`: see
+  [app.md](app.md#ai-analysis). `oomph upgrade check | log | build | install | status`: see
   [app.md](app.md#upgrading).
 - `oomph help` lists every command; every command refuses an unknown flag or a missing
   value with exit 2 and its usage line.

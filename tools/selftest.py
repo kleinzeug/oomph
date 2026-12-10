@@ -2329,11 +2329,36 @@ if MAC:  # upgrades need macOS (xcrun git, the app build)
                                   env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
                                            GIT_COMMITTER_EMAIL="t@t")).stdout.strip()
     g("init", "-q", "-b", "main")
-    open(os.path.join(repo, "build-app.sh"), "w").write(
-        '#!/bin/bash\nset -e\necho "==> Compiling"\nmkdir -p "$1/oomph.app/Contents/MacOS"\n'
-        'touch "$1/oomph.app/Contents/MacOS/oomph"\necho "==> Built"\n')
-    g("add", "-A"); g("commit", "-q", "-m", "First release"); g("tag", "v1.0.0")
-    c1 = g("rev-parse", "HEAD")
+    # a stand-in for build-app.sh: an app whose executable is a script that answers --version --json with the
+    # commit it was built from (or what `says` names), signed ad hoc, with the upgrade contract line `contract`
+    fake_build = """#!/bin/bash
+%s
+set -e
+echo "==> Compiling"
+A="$1/oomph.app/Contents"
+mkdir -p "$A/MacOS"
+c=$(git rev-parse HEAD)
+cat > "$A/MacOS/oomph" <<EOF
+#!/bin/sh
+echo '{"commit": "%s"}'
+EOF
+chmod 755 "$A/MacOS/oomph"
+/usr/bin/plutil -create xml1 "$A/Info.plist"
+/usr/bin/plutil -replace CFBundleIdentifier -string test.oomph.selftest "$A/Info.plist"
+/usr/bin/plutil -replace CFBundleExecutable -string oomph "$A/Info.plist"
+/usr/bin/plutil -replace OOMPHCommit -string "$c" "$A/Info.plist"
+/usr/bin/codesign --force --sign - "$1/oomph.app" >/dev/null
+echo "==> Built"
+"""
+
+    def put_build(msg, contract="OOMPH_UPGRADE_CONTRACT=1", says="$c", tag=None):
+        open(os.path.join(repo, "build-app.sh"), "w").write(fake_build % (contract, says))
+        g("add", "-A"); g("commit", "-q", "-m", msg)
+        if tag:
+            g("tag", tag)
+        return g("rev-parse", "HEAD")
+
+    c1 = put_build("First release", tag="v1.0.0")
     # a release (v1.1.0), then a docs commit straight onto main: never offered, never built (1.16.5)
     open(os.path.join(repo, "f1"), "w").write("1")
     g("add", "-A"); g("commit", "-q", "-m", "Change 1", "-m", "- detail **1**\n\nCo-Authored-By: x"); g("tag", "v1.1.0")
@@ -2344,36 +2369,134 @@ if MAC:  # upgrades need macOS (xcrun git, the app build)
     os.environ.update(OOMPH_REPO=repo, OOMPH_UPGRADE_DIR=os.path.join(up, "support"))
     import importlib  # noqa: E402
     importlib.reload(oomph_upgrade)
+    U = oomph_upgrade
     check([oomph.version_of_describe(d) for d in ("v1.5.0", "v1.5.0-3-gabc1234-dirty", "abc1234", "")] ==
           ["1.5.0", "1.5.0-3-gabc1234-dirty", "0.0.0-gabc1234", "0.0.0-nogit"] and
           os.path.exists(os.path.join(ROOT, ".git")) and oomph._checkout_version()[0] != "0.0.0-nogit",
           "version: one rule from git describe (tools/version.sh's), and a checkout whose .git is a file (a worktree) "
           "is a checkout (AI-UPGRADE-5)")
-    check(oomph_upgrade.parse_version("1.5.0-3-gabc1234-dirty") == (1, 5, 0, 3) and
-          oomph_upgrade.parse_version("2.0.0") > oomph_upgrade.parse_version("1.9.9-12-gabc"), "upgrade: version ordering")
+    check(U.parse_version("1.5.0-3-gabc1234-dirty") == (1, 5, 0, 3) and
+          U.parse_version("2.0.0") > U.parse_version("1.9.9-12-gabc"), "upgrade: version ordering")
+    check(U.BASE == os.path.join(up, "support") and
+          'or os.path.join(oomph.STATE_DIR, "upgrade.noindex")' in open(U.__file__).read(),
+          "upgrade: its folder is upgrade.noindex in the state folder (Spotlight stays out), OOMPH_UPGRADE_DIR moves it")
     saved = (oomph.VERSION, oomph.COMMIT)
     oomph.VERSION, oomph.COMMIT = "1.0.0", c1
-    r = oomph_upgrade.check()
+    r = U.check()
     check(r["newer"] and r["behind"] == 1 and r["available"] == "1.1.0" and r["commit"] == c2,
           "upgrade check: 1 release behind, the newest tag on main offered and not the docs commit after it "
           "(%s at %s)" % (r["available"], r["commit"][:7]))
-    lg = oomph_upgrade.log()
+    lg = U.log()
     check([(e["version"], e["status"]) for e in lg] == [("1.1.0", "new"), ("1.0.0", "installed")]
           and "Co-Authored-By" not in lg[0]["body"] and "detail" in lg[0]["body"],
           "upgrade log: the releases alone, newest first, statuses, versions, trailers dropped (%s)"
           % [(e["version"], e["status"]) for e in lg])
     oomph.VERSION, oomph.COMMIT = r["available"], r["commit"]
-    check(not oomph_upgrade.check()["newer"], "upgrade check: up to date at the newest release")
+    check(not U.check()["newer"], "upgrade check: up to date at the newest release")
     oomph.VERSION, oomph.COMMIT = "1.1.0-1-g" + c3[:7], c3   # built from main's docs commit: ahead of the release
-    check(not oomph_upgrade.check()["newer"], "upgrade check: a build of a docs commit after the release is up to date")
+    check(not U.check()["newer"], "upgrade check: a build of a docs commit after the release is up to date")
     oomph.VERSION, oomph.COMMIT = "0.9.0", "f" * 40  # a build whose commit main no longer has
-    check(oomph_upgrade.check()["newer"], "upgrade check: falls back to comparing versions after a rewrite")
+    check(U.check()["newer"], "upgrade check: falls back to comparing versions after a rewrite")
+
+    def build_msgs():
+        buf = io.StringIO()
+        err = None
+        with redirect_stdout(buf):
+            try:
+                res = U.build(os.path.join(up, "staging"))
+            except U.UpgradeError as e:
+                res, err = None, e
+        return res, err, [json.loads(x) for x in buf.getvalue().splitlines()]
+
+    res, err, msgs = build_msgs()
+    app, v = res or (None, None)
+    check(err is None and os.path.isdir(app) and v == "1.1.0" and any(m.get("progress") == "Compiling" for m in msgs)
+          and any(m.get("progress") == "Checking the new build" for m in msgs)
+          and any(m.get("commit") == c2 for m in msgs),
+          "upgrade build: builds the newest release (%s, not main's docs commit after it), runs build-app.sh into "
+          "staging, streams its steps, checks the app against the release's commit (%s)" % (v, err))
+
+    def refused(msg, want, **kw):
+        put_build(msg, tag="v1.%d.0" % (2 + refused.n), **kw)
+        refused.n += 1
+        _, e, _ = build_msgs()
+        return e is not None and want in str(e), e
+    refused.n = 0
+    ok, e = refused("A build script without the contract", "by hand", contract="")
+    check(ok, "upgrade build: a build-app.sh without the upgrade contract is refused, never run (%s)" % e)
+    ok, e = refused("A build script for a newer upgrader", "newer upgrader", contract="OOMPH_UPGRADE_CONTRACT=2")
+    check(ok, "upgrade build: a newer contract is refused (%s)" % e)
+    ok, e = refused("A build that starts as another commit", "doesn't start properly", says="0" * 40)
+    check(ok, "upgrade build: the staged app's --version must report the release's commit (%s)" % e)
+    ok, e = refused("A build that doesn't answer", "--version within 10 s", says="\"}'; sleep 30; echo '{\"")
+    check(ok, "upgrade build: a staged app that hangs on --version is refused within 10 s (%s)" % e)
+
+    # up to 1.16.6 the folders lay beside the app's other state: they move into upgrade.noindex once
+    old = os.path.join(up, "oldstate")
+    os.makedirs(os.path.join(old, "src", ".git"))
+    os.makedirs(os.path.join(old, "staging", "oomph.app", "Contents"))
+    os.makedirs(os.path.join(old, "previous.app", "Contents"))
+    new = os.path.join(old, "upgrade.noindex")
+    moved = U.migrate(old, new)
+    check(sorted(moved) == [os.path.join(new, "previous", "oomph.app"), os.path.join(new, "src")] and
+          os.path.isdir(os.path.join(new, "src", ".git")) and not os.path.exists(os.path.join(old, "staging")) and
+          not os.path.exists(os.path.join(old, "previous.app")) and U.migrate(old, new) == [],
+          "upgrade: the old src, staging and previous.app move into upgrade.noindex, once")
+
+    # `upgrade install --wait` follows the app's upgrade.json for its own request
+    import threading  # noqa: E402
+    real = (U.app_running, U._post)
+    U.app_running, U._post = (lambda: []), (lambda name: None)
+    with redirect_stderr(io.StringIO()):
+        check(U.install() == 1 and not os.path.exists(U.REQUEST), "upgrade install: refused while the app isn't running")
+    U.app_running = lambda: [1]
+
+    def fake_app():
+        req = {}
+        for _ in range(100):
+            req = U._read_json(U.REQUEST)
+            if req.get("id"):
+                break
+            time.sleep(0.05)
+        for st in ({"state": "building", "progress": "Compiling"}, {"state": "launching", "to": "1.0.1"},
+                   {"state": "launched", "to": "1.0.1"}):
+            U._write_json(U.STATUS, dict(st, request=req.get("id")))
+            time.sleep(0.6)
+    U._write_json(U.STATUS, {"state": "launched", "request": "someone-else"})
+    th = threading.Thread(target=fake_app)
+    th.start()
     buf = io.StringIO()
     with redirect_stdout(buf):
-        app, v = oomph_upgrade.build(os.path.join(up, "staging"))
-    msgs = [json.loads(x) for x in buf.getvalue().splitlines()]
-    check(os.path.isdir(app) and v == "1.1.0" and any(m.get("progress") == "Compiling" for m in msgs),
-          "upgrade build: builds the newest release (%s), runs build-app.sh into staging, streams its steps" % v)
+        rc = U.install(wait=True, timeout=30)
+    th.join()
+    check(rc == 0 and buf.getvalue().splitlines() == ["building: Compiling", "starting the new version (1.0.1)",
+                                                      "the new version is running (1.0.1)"],
+          "upgrade install --wait: follows its own request to the end (%r)" % buf.getvalue())
+    err = io.StringIO()
+    with redirect_stderr(err), redirect_stdout(io.StringIO()):
+        rc = U.install(wait=True, ack_timeout=1)
+    check(rc == 1 and "didn't pick up" in err.getvalue(), "upgrade install --wait: says so when the app doesn't pick it up")
+    U.app_running, U._post = real
+    # the notification itself reaches an app (a tiny observer, under a name of its own)
+    obs = os.path.join(up, "observer")
+    open(obs + ".swift", "w").write(
+        'import Foundation\nDistributedNotificationCenter.default().addObserver(forName: Notification.Name('
+        '"test.oomph.selftest.note"), object: nil, queue: .main) { _ in print("heard"); exit(0) }\n'
+        'print("ready"); fflush(stdout)\n'
+        'DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(1) }\nRunLoop.main.run()\n')
+    if subprocess.run(["/usr/bin/xcrun", "swiftc", "-o", obs, obs + ".swift"], capture_output=True).returncode == 0:
+        o = subprocess.Popen([obs], stdout=subprocess.PIPE, text=True)
+        o.stdout.readline()
+        time.sleep(0.3)
+        U._post("test.oomph.selftest.note")
+        try:
+            heard = o.communicate(timeout=12)[0].strip() == "heard"
+        except subprocess.TimeoutExpired:
+            o.kill()
+            heard = False
+        check(heard, "upgrade install: its distributed notification reaches an app")
+    else:
+        print("skip  the notification check needs swiftc")
     oomph.VERSION, oomph.COMMIT = saved
     for k in ("OOMPH_REPO", "OOMPH_UPGRADE_DIR"):
         os.environ.pop(k)
@@ -2388,7 +2511,7 @@ if MAC:
     stub = os.path.join(bd, "bin")
     os.makedirs(stub)
     for name, body in (("swiftc", 'while [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; touch "$1"; }; shift; done\n'),
-                       ("codesign", "exit 0\n"),
+                       ("codesign", 'echo "$*" >> "$(dirname "$0")/codesign.args"\n'),
                        ("pkill", 'echo "pkill called despite OOMPH_NO_KILL" >&2; exit 99\n')):
         with open(os.path.join(stub, name), "w") as f:
             f.write("#!/bin/bash\n" + body)
@@ -2427,6 +2550,33 @@ if MAC:
                                                                            "local.oomph.daemon.plist")),
           "build-app.sh keeps its contract: DEST/oomph.app, \"==> \" steps, no pkill under OOMPH_NO_KILL, the version "
           "in Info.plist and oomph.py, every module and the skill (%s; %s)" % (steps, rb.stderr[-200:].strip()))
+    # what OOMPH_UPGRADE_CONTRACT=1 promises the upgraders from 1.16.7 on (oomph_upgrade.CONTRACT): the line itself,
+    # OOMPHCommit, CODESIGN_IDENTITY honoured; the app's --version and --watchdog are the Swift side's (Upgrade.swift)
+    signed = open(os.path.join(stub, "codesign.args")).read().splitlines() \
+        if os.path.isfile(os.path.join(stub, "codesign.args")) else []
+    rb2 = subprocess.run(["/bin/bash", os.path.join(ROOT, "build-app.sh"), os.path.join(bd, "dest2")], cwd=ROOT,
+                         capture_output=True, text=True, timeout=120,
+                         env=dict(os.environ, OOMPH_NO_KILL="1", SWIFTC=os.path.join(stub, "swiftc"),
+                                  CODESIGN=os.path.join(stub, "codesign"), CODESIGN_IDENTITY="ABCDEF0123",
+                                  PATH=stub + ":" + os.environ.get("PATH", "")))
+    signed2 = open(os.path.join(stub, "codesign.args")).read().splitlines()[len(signed):] \
+        if os.path.isfile(os.path.join(stub, "codesign.args")) else []
+    count = subprocess.run([os.path.join(ROOT, "tools", "version.sh"), "--count"], capture_output=True,
+                           text=True).stdout.strip()
+    import oomph_upgrade  # noqa: E402
+    swift = "".join(open(os.path.join(ROOT, "app", f)).read() for f in ("oomph.swift", "Upgrade.swift"))
+    check(oomph_upgrade.contract(os.path.join(ROOT, "build-app.sh")) == oomph_upgrade.CONTRACT == 1 and
+          info.get("OOMPHUpgradeContract") == 1 and info.get("CFBundleVersion") == count and count.isdigit() and
+          signed == ["--force --sign - %s" % os.path.join(bd, "dest", "oomph.app")] and "Signing (ad hoc)" in steps and
+          rb2.returncode == 0 and signed2 == ["--force --timestamp=none --sign ABCDEF0123 %s"
+                                              % os.path.join(bd, "dest2", "oomph.app")] and
+          "==> Signing with ABCDEF0123" in rb2.stdout and
+          'if args.contains("--version") { printVersion(json: args.contains("--json")) }' in swift and
+          swift.index("printVersion(json:") < swift.index("for other in NSRunningApplication.runningApplications") and
+          "other.processIdentifier != watchdog" in swift and '"launched", ["pid": me' in swift,
+          "build-app.sh keeps upgrade contract 1: the line, OOMPHUpgradeContract, CFBundleVersion the first-parent "
+          "count (%s), ad hoc by default and CODESIGN_IDENTITY honoured; the app answers --version before the instance "
+          "cleanup, spares --watchdog's pid and reports launched (%s; %s)" % (count, signed, signed2))
     shutil.rmtree(bd, ignore_errors=True)
 
 # --- M1 (1.9.1): CPU, GPU, I/O and disks in the samples; status, check, resources, ps, volumes (roadmap 02 §4, §5, §7)
