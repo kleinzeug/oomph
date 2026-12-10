@@ -39,7 +39,7 @@ jobs:
           bash -n build-app.sh install.sh uninstall.sh tools/spike_role_account.sh
           sh -n linux/install.sh linux/uninstall.sh linux/system.sh linux/guard.sh
           plutil -lint app/Info.plist daemon/local.oomph.daemon.plist
-          /usr/bin/python3 -I -m py_compile daemon/oomph*.py linux/installer.py tools/selftest.py tools/testkit.py tools/vectorkit.py tools/measure.py tools/nettest.py tools/gputest.py tools/traffictest.py tools/netrestest.py tools/quotatest.py tools/netviewtest.py tools/sharetest.py tools/reporttest.py tools/roottest.py tools/brandlint.py tools/chartvectors.py tools/connectvectors.py tools/topfixture.py tools/toptest.py tools/fixtureplat.py tools/mirrorfixture.py tools/renderfixture.py tools/ledgercompat.py tools/linuxtest.py tools/linuxfixture.py tools/linuxvectors.py
+          /usr/bin/python3 -I -m py_compile daemon/oomph*.py linux/installer.py tools/selftest.py tools/testkit.py tools/vectorkit.py tools/measure.py tools/nettest.py tools/gputest.py tools/traffictest.py tools/netrestest.py tools/quotatest.py tools/netviewtest.py tools/sharetest.py tools/reporttest.py tools/roottest.py tools/brandlint.py tools/chartvectors.py tools/connectvectors.py tools/topfixture.py tools/toptest.py tools/fixtureplat.py tools/mirrorfixture.py tools/renderfixture.py tools/ledgercompat.py tools/linuxtest.py tools/linuxfixture.py tools/linuxvectors.py tools/tabvectors.py
           sh -n tools/version.sh && echo "version: $(tools/version.sh)"
           /usr/bin/python3 -I -B tools/brandlint.py   # the product's name (BRAND) apart from the command and paths
 
@@ -181,6 +181,8 @@ jobs:
           # logger's samples and the gate's rules (no Wired, no Idle 0 s, no biggest app); from 1.13.4 (L3) also the
           # legend's series and texts, the capsule's tooltip, the hover card's lines, the callout and the tour
           /usr/bin/python3 -I -B tools/linuxvectors.py --app "$RUNNER_TEMP/dist/oomph.app/Contents/MacOS/oomph"
+          # a tab's link (live as status.json said when read, as oomph top judges it) and the strip's drag
+          /usr/bin/python3 -I -B tools/tabvectors.py --app "$RUNNER_TEMP/dist/oomph.app/Contents/MacOS/oomph"
 
       - name: Renders repeat themselves
         # The app's --render-popup with --fixture DIR, --now T and --no-liveness (1.10.6, roadmap 02 §8): every

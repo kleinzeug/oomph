@@ -368,3 +368,38 @@ func chartVectors(_ path: String) -> Int32 {
     }
     return VectorFile.emit(out)
 }
+
+/// `oomph --tab-vectors FILE`: a tab's link and the strip's drag (LinkRule, TabDrop.slot, Store.moved) over the inputs
+/// of FILE (tools/vectors/tabs.json), answered as JSON; tools/tabvectors.py compares them with the file and holds the
+/// link's answers to `oomph top`'s (oomph_view.link_view) and to the rule that a link live when read is never
+/// "Not connected", however long ago that read was.
+@MainActor
+func tabVectors(_ path: String) -> Int32 {
+    guard let file = VectorFile(path, flag: "--tab-vectors") else { return 2 }
+    let cases = file.cases
+    func num(_ x: Any?) -> Double? { (x as? NSNumber)?.doubleValue }
+    var out: [String: Any] = [:]
+    out["link"] = cases("link").map { c -> [Any] in
+        let st: LinkStatus? = (c["status"] as? [String: Any]).flatMap { o in
+            (try? JSONSerialization.data(withJSONObject: o)).flatMap { try? JSONDecoder().decode(LinkStatus.self, from: $0) }
+        }
+        let f = LinkRule.Facts(status: st, readAt: num(c["read_at"]) ?? 0, pidAlive: (c["pid_alive"] as? Bool) ?? false,
+                               ssh: (c["ssh"] as? Bool) ?? false, openedAt: num(c["opened_at"]),
+                               openedLive: (c["opened_live"] as? Bool) ?? false,
+                               probeDenied: (c["probe_denied"] as? Bool) ?? false, now: num(c["now"]) ?? 0)
+        return [LinkRule.live(f), LinkRule.opening(f).rawValue, LinkRule.mark(f).rawValue]
+    }
+    out["slot"] = cases("slot").map { c -> Any in
+        let visible = (c["visible"] as? [Int]) ?? []
+        var frames: [Int: CGRect] = [:]
+        for (i, x) in zip(visible, (c["frames"] as? [[Double]]) ?? []) where x.count == 2 {
+            frames[i] = CGRect(x: x[0], y: 0, width: x[1] - x[0], height: 24)
+        }
+        return TabDrop.slot(x: CGFloat(num(c["x"]) ?? 0), dragged: (c["dragged"] as? Int) ?? 0, visible: visible,
+                            frames: frames) as Any? ?? NSNull()
+    }
+    out["moved"] = cases("moved").map { c -> [String] in
+        Store.moved((c["ids"] as? [String]) ?? [], from: (c["from"] as? Int) ?? 0, before: (c["before"] as? Int) ?? 0)
+    }
+    return VectorFile.emit(out)
+}

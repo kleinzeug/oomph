@@ -193,6 +193,9 @@ final class Store: ObservableObject {
     private var engineTries = 0
     var engineRunning: Bool { engine != nil }
     var popupOpen = false
+    private var linkPoll: Timer?
+    /// The tab being dragged in the strip (its mirror name), from the drag's start to its drop.
+    var tabDrag: String?
 
     /// The tabs: This Mac, then every pinned machine of machines.json (at most twelve). Stores are
     /// kept across reloads, so a mirror is not read from scratch again.
@@ -241,6 +244,29 @@ final class Store: ObservableObject {
         shownThisOpening.insert(m.mid)
         m.refreshAll()
         sendWatch()
+    }
+
+    /// A tab dropped in the strip: it goes before the tab at `before` (an index of `machines`; its count: the end),
+    /// never before This Mac. The strip follows at once; the engine writes machines.json's `order` under
+    /// machines.lock (`oomph remote order` does the same from a terminal), and its "machines" confirms it.
+    func moveTab(_ mid: String, before: Int) {
+        guard let from = machines.firstIndex(where: { $0.mid == mid }) else { return }
+        let ids = Store.moved(machines.map(\.mid), from: from, before: before)
+        guard ids != machines.map(\.mid) else { return }
+        let shown = machine.mid
+        machines = ids.compactMap { id in machines.first { $0.mid == id } }
+        selected = machines.firstIndex { $0.mid == shown } ?? 0
+        engineCommand(["cmd": "order", "ids": machines.dropFirst().map(\.mid)])
+    }
+
+    /// The tabs after the one at `from` is dropped before the one at `before` (`ids.count`: at the end); This Mac,
+    /// the first, neither moves nor is passed. Pure (tools/vectors/tabs.json).
+    static func moved(_ ids: [String], from: Int, before: Int) -> [String] {
+        guard from > 0, from < ids.count else { return ids }
+        var next = ids
+        let m = next.remove(at: from)
+        next.insert(m, at: max(1, min(before > from ? before - 1 : before, next.count)))
+        return next
     }
 
     /// The tab's ×: the engine unpins it (it stays in Recents), and Undo can pin it again.
@@ -342,6 +368,11 @@ final class Store: ObservableObject {
     func machinesOpened() {
         popupOpen = true
         refreshShare()   // "shared with 2 machines" in the status line
+        // every tab's status.json again every 2 s (LinkRule): the links' heartbeats tell the app nothing
+        linkPoll?.invalidate()
+        linkPoll = renderMode ? nil : Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            self?.machines.dropFirst().forEach { $0.pollLink() }
+        }
         guard machines.count > 1 else { return }
         for m in machines.dropFirst() { m.refreshCurrent(); m.markOpened(); m.reloadPoints(); m.loadIncidents() }
         startEngine()
@@ -351,6 +382,9 @@ final class Store: ObservableObject {
     /// to go idle (it disconnects a minute later).
     func machinesClosed() {
         popupOpen = false
+        linkPoll?.invalidate()
+        linkPoll = nil
+        tabDrag = nil      // a drag that ended outside the strip says nothing
         for m in machines where shownThisOpening.contains(m.mid) {
             if let first = m.incidents.first?.id { m.lastSeenIncident = first }
         }

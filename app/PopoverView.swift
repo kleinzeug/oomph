@@ -337,13 +337,12 @@ struct PopoverView: View {
 
     /// The line under the header becomes a strip of tabs once another machine is watched (roadmap 01
     /// §3.2): This Mac first, then each machine added with `oomph remote add`; » holds what does not
-    /// fit. The header and everything below the strip belong to the selected tab.
+    /// fit. The header and everything below the strip belong to the selected tab. A tab is dragged to another
+    /// place (TabStrip); » lists the others in the same order.
     var machineTabs: some View {
         let fit = store.fitTabs()
         return HStack(alignment: .bottom, spacing: 2) {
-            ForEach(fit.visible, id: \.self) { i in
-                MachineTab(store: store, index: i, m: store.machines[i])
-            }
+            TabStrip(store: store, visible: fit.visible)
             if !fit.hidden.isEmpty && renderMode {
                 Text("» \(fit.hidden.count)").font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .frame(height: 24).padding(.horizontal, 6)
@@ -1720,6 +1719,114 @@ struct PopoverView: View {
     }
 }
 
+/// The strip's visible tabs, which a drag puts in another order: This Mac stays first and takes no drag; while a
+/// tab is dragged over them a line shows where it would go (nothing where it would stay), and the drop moves it
+/// (Store.moveTab: the strip at once, machines.json's `order` through the engine). The hidden tabs keep their
+/// places in the order, so » lists them as before.
+struct TabStrip: View {
+    @ObservedObject var store: Store
+    let visible: [Int]
+    @State private var frames: [Int: CGRect] = [:]
+    /// The slot of `visible` the dragged tab would go before (`visible.count`: after the last).
+    @State private var slot: Int?
+
+    var body: some View {
+        if renderMode { tabs } else {
+            tabs.onDrop(of: [.plainText], delegate: TabDrop(store: store, visible: visible, frames: frames, slot: $slot))
+        }
+    }
+
+    var tabs: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(visible, id: \.self) { i in
+                let tab = MachineTab(store: store, index: i, m: store.machines[i])
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: TabFramesKey.self, value: [i: g.frame(in: .named("tabStrip"))])
+                    })
+                if i == 0 || renderMode {   // (a render can't draw a drag source: ImageRenderer's yellow)
+                    tab
+                } else {
+                    tab.onDrag {
+                        let mid = store.machines.indices.contains(i) ? store.machines[i].mid : ""
+                        store.tabDrag = mid
+                        return NSItemProvider(object: mid as NSString)
+                    }
+                }
+            }
+        }
+        .coordinateSpace(name: "tabStrip")
+        .onPreferenceChange(TabFramesKey.self) { frames = $0 }
+        .overlay(alignment: .topLeading) {
+            if let x = slotX {
+                RoundedRectangle(cornerRadius: 1).fill(Color.accentColor).frame(width: 2, height: 18)
+                    .offset(x: x - 1, y: 4).allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// Where the line goes: in the 2 pt between two tabs, or just after the last.
+    var slotX: CGFloat? {
+        guard let k = slot else { return nil }
+        if k < visible.count, let f = frames[visible[k]] { return f.minX - 1 }
+        if let last = visible.last, let f = frames[last] { return f.maxX + 1 }
+        return nil
+    }
+}
+
+struct TabFramesKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// The strip as a drop target for its own tabs (Store.tabDrag): the slot under the pointer, then the move.
+struct TabDrop: DropDelegate {
+    let store: Store
+    let visible: [Int]
+    let frames: [Int: CGRect]
+    @Binding var slot: Int?
+
+    /// The slot nearest the pointer: before the first tab whose middle is right of it, else after the last; never
+    /// before This Mac, and none beside the dragged tab itself (it would stay where it is).
+    static func slot(x: CGFloat, dragged: Int, visible: [Int], frames: [Int: CGRect]) -> Int? {
+        guard dragged > 0, let at = visible.firstIndex(of: dragged) else { return nil }
+        let k = max(1, visible.firstIndex { i in frames[i].map { x < $0.midX } ?? false } ?? visible.count)
+        return k == at || k == at + 1 ? nil : k
+    }
+
+    func dragged() -> Int? { store.tabDrag.flatMap { mid in store.machines.firstIndex { $0.mid == mid } } }
+
+    func validateDrop(info: DropInfo) -> Bool { dragged() != nil && info.hasItemsConforming(to: [.plainText]) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard let d = dragged() else { return DropProposal(operation: .forbidden) }
+        let k = TabDrop.slot(x: info.location.x, dragged: d, visible: visible, frames: frames)
+        if k != slot { slot = k }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { slot = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { slot = nil }
+        guard let k = slot, let mid = store.tabDrag, let p = info.itemProviders(for: [.plainText]).first else {
+            store.tabDrag = nil
+            return false
+        }
+        store.tabDrag = nil
+        // before the tab at that slot, or right after the last visible one (a hidden tab after it stays after it)
+        let before = k < visible.count ? visible[k] : (visible.last ?? 0) + 1
+        let store = self.store
+        // only the tab's own drag moves it (a text dragged in from elsewhere while one was left over says another)
+        _ = p.loadObject(ofClass: NSString.self) { s, _ in
+            let said = s as? String
+            DispatchQueue.main.async { if said == mid { store.moveTab(mid, before: before) } }
+        }
+        return true
+    }
+}
+
 /// One tab of the strip (roadmap 01 §3.2): the link's state as a glyph whose colour is the
 /// machine's pressure, its name, and a 16 pt slot at the end that holds its badge (a red ! for an
 /// open incident, an orange ring for an unseen one) or, under the pointer, the × that stops
@@ -1790,17 +1897,18 @@ struct MachineTab: View {
     /// A filled dot: live, coloured by pressure (grey while that machine's logger is silent); a
     /// dotted circle while connecting; a slashed circle when not connected; an orange triangle
     /// when waiting will not help (its key changed, access revoked, ssh can't sign in, too old).
+    /// Which of them is LinkRule.mark's (tools/vectors/tabs.json).
     @ViewBuilder func glyph(_ m: MachineStore) -> some View {
-        let state = m.link?.state == "idle" ? m.link?.was : m.link?.state
-        if !m.isLocal && (state == "needs_attention") {
+        switch m.linkMark {
+        case .attention:
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(.orange)
-        } else if m.blocked {
+        case .blocked:
             Image(systemName: "hand.raised.fill").font(.system(size: 9)).foregroundStyle(.orange)
-        } else if !m.isLocal && (m.connecting || m.stale && (state == "connecting" || state == "catching_up") && m.link?.state != "idle") {
+        case .connecting:
             Image(systemName: "circle.dotted").font(.system(size: 9)).foregroundStyle(.secondary)
-        } else if !m.isLocal && m.stale {
+        case .notConnected:
             Image(systemName: "circle.slash").font(.system(size: 10)).foregroundStyle(.secondary)
-        } else {
+        case .live, .grace:
             let p = Pressure(rawValue: m.current?.pressure ?? 0) ?? .unknown
             let reporting = m.isLocal ? m.daemonRunning : m.inGrace || (m.current.map { m.now - $0.t < 3 * ($0.daemon?.interval ?? 30) + 15 } ?? false)
             Circle().fill(reporting ? p.color : Color.gray).frame(width: 7, height: 7).opacity(m.inGrace ? 0.6 : 1)

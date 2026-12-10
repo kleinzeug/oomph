@@ -1,0 +1,1408 @@
+{
+ "expected": {
+  "link": [
+   [
+    true,
+    "none",
+    "live"
+   ],
+   [
+    true,
+    "none",
+    "live"
+   ],
+   [
+    true,
+    "none",
+    "live"
+   ],
+   [
+    true,
+    "none",
+    "live"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "connecting"
+   ],
+   [
+    false,
+    "none",
+    "connecting"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "blocked"
+   ],
+   [
+    false,
+    "none",
+    "blocked"
+   ],
+   [
+    false,
+    "none",
+    "attention"
+   ],
+   [
+    false,
+    "none",
+    "attention"
+   ],
+   [
+    false,
+    "grace",
+    "grace"
+   ],
+   [
+    false,
+    "connecting",
+    "connecting"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "grace",
+    "grace"
+   ],
+   [
+    false,
+    "connecting",
+    "connecting"
+   ],
+   [
+    true,
+    "none",
+    "live"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ],
+   [
+    false,
+    "none",
+    "not_connected"
+   ]
+  ],
+  "moved": [
+   [
+    "local",
+    "m-c",
+    "m-a",
+    "m-b"
+   ],
+   [
+    "local",
+    "m-b",
+    "m-c",
+    "m-a"
+   ],
+   [
+    "local",
+    "m-b",
+    "m-a",
+    "m-c"
+   ],
+   [
+    "local",
+    "m-b",
+    "m-a",
+    "m-c"
+   ],
+   [
+    "local",
+    "m-a",
+    "m-b",
+    "m-c"
+   ],
+   [
+    "local",
+    "m-a",
+    "m-b",
+    "m-c"
+   ],
+   [
+    "local",
+    "m-a",
+    "m-b",
+    "m-c"
+   ],
+   [
+    "local",
+    "m-a",
+    "m-b",
+    "m-c"
+   ],
+   [
+    "local",
+    "m-b",
+    "m-c",
+    "m-d",
+    "m-e",
+    "m-f",
+    "m-a"
+   ],
+   [
+    "local",
+    "m-a",
+    "m-b",
+    "m-c",
+    "m-f",
+    "m-d",
+    "m-e"
+   ],
+   [
+    "local",
+    "m-b",
+    "m-c",
+    "m-d",
+    "m-a",
+    "m-e",
+    "m-f"
+   ]
+  ],
+  "slot": [
+   1,
+   1,
+   4,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   4,
+   1
+  ]
+ },
+ "inputs": {
+  "link": [
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "live, read now"
+   },
+   {
+    "now": 1796917925.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "live when read 25 s ago: a quiet machine between its samples (the bug)"
+   },
+   {
+    "now": 1796917929.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917892.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917892.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "read 8 s after a heartbeat, drawn 29 s later"
+   },
+   {
+    "now": 1796917940.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "catching_up",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "catching up when read"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917888.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917888.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "followed, but no heartbeat for 12 s when read: silent"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917890.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917890.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "10 s is too old"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": false,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "its process is gone"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "no pid"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 0,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "pid 0"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917870.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "catching_up",
+     "transport": "ssh",
+     "updated": 1796917870.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "catching up, gone silent: still trying"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917899.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "connecting",
+     "transport": "ssh",
+     "updated": 1796917899.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "connecting"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 2,
+     "connect_ms": 188,
+     "detail": "no answer",
+     "error": "timeout",
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": 1796917904.0,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "offline",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "an attempt failed"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": false,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": "local_network_denied",
+     "fast": true,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "offline",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "macOS said no"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": true,
+    "read_at": 1796917900.0,
+    "ssh": false,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": "refused",
+     "fast": true,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "offline",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "the app's probe said no"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": "Permission denied",
+     "error": "ssh",
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "needs_attention",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "ssh can't sign in"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": false,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": "revoked",
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "idle",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": "needs_attention"
+    },
+    "why": "idle, was needs attention"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": 1796917899.0,
+    "opened_live": true,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917800.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "idle",
+     "transport": "ssh",
+     "updated": 1796917800.0,
+     "v": 1,
+     "was": "live"
+    },
+    "why": "an opening's grace (ssh: 1.5 s at least)"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": 1796917895.0,
+    "opened_live": true,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917800.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "idle",
+     "transport": "ssh",
+     "updated": 1796917800.0,
+     "v": 1,
+     "was": "live"
+    },
+    "why": "an opening, after the grace: Connecting…"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": 1796917875.0,
+    "opened_live": true,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917800.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "idle",
+     "transport": "ssh",
+     "updated": 1796917800.0,
+     "v": 1,
+     "was": "live"
+    },
+    "why": "an opening, after 20 s (ssh): the verdict"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917800.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "idle",
+     "transport": "ssh",
+     "updated": 1796917800.0,
+     "v": 1,
+     "was": "live"
+    },
+    "why": "nobody follows it, no opening"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": 1796917899.0,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917800.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "idle",
+     "transport": "ssh",
+     "updated": 1796917800.0,
+     "v": 1,
+     "was": "offline"
+    },
+    "why": "an opening of a machine that was not live: no grace"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": 1796917899.0,
+    "opened_live": true,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": "timeout",
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "offline",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "a definite failure ends the opening"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": 1796917897.5,
+    "opened_live": true,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": false,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 2000,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917800.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "idle",
+     "transport": "ssh",
+     "updated": 1796917800.0,
+     "v": 1,
+     "was": "live"
+    },
+    "why": "TCP, a slow last connect: a grace of 3 s"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": 1796917896.5,
+    "opened_live": true,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": false,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 2000,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917800.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": null,
+     "since": 1796917300.0,
+     "state": "idle",
+     "transport": "ssh",
+     "updated": 1796917800.0,
+     "v": 1,
+     "was": "live"
+    },
+    "why": "TCP, after its grace: Connecting…"
+   },
+   {
+    "now": 1796917930.0,
+    "opened_at": 1796917899.0,
+    "opened_live": true,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": 1796917898.0,
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": 1796917898.0,
+     "v": 1,
+     "was": null
+    },
+    "why": "live again in the opening"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": null,
+    "why": "no status.json"
+   },
+   {
+    "now": 1796917900.0,
+    "opened_at": null,
+    "opened_live": false,
+    "pid_alive": true,
+    "probe_denied": false,
+    "read_at": 1796917900.0,
+    "ssh": true,
+    "status": {
+     "attempt": 0,
+     "connect_ms": 188,
+     "detail": null,
+     "error": null,
+     "fast": null,
+     "last_contact": "soon",
+     "next_try": null,
+     "peer": "192.0.2.20",
+     "pid": 4242,
+     "since": 1796917300.0,
+     "state": "live",
+     "transport": "ssh",
+     "updated": "soon",
+     "v": 1,
+     "was": null
+    },
+    "why": "a status.json of another shape"
+   }
+  ],
+  "moved": [
+   {
+    "before": 1,
+    "from": 3,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c"
+    ]
+   },
+   {
+    "before": 4,
+    "from": 1,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c"
+    ]
+   },
+   {
+    "before": 3,
+    "from": 1,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c"
+    ]
+   },
+   {
+    "before": 0,
+    "from": 2,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c"
+    ]
+   },
+   {
+    "before": 3,
+    "from": 0,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c"
+    ]
+   },
+   {
+    "before": 2,
+    "from": 2,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c"
+    ]
+   },
+   {
+    "before": 3,
+    "from": 2,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c"
+    ]
+   },
+   {
+    "before": 1,
+    "from": 9,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c"
+    ]
+   },
+   {
+    "before": 7,
+    "from": 1,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c",
+     "m-d",
+     "m-e",
+     "m-f"
+    ]
+   },
+   {
+    "before": 4,
+    "from": 6,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c",
+     "m-d",
+     "m-e",
+     "m-f"
+    ]
+   },
+   {
+    "before": 5,
+    "from": 1,
+    "ids": [
+     "local",
+     "m-a",
+     "m-b",
+     "m-c",
+     "m-d",
+     "m-e",
+     "m-f"
+    ]
+   }
+  ],
+  "slot": [
+   {
+    "dragged": 2,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 10
+   },
+   {
+    "dragged": 3,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 100
+   },
+   {
+    "dragged": 1,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 300
+   },
+   {
+    "dragged": 1,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 200
+   },
+   {
+    "dragged": 1,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 120
+   },
+   {
+    "dragged": 1,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 190
+   },
+   {
+    "dragged": 3,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 320
+   },
+   {
+    "dragged": 2,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 250
+   },
+   {
+    "dragged": 0,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 80
+   },
+   {
+    "dragged": 5,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "x": 100
+   },
+   {
+    "dragged": 1,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     4,
+     6
+    ],
+    "x": 300
+   },
+   {
+    "dragged": 6,
+    "frames": [
+     [
+      0,
+      70
+     ],
+     [
+      72,
+      160
+     ],
+     [
+      162,
+      240
+     ],
+     [
+      242,
+      330
+     ]
+    ],
+    "visible": [
+     0,
+     1,
+     4,
+     6
+    ],
+    "x": 100
+   }
+  ]
+ }
+}
